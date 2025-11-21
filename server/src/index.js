@@ -37,13 +37,13 @@ app.get('/api/health', (req, res) => {
   })
 })
 
-// TODO: Import and use routes
-// import authRoutes from './routes/auth.js'
-// import monsterRoutes from './routes/monsters.js'
-// import battleRoutes from './routes/battles.js'
-// app.use('/api/auth', authRoutes)
-// app.use('/api/monsters', monsterRoutes)
-// app.use('/api/battles', battleRoutes)
+// Import routes
+import scanRoutes from './routes/scan.js'
+import monsterRoutes from './routes/monsters.js'
+
+// Use routes
+app.use('/api/scan', scanRoutes)
+app.use('/api/monsters', monsterRoutes)
 
 // Error handling middleware
 app.use((err, req, res, next) => {
