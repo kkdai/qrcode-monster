@@ -3,11 +3,11 @@ import { Home, Swords, Camera, BookOpen, Settings } from 'lucide-react'
 
 function BottomNav() {
   const navItems = [
-    { to: '/monsters', icon: Home, label: '怪物' },
-    { to: '/battle', icon: Swords, label: '战斗' },
-    { to: '/scan', icon: Camera, label: '扫描' },
-    { to: '/pokedex', icon: BookOpen, label: '图鉴' },
-    { to: '/settings', icon: Settings, label: '设置' },
+    { to: '/monsters', icon: Home, label: '怪獸' },
+    { to: '/battle', icon: Swords, label: '戰鬥' },
+    { to: '/scan', icon: Camera, label: '掃描' },
+    { to: '/pokedex', icon: BookOpen, label: '圖鑑' },
+    { to: '/settings', icon: Settings, label: '設定' },
   ]
 
   return (

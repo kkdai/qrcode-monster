@@ -50,7 +50,7 @@ function MonsterDetailPage() {
           <ArrowLeft size={20} className="inline" /> 返回
         </button>
         <div className="card text-center py-8">
-          <p className="text-red-500">{error || '怪物不存在'}</p>
+          <p className="text-red-500">{error || '怪獸不存在'}</p>
         </div>
       </div>
     )
@@ -73,8 +73,8 @@ function MonsterDetailPage() {
   const rarityNames = {
     common: '普通',
     rare: '稀有',
-    epic: '史诗',
-    legendary: '传说',
+    epic: '史詩',
+    legendary: '傳說',
   }
 
   const rarityColors = {
@@ -94,7 +94,7 @@ function MonsterDetailPage() {
 
   return (
     <div className="min-h-screen bg-gray-50 pb-24">
-      {/* 头部导航 */}
+      {/* 頭部導覽 */}
       <div className="bg-white shadow-sm p-4 flex justify-between items-center">
         <button
           onClick={() => navigate(-1)}
@@ -118,7 +118,7 @@ function MonsterDetailPage() {
         </button>
       </div>
 
-      {/* 怪物卡片 */}
+      {/* 怪獸卡片 */}
       <div
         className={`bg-gradient-to-br ${elementColors[monster.element]} p-8 text-white relative`}
       >
@@ -141,11 +141,11 @@ function MonsterDetailPage() {
         </div>
       </div>
 
-      {/* 属性信息 */}
+      {/* 屬性資訊 */}
       <div className="p-4 space-y-4">
-        {/* 基础属性 */}
+        {/* 基礎屬性 */}
         <div className="card">
-          <h3 className="font-bold text-lg mb-4">基础属性</h3>
+          <h3 className="font-bold text-lg mb-4">基礎屬性</h3>
 
           <div className="space-y-3">
             {/* HP */}
@@ -183,11 +183,11 @@ function MonsterDetailPage() {
             {/* ATK & DEF */}
             <div className="grid grid-cols-2 gap-4 mt-4">
               <div className="bg-red-50 rounded-lg p-3 text-center">
-                <p className="text-gray-600 text-sm">攻击力</p>
+                <p className="text-gray-600 text-sm">攻擊力</p>
                 <p className="text-2xl font-bold text-red-600">{monster.atk}</p>
               </div>
               <div className="bg-blue-50 rounded-lg p-3 text-center">
-                <p className="text-gray-600 text-sm">防御力</p>
+                <p className="text-gray-600 text-sm">防禦力</p>
                 <p className="text-2xl font-bold text-blue-600">{monster.def}</p>
               </div>
             </div>
@@ -230,35 +230,35 @@ function MonsterDetailPage() {
           </div>
         )}
 
-        {/* 其他信息 */}
+        {/* 其他資訊 */}
         <div className="card">
-          <h3 className="font-bold text-lg mb-4">其他信息</h3>
+          <h3 className="font-bold text-lg mb-4">其他資訊</h3>
 
           <div className="space-y-2 text-sm">
             <div className="flex justify-between">
-              <span className="text-gray-600">进化阶段</span>
-              <span className="font-medium">{monster.evolution_stage || 0} 阶</span>
+              <span className="text-gray-600">進化階段</span>
+              <span className="font-medium">{monster.evolution_stage || 0} 階</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-600">经验值</span>
+              <span className="text-gray-600">經驗值</span>
               <span className="font-medium">{monster.exp} EXP</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-600">获得时间</span>
+              <span className="text-gray-600">獲得時間</span>
               <span className="font-medium">
-                {new Date(monster.created_at).toLocaleDateString('zh-CN')}
+                {new Date(monster.created_at).toLocaleDateString('zh-TW')}
               </span>
             </div>
           </div>
         </div>
 
-        {/* 操作按钮 */}
+        {/* 操作按鈕 */}
         <div className="grid grid-cols-2 gap-4">
           <button className="btn-primary">
-            强化
+            強化
           </button>
           <button className="btn-secondary">
-            进化
+            進化
           </button>
         </div>
       </div>

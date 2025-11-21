@@ -31,7 +31,7 @@ function MonstersPage() {
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-          <p className="text-gray-600">加载中...</p>
+          <p className="text-gray-600">載入中...</p>
         </div>
       </div>
     )
@@ -39,15 +39,15 @@ function MonstersPage() {
 
   return (
     <div className="p-4 pb-24">
-      {/* 头部信息 */}
+      {/* 頭部資訊 */}
       <div className="bg-gradient-to-r from-blue-500 to-purple-500 rounded-lg p-4 mb-4 text-white shadow-lg">
         <div className="flex justify-between items-center mb-2">
           <div>
             <p className="text-sm opacity-90">玩家</p>
-            <p className="font-bold text-lg">{player?.username || '游客'}</p>
+            <p className="font-bold text-lg">{player?.username || '遊客'}</p>
           </div>
           <div className="text-right">
-            <p className="text-sm opacity-90">金币</p>
+            <p className="text-sm opacity-90">金幣</p>
             <p className="font-bold text-2xl text-yellow-300">
               {player?.coins || 0}
             </p>
@@ -56,7 +56,7 @@ function MonstersPage() {
 
         <div className="flex gap-4 text-sm mt-3">
           <div>
-            <span className="opacity-90">怪物：</span>
+            <span className="opacity-90">怪獸：</span>
             <span className="font-bold">{monsters.length}</span>
           </div>
           <div>
@@ -68,11 +68,11 @@ function MonstersPage() {
             <span className="font-bold text-blue-200">{stats.rare || 0}</span>
           </div>
           <div>
-            <span className="opacity-90">史诗：</span>
+            <span className="opacity-90">史詩：</span>
             <span className="font-bold text-purple-200">{stats.epic || 0}</span>
           </div>
           <div>
-            <span className="opacity-90">传说：</span>
+            <span className="opacity-90">傳說：</span>
             <span className="font-bold text-orange-200">
               {stats.legendary || 0}
             </span>
@@ -80,7 +80,7 @@ function MonstersPage() {
         </div>
       </div>
 
-      {/* 筛选和排序工具栏 */}
+      {/* 篩選和排序工具列 */}
       <div className="bg-white rounded-lg shadow p-3 mb-4">
         <div className="flex justify-between items-center">
           <button
@@ -88,7 +88,7 @@ function MonstersPage() {
             className="flex items-center gap-2 text-sm font-medium text-gray-700 hover:text-blue-500"
           >
             <Filter size={18} />
-            筛选
+            篩選
             {(filters.element || filters.rarity) && (
               <span className="bg-blue-500 text-white text-xs px-2 py-0.5 rounded-full">
                 ●
@@ -103,19 +103,19 @@ function MonstersPage() {
               onChange={(e) => handleSortChange(e.target.value)}
               className="text-sm border rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              <option value="created_at">最新获得</option>
-              <option value="level">等级</option>
+              <option value="created_at">最新獲得</option>
+              <option value="level">等級</option>
               <option value="hp">血量</option>
-              <option value="atk">攻击力</option>
+              <option value="atk">攻擊力</option>
             </select>
           </div>
         </div>
 
-        {/* 筛选选项 */}
+        {/* 篩選選項 */}
         {showFilters && (
           <div className="mt-3 pt-3 border-t space-y-3">
             <div>
-              <p className="text-xs text-gray-600 mb-2">元素类型：</p>
+              <p className="text-xs text-gray-600 mb-2">元素類型：</p>
               <div className="flex gap-2">
                 {['fire', 'water', 'electric', 'wood'].map((element) => (
                   <button
@@ -156,23 +156,23 @@ function MonstersPage() {
               onClick={() => setFilters({ element: null, rarity: null })}
               className="text-sm text-blue-500 hover:underline"
             >
-              清除筛选
+              清除篩選
             </button>
           </div>
         )}
       </div>
 
-      {/* 怪物列表 */}
+      {/* 怪獸列表 */}
       {monsters.length === 0 ? (
         <div className="card text-center py-12">
           <div className="text-6xl mb-4">📱</div>
-          <p className="text-gray-600 mb-4">还没有怪物</p>
+          <p className="text-gray-600 mb-4">還沒有怪獸</p>
           <button
             onClick={() => navigate('/scan')}
             className="btn-primary inline-flex items-center gap-2"
           >
             <Camera size={20} />
-            立即扫描
+            立即掃描
           </button>
         </div>
       ) : (
@@ -186,7 +186,7 @@ function MonstersPage() {
   )
 }
 
-// 辅助函数
+// 輔助函數
 function getElementEmoji(element) {
   const emojiMap = {
     fire: '🔥',
@@ -201,8 +201,8 @@ function getRarityName(rarity) {
   const nameMap = {
     common: '普通',
     rare: '稀有',
-    epic: '史诗',
-    legendary: '传说',
+    epic: '史詩',
+    legendary: '傳說',
   }
   return nameMap[rarity] || rarity
 }

@@ -42,8 +42,8 @@ function MonsterCard({ monster }) {
   const rarityNames = {
     common: '普通',
     rare: '稀有',
-    epic: '史诗',
-    legendary: '传说',
+    epic: '史詩',
+    legendary: '傳說',
   }
 
   return (
@@ -115,10 +115,10 @@ function MonsterCard({ monster }) {
           </div>
         </div>
 
-        {/* 技能数量 */}
+        {/* 技能數量 */}
         {monster.skills && monster.skills.length > 0 && (
           <div className="mt-2 text-xs text-gray-500">
-            技能: {monster.skills.length}个
+            技能: {monster.skills.length}個
           </div>
         )}
       </div>
