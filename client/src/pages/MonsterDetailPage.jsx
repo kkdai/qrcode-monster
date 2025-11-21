@@ -1,9 +1,266 @@
+import { useEffect, useState } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
+import { getMonsterById, toggleFavorite as apiToggleFavorite } from '../services/api'
+import { ArrowLeft, Heart, Sparkles, Zap } from 'lucide-react'
+
 function MonsterDetailPage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const [monster, setMonster] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    loadMonster()
+  }, [id])
+
+  const loadMonster = async () => {
+    try {
+      setLoading(true)
+      const data = await getMonsterById(id)
+      setMonster(data.monster)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleToggleFavorite = async () => {
+    try {
+      const data = await apiToggleFavorite(id)
+      setMonster(data.monster)
+    } catch (err) {
+      console.error('Toggle favorite failed:', err)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500"></div>
+      </div>
+    )
+  }
+
+  if (error || !monster) {
+    return (
+      <div className="p-4">
+        <button onClick={() => navigate(-1)} className="btn-secondary mb-4">
+          <ArrowLeft size={20} className="inline" /> 返回
+        </button>
+        <div className="card text-center py-8">
+          <p className="text-red-500">{error || '怪物不存在'}</p>
+        </div>
+      </div>
+    )
+  }
+
+  const elementColors = {
+    fire: 'from-orange-400 to-red-500',
+    water: 'from-blue-400 to-blue-600',
+    electric: 'from-yellow-400 to-yellow-600',
+    wood: 'from-green-400 to-green-600',
+  }
+
+  const elementEmojis = {
+    fire: '🔥',
+    water: '💧',
+    electric: '⚡',
+    wood: '🌿',
+  }
+
+  const rarityNames = {
+    common: '普通',
+    rare: '稀有',
+    epic: '史诗',
+    legendary: '传说',
+  }
+
+  const rarityColors = {
+    common: 'text-gray-700',
+    rare: 'text-blue-700',
+    epic: 'text-purple-700',
+    legendary: 'text-orange-700',
+  }
+
+  const skillTypeEmojis = {
+    attack: '⚔️',
+    defend: '🛡️',
+    heal: '❤️',
+    buff: '📈',
+    debuff: '📉',
+  }
+
   return (
-    <div className="p-4">
-      <h1 className="text-2xl font-bold mb-4">怪物详情</h1>
-      <div className="card">
-        <p className="text-gray-600">详情页面即将实现...</p>
+    <div className="min-h-screen bg-gray-50 pb-24">
+      {/* 头部导航 */}
+      <div className="bg-white shadow-sm p-4 flex justify-between items-center">
+        <button
+          onClick={() => navigate(-1)}
+          className="flex items-center gap-2 text-gray-700 hover:text-blue-500"
+        >
+          <ArrowLeft size={20} />
+          返回
+        </button>
+        <button
+          onClick={handleToggleFavorite}
+          className="flex items-center gap-2"
+        >
+          <Heart
+            size={24}
+            className={
+              monster.is_favorite
+                ? 'text-red-500 fill-current'
+                : 'text-gray-400'
+            }
+          />
+        </button>
+      </div>
+
+      {/* 怪物卡片 */}
+      <div
+        className={`bg-gradient-to-br ${elementColors[monster.element]} p-8 text-white relative`}
+      >
+        {monster.rarity === 'legendary' && (
+          <Sparkles
+            className="absolute top-4 right-4 text-yellow-300 animate-pulse"
+            size={32}
+          />
+        )}
+
+        <div className="text-center">
+          <div className="text-8xl mb-4">{elementEmojis[monster.element]}</div>
+          <h1 className="text-3xl font-bold mb-2">{monster.name}</h1>
+          <div className="flex items-center justify-center gap-2">
+            <span className={`text-lg font-bold ${rarityColors[monster.rarity]}`}>
+              {rarityNames[monster.rarity]}
+            </span>
+            <span className="text-lg">• Lv.{monster.level}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 属性信息 */}
+      <div className="p-4 space-y-4">
+        {/* 基础属性 */}
+        <div className="card">
+          <h3 className="font-bold text-lg mb-4">基础属性</h3>
+
+          <div className="space-y-3">
+            {/* HP */}
+            <div>
+              <div className="flex justify-between text-sm mb-1">
+                <span className="text-gray-600">生命值 (HP)</span>
+                <span className="font-bold">
+                  {monster.hp} / {monster.max_hp}
+                </span>
+              </div>
+              <div className="w-full bg-gray-200 rounded-full h-3">
+                <div
+                  className="bg-red-500 h-3 rounded-full transition-all"
+                  style={{ width: `${(monster.hp / monster.max_hp) * 100}%` }}
+                ></div>
+              </div>
+            </div>
+
+            {/* MP */}
+            <div>
+              <div className="flex justify-between text-sm mb-1">
+                <span className="text-gray-600">魔力 (MP)</span>
+                <span className="font-bold">
+                  {monster.mp} / {monster.max_mp}
+                </span>
+              </div>
+              <div className="w-full bg-gray-200 rounded-full h-3">
+                <div
+                  className="bg-blue-500 h-3 rounded-full transition-all"
+                  style={{ width: `${(monster.mp / monster.max_mp) * 100}%` }}
+                ></div>
+              </div>
+            </div>
+
+            {/* ATK & DEF */}
+            <div className="grid grid-cols-2 gap-4 mt-4">
+              <div className="bg-red-50 rounded-lg p-3 text-center">
+                <p className="text-gray-600 text-sm">攻击力</p>
+                <p className="text-2xl font-bold text-red-600">{monster.atk}</p>
+              </div>
+              <div className="bg-blue-50 rounded-lg p-3 text-center">
+                <p className="text-gray-600 text-sm">防御力</p>
+                <p className="text-2xl font-bold text-blue-600">{monster.def}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 技能列表 */}
+        {monster.skills && monster.skills.length > 0 && (
+          <div className="card">
+            <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
+              <Zap size={20} className="text-yellow-500" />
+              技能列表
+            </h3>
+
+            <div className="space-y-3">
+              {monster.skills.map((skill) => (
+                <div
+                  key={skill.id}
+                  className="bg-gray-50 rounded-lg p-3 border border-gray-200"
+                >
+                  <div className="flex justify-between items-start mb-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xl">{skillTypeEmojis[skill.type]}</span>
+                      <span className="font-bold">{skill.name}</span>
+                    </div>
+                    <span className="text-xs bg-blue-100 text-blue-700 px-2 py-1 rounded">
+                      Lv.{skill.skill_level}
+                    </span>
+                  </div>
+
+                  <p className="text-sm text-gray-600 mb-2">{skill.description}</p>
+
+                  <div className="flex justify-between text-xs text-gray-500">
+                    <span>威力: {skill.power}</span>
+                    <span>消耗: {skill.mp_cost} MP</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 其他信息 */}
+        <div className="card">
+          <h3 className="font-bold text-lg mb-4">其他信息</h3>
+
+          <div className="space-y-2 text-sm">
+            <div className="flex justify-between">
+              <span className="text-gray-600">进化阶段</span>
+              <span className="font-medium">{monster.evolution_stage || 0} 阶</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-600">经验值</span>
+              <span className="font-medium">{monster.exp} EXP</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-600">获得时间</span>
+              <span className="font-medium">
+                {new Date(monster.created_at).toLocaleDateString('zh-CN')}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* 操作按钮 */}
+        <div className="grid grid-cols-2 gap-4">
+          <button className="btn-primary">
+            强化
+          </button>
+          <button className="btn-secondary">
+            进化
+          </button>
+        </div>
       </div>
     </div>
   )
