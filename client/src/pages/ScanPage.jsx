@@ -1,42 +1,73 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Html5QrcodeScanner } from 'html5-qrcode'
 import useMonsterStore from '../stores/useMonsterStore'
-import { Camera, Sparkles } from 'lucide-react'
+import { Camera, Sparkles, AlertCircle } from 'lucide-react'
 
 function ScanPage() {
   const navigate = useNavigate()
   const [scanning, setScanning] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
+  const [cameraError, setCameraError] = useState(null)
   const [testInput, setTestInput] = useState('')
   const { scanQRCode } = useMonsterStore()
+  const scannerRef = useRef(null)
 
   useEffect(() => {
-    let scanner = null
-
     if (scanning && !result) {
-      scanner = new Html5QrcodeScanner('qr-reader', {
-        qrbox: 250,
+      // 清除之前的錯誤
+      setCameraError(null)
+
+      // 初始化掃描器
+      const scanner = new Html5QrcodeScanner('qr-reader', {
+        qrbox: {
+          width: 250,
+          height: 250,
+        },
         fps: 10,
-      })
+        aspectRatio: 1.0,
+        disableFlip: false,
+        // 優先使用後置相機
+        videoConstraints: {
+          facingMode: 'environment'
+        },
+        formatsToSupport: [
+          // 支援的 QR Code 格式
+          0, // QR_CODE
+        ],
+      }, false)
+
+      scannerRef.current = scanner
 
       scanner.render(
         async (decodedText) => {
           console.log('QR Code decoded:', decodedText)
-          scanner.clear()
+
+          // 停止掃描
+          scanner.clear().catch(console.error)
+          scannerRef.current = null
           setScanning(false)
+
+          // 處理掃描結果
           await handleScan(decodedText)
         },
-        (error) => {
-          console.warn('QR Scan error:', error)
+        (errorMessage) => {
+          // 這是正常的掃描過程中的錯誤，不需要顯示
+          // console.warn('QR Scan error:', errorMessage)
         }
-      )
+      ).catch((err) => {
+        console.error('Scanner initialization error:', err)
+        setCameraError('無法啟動相機：' + err.message)
+        setScanning(false)
+      })
     }
 
     return () => {
-      if (scanner) {
-        scanner.clear().catch(console.error)
+      // 清理掃描器
+      if (scannerRef.current) {
+        scannerRef.current.clear().catch(console.error)
+        scannerRef.current = null
       }
     }
   }, [scanning, result])
@@ -67,6 +98,16 @@ function ScanPage() {
     setScanning(true)
     setResult(null)
     setError(null)
+    setCameraError(null)
+  }
+
+  const handleStopScan = () => {
+    if (scannerRef.current) {
+      scannerRef.current.clear().catch(console.error)
+      scannerRef.current = null
+    }
+    setScanning(false)
+    setCameraError(null)
   }
 
   if (result) {
@@ -119,8 +160,25 @@ function ScanPage() {
       <h1 className="text-2xl font-bold mb-6 text-center">掃描 QR Code</h1>
 
       {error && (
-        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
-          {error}
+        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4 flex items-start gap-2">
+          <AlertCircle size={20} className="flex-shrink-0 mt-0.5" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {cameraError && (
+        <div className="bg-yellow-100 border border-yellow-400 text-yellow-700 px-4 py-3 rounded mb-4">
+          <div className="flex items-start gap-2 mb-2">
+            <AlertCircle size={20} className="flex-shrink-0 mt-0.5" />
+            <span className="font-bold">相機啟動失敗</span>
+          </div>
+          <p className="text-sm mb-2">{cameraError}</p>
+          <p className="text-sm">請確保：</p>
+          <ul className="text-sm list-disc list-inside ml-2">
+            <li>您已允許瀏覽器存取相機權限</li>
+            <li>沒有其他應用程式正在使用相機</li>
+            <li>使用 HTTPS 連線（本地開發使用 localhost）</li>
+          </ul>
         </div>
       )}
 
@@ -128,7 +186,7 @@ function ScanPage() {
         <div className="space-y-4">
           <button
             onClick={handleStartScan}
-            className="w-full bg-blue-500 text-white py-4 px-6 rounded-lg font-bold text-lg hover:bg-blue-600 active:scale-95 transition-all flex items-center justify-center gap-2"
+            className="w-full bg-blue-500 text-white py-4 px-6 rounded-lg font-bold text-lg hover:bg-blue-600 active:scale-95 transition-all flex items-center justify-center gap-2 shadow-lg"
           >
             <Camera size={24} />
             開啟相機掃描
@@ -171,14 +229,27 @@ function ScanPage() {
           </div>
         </div>
       ) : (
-        <div>
-          <div id="qr-reader" className="mb-4"></div>
+        <div className="space-y-4">
+          <div className="card bg-green-50 border-green-200">
+            <p className="text-center text-green-700 font-medium">
+              📷 相機已啟動，請將 QR Code 對準畫面
+            </p>
+          </div>
+
+          <div id="qr-reader" className="rounded-lg overflow-hidden shadow-lg"></div>
+
           <button
-            onClick={() => setScanning(false)}
-            className="w-full btn-secondary"
+            onClick={handleStopScan}
+            className="w-full btn-secondary py-3 font-bold"
           >
             取消掃描
           </button>
+
+          <div className="card bg-gray-50">
+            <p className="text-sm text-gray-600 text-center">
+              提示：將 QR Code 置於掃描框內，保持穩定
+            </p>
+          </div>
         </div>
       )}
     </div>

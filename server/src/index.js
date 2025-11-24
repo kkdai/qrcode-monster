@@ -4,9 +4,15 @@ import helmet from 'helmet'
 import morgan from 'morgan'
 import dotenv from 'dotenv'
 import rateLimit from 'express-rate-limit'
+import path from 'path'
+import { fileURLToPath } from 'url'
 
 // Load environment variables
 dotenv.config()
+
+// ES Module dirname equivalent
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
 
 const app = express()
 const PORT = process.env.PORT || 3001
@@ -45,20 +51,35 @@ import monsterRoutes from './routes/monsters.js'
 app.use('/api/scan', scanRoutes)
 app.use('/api/monsters', monsterRoutes)
 
+// Serve static files from frontend build (for production)
+if (process.env.NODE_ENV === 'production') {
+  const publicPath = path.join(__dirname, '..', 'public')
+
+  // Serve static files
+  app.use(express.static(publicPath))
+
+  // Handle client-side routing - send all non-API requests to index.html
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(publicPath, 'index.html'))
+  })
+}
+
+// 404 handler for API routes (in development only)
+if (process.env.NODE_ENV !== 'production') {
+  app.use((req, res) => {
+    res.status(404).json({
+      error: 'Not Found',
+      message: 'The requested resource was not found',
+    })
+  })
+}
+
 // Error handling middleware
 app.use((err, req, res, next) => {
   console.error(err.stack)
   res.status(500).json({
     error: 'Something went wrong!',
     message: process.env.NODE_ENV === 'development' ? err.message : undefined,
-  })
-})
-
-// 404 handler
-app.use((req, res) => {
-  res.status(404).json({
-    error: 'Not Found',
-    message: 'The requested resource was not found',
   })
 })
 

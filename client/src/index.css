@@ -68,3 +68,52 @@
     text-stroke: 1px black;
   }
 }
+
+/* QR Code Scanner Styles */
+#qr-reader {
+  border: none !important;
+}
+
+#qr-reader__dashboard_section {
+  display: none !important;
+}
+
+#qr-reader__header_message {
+  display: none !important;
+}
+
+#qr-reader video {
+  border-radius: 0.5rem;
+  width: 100% !important;
+  height: auto !important;
+}
+
+#qr-reader__scan_region {
+  border-radius: 0.5rem !important;
+  overflow: hidden;
+}
+
+#qr-reader__dashboard_section_csr {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+#qr-reader__dashboard_section_csr button,
+#qr-reader__dashboard_section_csr select {
+  @apply px-4 py-2 bg-blue-500 text-white rounded-lg font-medium hover:bg-blue-600 transition-colors;
+}
+
+#qr-reader__dashboard_section_swaplink {
+  @apply text-blue-500 hover:text-blue-600 cursor-pointer text-sm;
+}
+
+/* 隱藏掃描器底部的多餘訊息 */
+#qr-reader__status_span {
+  @apply text-sm text-gray-600 text-center py-2;
+}
+
+#qr-shaded-region {
+  border-width: 50px !important;
+  border-color: rgba(0, 0, 0, 0.48) !important;
+}
