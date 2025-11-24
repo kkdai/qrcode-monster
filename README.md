@@ -36,10 +36,11 @@ QR Code Monster 是一款創新的怪獸收集遊戲，將現實世界的 QR Cod
 - 🎨 **Tailwind CSS** - 樣式設計
 - 🚀 **Vite** - 構建工具
 - 🗄️ **Zustand** - 狀態管理
-- 📱 **html5-qrcode** - QR Code 掃描
+- 📱 **html5-qrcode** - QR Code 掃描（支援相機實時掃描）
 - 🧭 **React Router v6** - 路由管理
 - 🎭 **Lucide React** - 圖標庫
 - 📡 **Axios** - HTTP 客戶端
+- 🎬 **Framer Motion** - 動畫效果
 
 ### 後端
 - 🟢 **Node.js** - 運行環境
@@ -49,6 +50,13 @@ QR Code Monster 是一款創新的怪獸收集遊戲，將現實世界的 QR Cod
 - 🔒 **bcryptjs** - 密碼加密（待實現）
 - 🛡️ **Helmet** - 安全中間件
 - 📝 **Morgan** - 日誌記錄
+- ⚡ **Express Rate Limit** - API 限流
+
+### 部署與 DevOps
+- 🐳 **Docker** - 容器化部署
+- ☁️ **Google Cloud Run** - 雲端部署平台
+- 🔨 **Cloud Build** - CI/CD 自動部署
+- 📦 **Multi-stage Build** - 優化容器映像大小
 
 ### 算法與設計
 - 🧮 **SHA-256** - QR Code 雜湊生成
@@ -82,10 +90,13 @@ QR Code Monster 是一款創新的怪獸收集遊戲，將現實世界的 QR Cod
 - [x] API 服務層封裝
 - [x] Zustand 狀態管理
 - [x] QR Code 掃描頁面
-  - [x] 相機掃描功能
-  - [x] 測試模式（輸入文字生成）
-  - [x] 成功動畫展示
-  - [x] 自動跳轉
+  - [x] 📷 相機實時掃描功能
+  - [x] 🎯 自動對焦和 QR Code 識別
+  - [x] 📱 支援前後置相機切換
+  - [x] ⚠️ 完整的錯誤處理和權限提示
+  - [x] 🧪 測試模式（輸入文字生成）
+  - [x] ✨ 成功動畫展示
+  - [x] 🔄 自動跳轉
 - [x] 怪獸列表頁面
   - [x] 玩家信息展示（使用者名、金幣）
   - [x] 統計數據（各稀有度數量）
@@ -107,6 +118,22 @@ QR Code Monster 是一款創新的怪獸收集遊戲，將現實世界的 QR Cod
 - [x] 載入動畫
 - [x] 空狀態提示
 - [x] 底部導航欄
+- [x] QR Code 掃描器樣式美化
+- [x] 響應式設計（支援手機和桌面）
+
+### Phase 10 - 部署配置
+- [x] 🐳 Docker 容器化配置
+  - [x] Multi-stage Dockerfile（前後端整合）
+  - [x] .dockerignore 優化
+  - [x] .gcloudignore 配置
+- [x] ☁️ Google Cloud Run 部署
+  - [x] cloudbuild.yaml 自動化部署配置
+  - [x] 環境變數管理
+  - [x] 後端服務靜態檔案支援
+- [x] 📚 完整部署文檔
+  - [x] GitHub 自動部署指南
+  - [x] 手動部署指南
+  - [x] 疑難排解指南
 
 ## 🚧 計劃中功能
 
@@ -214,14 +241,15 @@ QR Code Monster 是一款創新的怪獸收集遊戲，將現實世界的 QR Cod
   - [ ] 離線緩存
   - [ ] 安裝到主螢幕
   - [ ] 推送通知
-- [ ] 數據庫遷移
-  - [ ] 從 SQLite 遷移到 PostgreSQL/MySQL
+- [ ] 數據庫持久化
+  - [ ] Cloud SQL 整合（PostgreSQL/MySQL）
+  - [ ] Cloud Storage 掛載
   - [ ] 數據備份機制
-- [ ] 部署上線
-  - [ ] 前端部署（Vercel/Netlify）
-  - [ ] 後端部署（Railway/Render）
-  - [ ] 域名配置
-  - [ ] HTTPS 證書
+- [ ] 生產環境優化
+  - [ ] CDN 配置
+  - [ ] 自訂網域名稱
+  - [ ] SSL 憑證配置
+  - [ ] 監控和告警設定
 
 ## 🚀 快速開始
 
@@ -276,9 +304,32 @@ npm run dev
 ## 📖 使用指南
 
 ### 1. 掃描 QR Code 生成怪獸
-- 進入「掃描」頁面
-- 方式一：點擊「開啟相機掃描」使用攝像頭掃描真實的 QR Code
-- 方式二：使用「測試模式」輸入任意文字（如 `test-monster-1`）快速生成
+
+#### 📷 使用相機掃描（推薦）
+1. 進入「掃描」頁面
+2. 點擊「開啟相機掃描」按鈕
+3. **首次使用**：瀏覽器會請求相機權限，請點擊「允許」
+4. 將 QR Code 對準掃描框（保持穩定）
+5. 自動識別後會立即生成怪獸！
+
+**📱 相機掃描功能特色：**
+- ✅ 自動啟動相機（優先使用後置相機）
+- ✅ 實時 QR Code 識別（10 FPS）
+- ✅ 支援前後置相機切換
+- ✅ 完整的權限和錯誤提示
+- ✅ 支援手機和桌面瀏覽器
+
+**⚠️ 使用注意事項：**
+- 必須允許瀏覽器存取相機權限
+- 需要使用 HTTPS 或 localhost（開發環境已滿足）
+- 確保沒有其他應用程式占用相機
+- 支援的瀏覽器：Chrome、Edge、Safari (iOS 11+)、Firefox
+
+#### 🧪 使用測試模式
+1. 進入「掃描」頁面
+2. 在「測試模式」區塊輸入任意文字（如 `test-monster-1`）
+3. 點擊「生成」按鈕快速生成怪獸
+4. 適合開發測試和沒有 QR Code 時使用
 
 ### 2. 檢視怪獸列表
 - 進入「怪獸」頁面檢視所有收集的怪獸
@@ -307,55 +358,63 @@ common-monster-004
 
 ```
 qrcode-monster/
-├── client/                 # 前端項目
-│   ├── public/            # 靜態資源
+├── client/                    # 前端項目
+│   ├── public/               # 靜態資源
 │   ├── src/
-│   │   ├── components/    # React 組件
+│   │   ├── components/       # React 組件
 │   │   │   ├── Layout.jsx
 │   │   │   ├── BottomNav.jsx
 │   │   │   └── MonsterCard.jsx
-│   │   ├── pages/         # 頁面組件
+│   │   ├── pages/            # 頁面組件
 │   │   │   ├── HomePage.jsx
-│   │   │   ├── ScanPage.jsx
+│   │   │   ├── ScanPage.jsx  # 📷 相機掃描頁面
 │   │   │   ├── MonstersPage.jsx
 │   │   │   ├── MonsterDetailPage.jsx
 │   │   │   └── BattlePage.jsx
-│   │   ├── services/      # API 服務
+│   │   ├── services/         # API 服務
 │   │   │   └── api.js
-│   │   ├── stores/        # Zustand 狀態管理
+│   │   ├── stores/           # Zustand 狀態管理
 │   │   │   └── useMonsterStore.js
 │   │   ├── App.jsx
-│   │   └── main.jsx
+│   │   ├── main.jsx
+│   │   └── index.css         # 全局樣式（含 QR 掃描器樣式）
+│   ├── .env.production       # 生產環境變數
 │   ├── package.json
 │   ├── vite.config.js
 │   └── tailwind.config.js
 │
-├── server/                 # 後端項目
+├── server/                    # 後端項目
 │   ├── src/
-│   │   ├── controllers/   # 控制器
+│   │   ├── controllers/      # 控制器
 │   │   │   ├── scanController.js
 │   │   │   └── monsterController.js
-│   │   ├── models/        # 數據模型
+│   │   ├── models/           # 數據模型
 │   │   │   ├── Player.js
 │   │   │   └── Monster.js
-│   │   ├── routes/        # 路由
+│   │   ├── routes/           # 路由
 │   │   │   ├── scan.js
 │   │   │   └── monsters.js
-│   │   ├── utils/         # 工具函數
+│   │   ├── utils/            # 工具函數
 │   │   │   ├── qrHash.js
 │   │   │   └── monsterGenerator.js
-│   │   ├── middleware/    # 中間件
+│   │   ├── middleware/       # 中間件
 │   │   │   └── errorHandler.js
-│   │   ├── config/        # 配置
+│   │   ├── config/           # 配置
 │   │   │   └── database.js
-│   │   └── index.js       # 入口檔案
-│   ├── database/          # 數據庫
-│   │   ├── init.js        # 初始化腳本
-│   │   ├── seed.js        # 種子數據
-│   │   └── game.db        # SQLite 數據庫檔案
+│   │   └── index.js          # 入口檔案（支援靜態檔案服務）
+│   ├── database/             # 數據庫
+│   │   ├── init.js           # 初始化腳本
+│   │   ├── seed.js           # 種子數據
+│   │   └── game.db           # SQLite 數據庫檔案
+│   ├── .env.example          # 環境變數範例
 │   └── package.json
 │
-└── README.md              # 本檔案
+├── Dockerfile                 # 🐳 Docker 容器配置
+├── .dockerignore             # Docker 忽略檔案
+├── .gcloudignore             # Google Cloud 忽略檔案
+├── cloudbuild.yaml           # ☁️ Cloud Build 自動部署配置
+├── DEPLOYMENT.md             # 📚 部署文檔（詳細）
+└── README.md                 # 本檔案
 ```
 
 ## 🗄️ 數據庫設計
@@ -525,7 +584,74 @@ const advantageMap = {
 - 函數使用 camelCase 命名
 - 提交信息使用語義化版本規範
 
+## 🚀 部署到雲端
+
+本專案已完整支援 **Google Cloud Run** 部署！可透過 GitHub 自動部署或手動部署。
+
+### 快速部署步驟
+
+#### 方法一：GitHub 自動部署（推薦）
+
+1. 在 [Google Cloud Console](https://console.cloud.google.com) 連接您的 GitHub 存放庫
+2. 設定 Cloud Build 觸發條件使用 `cloudbuild.yaml`
+3. 推送程式碼到 main 分支即可自動部署！
+
+#### 方法二：手動部署
+
+```bash
+# 1. 登入 GCP
+gcloud auth login
+
+# 2. 設定專案
+gcloud config set project YOUR_PROJECT_ID
+
+# 3. 部署到 Cloud Run
+gcloud run deploy qrcode-monster \
+  --source . \
+  --region asia-east1 \
+  --allow-unauthenticated \
+  --set-env-vars NODE_ENV=production,JWT_SECRET=your-secret-key
+```
+
+### 詳細部署文檔
+
+完整的部署指南請參考 **[DEPLOYMENT.md](./DEPLOYMENT.md)**，包含：
+- ☁️ Cloud Run 設定步驟
+- 🔧 環境變數配置
+- 🐳 Docker 容器化說明
+- 🔄 CI/CD 自動化部署
+- 🛡️ 安全性建議
+- 📊 監控和日誌查看
+- ⚠️ 疑難排解指南
+
+### 重要提醒
+
+⚠️ **數據持久化**：預設 SQLite 資料庫在容器重啟後會遺失。生產環境建議：
+- 使用 Cloud SQL（PostgreSQL/MySQL）
+- 或使用 Cloud Storage 掛載
+- 詳見 DEPLOYMENT.md
+
 ## 📝 更新日誌
+
+### v0.2.0 (2025-11-24) - 相機掃描與部署增強
+- ✨ **相機掃描重大改進**
+  - 📷 實現完整的瀏覽器相機啟動功能
+  - 🎯 支援自動對焦和實時 QR Code 識別
+  - 📱 優先使用後置相機（手機端）
+  - ⚠️ 完整的權限提示和錯誤處理
+  - 🎨 美化掃描器 UI 和使用者體驗
+- 🐳 **Docker 容器化**
+  - Multi-stage build 優化映像大小
+  - 前後端整合部署
+  - 自動初始化資料庫
+- ☁️ **Google Cloud Run 部署支援**
+  - cloudbuild.yaml 自動化 CI/CD
+  - 環境變數管理
+  - 後端提供前端靜態檔案服務
+- 📚 **完整部署文檔**
+  - GitHub 自動部署指南
+  - 手動部署指南
+  - 疑難排解和最佳實踐
 
 ### v0.1.0 (2025-11-21) - MVP 版本
 - ✨ 實現 QR Code 掃描功能
