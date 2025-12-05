@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Html5QrcodeScanner } from 'html5-qrcode'
+import jsQR from 'jsqr'
 import useMonsterStore from '../stores/useMonsterStore'
-import { Camera, Sparkles, AlertCircle } from 'lucide-react'
+import { Camera, Sparkles, AlertCircle, X } from 'lucide-react'
 
 function ScanPage() {
   const navigate = useNavigate()
@@ -12,66 +12,126 @@ function ScanPage() {
   const [cameraError, setCameraError] = useState(null)
   const [testInput, setTestInput] = useState('')
   const { scanQRCode } = useMonsterStore()
-  const scannerRef = useRef(null)
 
-  useEffect(() => {
-    if (scanning && !result) {
-      // 清除之前的錯誤
+  // Refs for camera and canvas
+  const videoRef = useRef(null)
+  const canvasRef = useRef(null)
+  const streamRef = useRef(null)
+  const animationFrameRef = useRef(null)
+
+  // Start camera and QR scanning
+  const startCamera = async () => {
+    try {
       setCameraError(null)
+      setError(null)
 
-      // 初始化掃描器
-      const scanner = new Html5QrcodeScanner('qr-reader', {
-        qrbox: {
-          width: 250,
-          height: 250,
+      // Request camera access with rear camera preference
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: 'environment', // Use rear camera on mobile
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
         },
-        fps: 10,
-        aspectRatio: 1.0,
-        disableFlip: false,
-        // 優先使用後置相機
-        videoConstraints: {
-          facingMode: 'environment'
-        },
-        formatsToSupport: [
-          // 支援的 QR Code 格式
-          0, // QR_CODE
-        ],
-      }, false)
-
-      scannerRef.current = scanner
-
-      scanner.render(
-        async (decodedText) => {
-          console.log('QR Code decoded:', decodedText)
-
-          // 停止掃描
-          scanner.clear().catch(console.error)
-          scannerRef.current = null
-          setScanning(false)
-
-          // 處理掃描結果
-          await handleScan(decodedText)
-        },
-        (errorMessage) => {
-          // 這是正常的掃描過程中的錯誤，不需要顯示
-          // console.warn('QR Scan error:', errorMessage)
-        }
-      ).catch((err) => {
-        console.error('Scanner initialization error:', err)
-        setCameraError('無法啟動相機：' + err.message)
-        setScanning(false)
       })
+
+      streamRef.current = stream
+
+      // Set video source
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream
+        videoRef.current.setAttribute('playsinline', true) // iOS support
+        await videoRef.current.play()
+
+        // Start QR scanning loop
+        requestAnimationFrame(scanQRCodeFromVideo)
+      }
+    } catch (err) {
+      console.error('Camera error:', err)
+      let errorMessage = '無法啟動相機'
+
+      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+        errorMessage = '相機權限被拒絕，請在瀏覽器設定中允許存取相機'
+      } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+        errorMessage = '找不到相機設備'
+      } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
+        errorMessage = '相機正被其他應用程式使用'
+      } else if (err.name === 'OverconstrainedError') {
+        errorMessage = '相機不支援所需的設定'
+      } else {
+        errorMessage = `相機啟動失敗: ${err.message}`
+      }
+
+      setCameraError(errorMessage)
+      setScanning(false)
+    }
+  }
+
+  // Stop camera
+  const stopCamera = () => {
+    // Cancel animation frame
+    if (animationFrameRef.current) {
+      cancelAnimationFrame(animationFrameRef.current)
+      animationFrameRef.current = null
     }
 
-    return () => {
-      // 清理掃描器
-      if (scannerRef.current) {
-        scannerRef.current.clear().catch(console.error)
-        scannerRef.current = null
+    // Stop video stream
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+    }
+
+    // Clear video element
+    if (videoRef.current) {
+      videoRef.current.srcObject = null
+    }
+
+    setScanning(false)
+  }
+
+  // Scan QR code from video feed
+  const scanQRCodeFromVideo = () => {
+    if (!videoRef.current || !canvasRef.current || !scanning) {
+      return
+    }
+
+    const video = videoRef.current
+    const canvas = canvasRef.current
+    const ctx = canvas.getContext('2d')
+
+    // Check if video is ready
+    if (video.readyState === video.HAVE_ENOUGH_DATA) {
+      // Set canvas size to match video
+      canvas.width = video.videoWidth
+      canvas.height = video.videoHeight
+
+      // Draw video frame to canvas
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+
+      // Get image data from canvas
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
+
+      // Try to decode QR code
+      const code = jsQR(imageData.data, imageData.width, imageData.height, {
+        inversionAttempts: 'dontInvert',
+      })
+
+      if (code) {
+        console.log('QR Code detected:', code.data)
+
+        // Stop camera
+        stopCamera()
+
+        // Process QR code
+        handleScan(code.data)
+        return
       }
     }
-  }, [scanning, result])
 
+    // Continue scanning
+    animationFrameRef.current = requestAnimationFrame(scanQRCodeFromVideo)
+  }
+
+  // Handle QR code scan result
   const handleScan = async (qrContent) => {
     try {
       setError(null)
@@ -79,21 +139,24 @@ function ScanPage() {
 
       setResult(data)
 
-      // 3秒後跳轉到怪獸列表
+      // Navigate to monsters list after 3 seconds
       setTimeout(() => {
         navigate('/monsters')
       }, 3000)
     } catch (err) {
       setError(err.response?.data?.message || err.message || '掃描失敗')
       setResult(null)
+      setScanning(false)
     }
   }
 
+  // Handle test mode scan
   const handleTestScan = async () => {
     if (!testInput.trim()) return
     await handleScan(testInput)
   }
 
+  // Handle start scan button
   const handleStartScan = () => {
     setScanning(true)
     setResult(null)
@@ -101,15 +164,40 @@ function ScanPage() {
     setCameraError(null)
   }
 
+  // Handle stop scan button
   const handleStopScan = () => {
-    if (scannerRef.current) {
-      scannerRef.current.clear().catch(console.error)
-      scannerRef.current = null
-    }
-    setScanning(false)
+    stopCamera()
     setCameraError(null)
   }
 
+  // Start camera when scanning is enabled
+  useEffect(() => {
+    if (scanning && !result) {
+      startCamera()
+    }
+
+    // Cleanup on unmount
+    return () => {
+      // Cancel animation frame
+      if (animationFrameRef.current) {
+        cancelAnimationFrame(animationFrameRef.current)
+        animationFrameRef.current = null
+      }
+
+      // Stop video stream
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop())
+        streamRef.current = null
+      }
+
+      // Clear video element
+      if (videoRef.current) {
+        videoRef.current.srcObject = null
+      }
+    }
+  }, [scanning, result])
+
+  // Success result screen
   if (result) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-purple-400 to-pink-400 flex items-center justify-center p-4">
@@ -236,18 +324,44 @@ function ScanPage() {
             </p>
           </div>
 
-          <div id="qr-reader" className="rounded-lg overflow-hidden shadow-lg"></div>
+          {/* Camera preview */}
+          <div className="relative rounded-lg overflow-hidden shadow-lg bg-black">
+            <video
+              ref={videoRef}
+              className="w-full h-auto"
+              playsInline
+              muted
+            />
+
+            {/* Scanning overlay */}
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <div className="w-64 h-64 border-4 border-green-500 rounded-lg relative">
+                {/* Corner indicators */}
+                <div className="absolute top-0 left-0 w-8 h-8 border-t-4 border-l-4 border-white rounded-tl-lg"></div>
+                <div className="absolute top-0 right-0 w-8 h-8 border-t-4 border-r-4 border-white rounded-tr-lg"></div>
+                <div className="absolute bottom-0 left-0 w-8 h-8 border-b-4 border-l-4 border-white rounded-bl-lg"></div>
+                <div className="absolute bottom-0 right-0 w-8 h-8 border-b-4 border-r-4 border-white rounded-br-lg"></div>
+
+                {/* Scanning line animation */}
+                <div className="absolute top-0 left-0 right-0 h-1 bg-green-500 animate-scan"></div>
+              </div>
+            </div>
+          </div>
+
+          {/* Hidden canvas for QR processing */}
+          <canvas ref={canvasRef} className="hidden" />
 
           <button
             onClick={handleStopScan}
-            className="w-full btn-secondary py-3 font-bold"
+            className="w-full bg-gray-500 text-white py-3 px-6 rounded-lg font-bold hover:bg-gray-600 active:scale-95 transition-all flex items-center justify-center gap-2"
           >
+            <X size={20} />
             取消掃描
           </button>
 
           <div className="card bg-gray-50">
             <p className="text-sm text-gray-600 text-center">
-              提示：將 QR Code 置於掃描框內，保持穩定
+              提示：將 QR Code 置於綠色框內，保持穩定
             </p>
           </div>
         </div>
@@ -256,7 +370,7 @@ function ScanPage() {
   )
 }
 
-// 輔助函數
+// Helper function to get element emoji
 function getElementEmoji(element) {
   const emojiMap = {
     fire: '🔥',
