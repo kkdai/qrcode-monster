@@ -1,9 +1,17 @@
+import { useTranslation } from 'react-i18next'
+import LanguageSelector from '../components/LanguageSelector'
+
 function SettingsPage() {
+  const { t } = useTranslation()
+
   return (
     <div className="p-4 pb-24">
-      <h1 className="text-2xl font-bold mb-4">設定</h1>
+      <h1 className="text-2xl font-bold mb-4">{t('settings.title')}</h1>
 
       <div className="space-y-4">
+        {/* 語言選擇器 */}
+        <LanguageSelector />
+
         <div className="card">
           <h2 className="font-bold mb-2">🏪 商店</h2>
           <p className="text-sm text-gray-600">購買強化道具、擴充背包容量</p>

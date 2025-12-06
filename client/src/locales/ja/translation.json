@@ -1,0 +1,122 @@
+{
+  "common": {
+    "confirm": "確認",
+    "cancel": "キャンセル",
+    "save": "保存",
+    "delete": "削除",
+    "edit": "編集",
+    "close": "閉じる",
+    "loading": "読み込み中...",
+    "error": "エラー",
+    "success": "成功",
+    "back": "戻る"
+  },
+  "home": {
+    "title": "QR Monster",
+    "subtitle": "QRコードをスキャンしてモンスターを集めよう",
+    "startScan": "スキャン開始",
+    "viewMonsters": "モンスター一覧"
+  },
+  "scan": {
+    "title": "QRコードスキャン",
+    "startCamera": "カメラスキャンを開く",
+    "stopCamera": "スキャンをキャンセル",
+    "testMode": "テストモード",
+    "testPlaceholder": "例: test-monster-123",
+    "generate": "生成",
+    "cameraActive": "カメラが起動しました。QRコードを画面に向けてください",
+    "scanTip": "ヒント：QRコードを緑の枠内に配置し、安定させてください",
+    "or": "または",
+    "testDescription": "任意のテキストを入力してモンスターを生成",
+    "tips": {
+      "title": "💡 ヒント",
+      "tip1": "任意のQRコードをスキャンしてユニークなモンスターを生成",
+      "tip2": "各QRコードは1回のみスキャン可能",
+      "tip3": "異なるQRコードは異なる属性のモンスターを生成",
+      "tip4": "レアリティ確率：レジェンド 2%、エピック 8%、レア 30%、コモン 60%"
+    },
+    "errors": {
+      "cameraPermission": "カメラの許可が拒否されました。ブラウザの設定でカメラアクセスを許可してください",
+      "cameraNotFound": "カメラデバイスが見つかりません",
+      "cameraInUse": "カメラは他のアプリケーションで使用中です",
+      "cameraNotSupported": "カメラは必要な設定をサポートしていません",
+      "cameraFailed": "カメラの起動に失敗しました",
+      "emptyContent": "QRコードの内容が空です。再度スキャンしてください",
+      "scanFailed": "スキャンに失敗しました",
+      "requirements": "確認してください：",
+      "req1": "ブラウザでカメラアクセスを許可している",
+      "req2": "他のアプリケーションがカメラを使用していない",
+      "req3": "HTTPS接続を使用している（開発ではlocalhost）"
+    },
+    "success": {
+      "caught": "新しいモンスターを捕まえました！",
+      "coins": "コイン",
+      "redirecting": "モンスター一覧にリダイレクト中..."
+    }
+  },
+  "monsters": {
+    "title": "マイモンスター",
+    "empty": "まだモンスターがいません。QRコードをスキャンしましょう！",
+    "filterByElement": "属性でフィルター",
+    "filterByRarity": "レアリティでフィルター",
+    "sortBy": "並び替え",
+    "all": "すべて",
+    "stats": {
+      "total": "合計",
+      "common": "コモン",
+      "rare": "レア",
+      "epic": "エピック",
+      "legendary": "レジェンド"
+    },
+    "sort": {
+      "level": "レベル",
+      "hp": "HP",
+      "atk": "攻撃力",
+      "createdAt": "取得日時"
+    }
+  },
+  "monsterDetail": {
+    "title": "モンスター詳細",
+    "level": "レベル",
+    "exp": "経験値",
+    "evolutionStage": "進化段階",
+    "attributes": "ステータス",
+    "skills": "スキル",
+    "noSkills": "まだスキルを習得していません",
+    "power": "威力",
+    "mpCost": "消費MP",
+    "favorite": "お気に入りに追加",
+    "unfavorite": "お気に入りから削除"
+  },
+  "elements": {
+    "fire": "炎",
+    "water": "水",
+    "electric": "電気",
+    "wood": "木"
+  },
+  "rarity": {
+    "common": "コモン",
+    "rare": "レア",
+    "epic": "エピック",
+    "legendary": "レジェンド"
+  },
+  "skillTypes": {
+    "attack": "攻撃",
+    "defend": "防御",
+    "heal": "回復",
+    "buff": "強化",
+    "debuff": "弱体化"
+  },
+  "nav": {
+    "home": "ホーム",
+    "scan": "スキャン",
+    "monsters": "モンスター",
+    "battle": "バトル",
+    "settings": "設定"
+  },
+  "settings": {
+    "title": "設定",
+    "language": "言語",
+    "selectLanguage": "言語を選択"
+  }
+}
