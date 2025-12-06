@@ -7,8 +7,9 @@ WORKDIR /app/client
 # Copy frontend package files
 COPY client/package*.json ./
 
-# Install frontend dependencies
-RUN npm ci --only=production
+# Install frontend dependencies (including devDependencies needed for build)
+# Using npm install instead of npm ci due to lockfileVersion compatibility
+RUN npm install
 
 # Copy frontend source
 COPY client/ ./
@@ -23,7 +24,8 @@ WORKDIR /app
 
 # Install production dependencies for server
 COPY server/package*.json ./
-RUN npm ci --only=production
+# Using npm install instead of npm ci due to lockfileVersion compatibility
+RUN npm install --only=production
 
 # Copy server source code
 COPY server/ ./
@@ -40,6 +42,7 @@ EXPOSE 8080
 
 # Set environment to production
 ENV NODE_ENV=production
+ENV PORT=8080
 
 # Initialize database and start server
 CMD ["sh", "-c", "node database/init.js && node src/index.js"]
