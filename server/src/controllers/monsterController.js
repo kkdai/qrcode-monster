@@ -1,5 +1,6 @@
 import { Player } from '../models/Player.js'
 import { Monster } from '../models/Monster.js'
+import { t } from '../utils/i18n.js'
 
 /**
  * 获取所有怪物
@@ -38,7 +39,7 @@ export async function getAllMonsters(req, res) {
     console.error('Get monsters error:', error)
     res.status(500).json({
       error: 'Internal server error',
-      message: '取得怪獸列表失敗',
+      message: t('monster.listFailed', {}, req.language || 'zh-TW'),
     })
   }
 }
@@ -50,13 +51,14 @@ export async function getAllMonsters(req, res) {
 export async function getMonsterById(req, res) {
   try {
     const { id } = req.params
+    const lng = req.language || 'zh-TW'
 
     const monster = Monster.findById(id)
 
     if (!monster) {
       return res.status(404).json({
         error: 'Monster not found',
-        message: '怪獸不存在',
+        message: t('monster.notFound', {}, lng),
       })
     }
 
@@ -68,7 +70,7 @@ export async function getMonsterById(req, res) {
     console.error('Get monster error:', error)
     res.status(500).json({
       error: 'Internal server error',
-      message: '取得怪獸詳情失敗',
+      message: t('monster.detailFailed', {}, req.language || 'zh-TW'),
     })
   }
 }
@@ -82,13 +84,14 @@ export async function updateMonster(req, res) {
   try {
     const { id } = req.params
     const updates = req.body
+    const lng = req.language || 'zh-TW'
 
     const monster = Monster.findById(id)
 
     if (!monster) {
       return res.status(404).json({
         error: 'Monster not found',
-        message: '怪獸不存在',
+        message: t('monster.notFound', {}, lng),
       })
     }
 
@@ -97,14 +100,14 @@ export async function updateMonster(req, res) {
 
     res.json({
       success: true,
-      message: '怪獸更新成功',
+      message: t('monster.updated', {}, lng),
       monster: updatedMonster,
     })
   } catch (error) {
     console.error('Update monster error:', error)
     res.status(500).json({
       error: 'Internal server error',
-      message: '更新怪獸失敗',
+      message: t('monster.updateFailed', {}, req.language || 'zh-TW'),
     })
   }
 }
@@ -116,13 +119,14 @@ export async function updateMonster(req, res) {
 export async function deleteMonster(req, res) {
   try {
     const { id } = req.params
+    const lng = req.language || 'zh-TW'
 
     const monster = Monster.findById(id)
 
     if (!monster) {
       return res.status(404).json({
         error: 'Monster not found',
-        message: '怪獸不存在',
+        message: t('monster.notFound', {}, lng),
       })
     }
 
@@ -135,7 +139,7 @@ export async function deleteMonster(req, res) {
     if (!deleted) {
       return res.status(500).json({
         error: 'Delete failed',
-        message: '釋放怪獸失敗',
+        message: t('monster.deleteFailed', {}, lng),
       })
     }
 
@@ -145,7 +149,7 @@ export async function deleteMonster(req, res) {
 
     res.json({
       success: true,
-      message: `釋放了 ${monster.name}，獲得 ${coinReward} 金幣`,
+      message: t('monster.deleted', { name: monster.name, coins: coinReward }, lng),
       rewards: {
         coins: coinReward,
       },
@@ -154,7 +158,7 @@ export async function deleteMonster(req, res) {
     console.error('Delete monster error:', error)
     res.status(500).json({
       error: 'Internal server error',
-      message: '釋放怪獸失敗',
+      message: t('monster.deleteFailed', {}, req.language || 'zh-TW'),
     })
   }
 }
@@ -166,13 +170,14 @@ export async function deleteMonster(req, res) {
 export async function toggleFavorite(req, res) {
   try {
     const { id } = req.params
+    const lng = req.language || 'zh-TW'
 
     const monster = Monster.findById(id)
 
     if (!monster) {
       return res.status(404).json({
         error: 'Monster not found',
-        message: '怪獸不存在',
+        message: t('monster.notFound', {}, lng),
       })
     }
 
@@ -182,14 +187,16 @@ export async function toggleFavorite(req, res) {
 
     res.json({
       success: true,
-      message: updatedMonster.is_favorite ? '已加入收藏' : '已取消收藏',
+      message: updatedMonster.is_favorite
+        ? t('monster.favoriteAdded', {}, lng)
+        : t('monster.favoriteRemoved', {}, lng),
       monster: updatedMonster,
     })
   } catch (error) {
     console.error('Toggle favorite error:', error)
     res.status(500).json({
       error: 'Internal server error',
-      message: '操作失敗',
+      message: t('monster.favoriteFailed', {}, req.language || 'zh-TW'),
     })
   }
 }

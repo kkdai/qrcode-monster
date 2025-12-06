@@ -1,0 +1,42 @@
+{
+  "scan": {
+    "success": "Successfully caught {{rarity}} {{name}}!",
+    "duplicate": "This QR Code has already been scanned",
+    "invalid": "Please provide QR Code content",
+    "failed": "Scan failed, please try again later"
+  },
+  "monster": {
+    "notFound": "Monster not found",
+    "updated": "Monster updated successfully",
+    "updateFailed": "Failed to update monster",
+    "deleted": "Released {{name}}, obtained {{coins}} coins",
+    "deleteFailed": "Failed to release monster",
+    "favoriteAdded": "Added to favorites",
+    "favoriteRemoved": "Removed from favorites",
+    "favoriteFailed": "Operation failed",
+    "listFailed": "Failed to get monster list",
+    "detailFailed": "Failed to get monster details"
+  },
+  "qr": {
+    "generateSuccess": "QR Code generated successfully",
+    "generateFailed": "Generation failed, please try again later",
+    "invalidMonsterId": "Please provide monster ID"
+  },
+  "rarity": {
+    "common": "Common",
+    "rare": "Rare",
+    "epic": "Epic",
+    "legendary": "Legendary"
+  },
+  "errors": {
+    "internalServer": "Internal server error",
+    "notFound": "Resource not found",
+    "badRequest": "Bad request parameters",
+    "unauthorized": "Unauthorized",
+    "forbidden": "Forbidden"
+  },
+  "health": {
+    "ok": "QR Code Monster API is running",
+    "status": "OK"
+  }
+}

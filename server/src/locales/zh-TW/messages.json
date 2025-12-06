@@ -1,0 +1,42 @@
+{
+  "scan": {
+    "success": "成功捕獲 {{rarity}} 級的 {{name}}！",
+    "duplicate": "這個 QR Code 已經被掃描過了",
+    "invalid": "請提供 QR Code 內容",
+    "failed": "掃描失敗，請稍後再試"
+  },
+  "monster": {
+    "notFound": "怪獸不存在",
+    "updated": "怪獸更新成功",
+    "updateFailed": "更新怪獸失敗",
+    "deleted": "釋放了 {{name}}，獲得 {{coins}} 金幣",
+    "deleteFailed": "釋放怪獸失敗",
+    "favoriteAdded": "已加入收藏",
+    "favoriteRemoved": "已取消收藏",
+    "favoriteFailed": "操作失敗",
+    "listFailed": "取得怪獸列表失敗",
+    "detailFailed": "取得怪獸詳情失敗"
+  },
+  "qr": {
+    "generateSuccess": "QR Code 生成成功",
+    "generateFailed": "生成失敗，請稍後再試",
+    "invalidMonsterId": "請提供怪獸 ID"
+  },
+  "rarity": {
+    "common": "普通",
+    "rare": "稀有",
+    "epic": "史詩",
+    "legendary": "傳說"
+  },
+  "errors": {
+    "internalServer": "伺服器內部錯誤",
+    "notFound": "找不到資源",
+    "badRequest": "請求參數錯誤",
+    "unauthorized": "未授權",
+    "forbidden": "禁止訪問"
+  },
+  "health": {
+    "ok": "QR Code Monster API 運行中",
+    "status": "正常"
+  }
+}

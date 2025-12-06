@@ -10,6 +10,12 @@ import { fileURLToPath } from 'url'
 // Load environment variables
 dotenv.config()
 
+// Initialize i18n
+import './config/i18n.js'
+
+// Import language middleware
+import { languageMiddleware } from './middleware/language.js'
+
 // ES Module dirname equivalent
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -33,6 +39,9 @@ app.use(morgan('dev'))
 app.use(express.json())
 app.use(express.urlencoded({ extended: true }))
 app.use('/api/', limiter)
+
+// Language detection middleware
+app.use(languageMiddleware)
 
 // Routes
 app.get('/api/health', (req, res) => {

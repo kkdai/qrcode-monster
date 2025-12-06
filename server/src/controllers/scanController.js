@@ -2,6 +2,7 @@ import { Player } from '../models/Player.js'
 import { Monster } from '../models/Monster.js'
 import { generateQRHash } from '../utils/qrHash.js'
 import { generateMonster, assignSkills } from '../utils/monsterGenerator.js'
+import { t, getRarityTranslation } from '../utils/i18n.js'
 
 /**
  * 扫描 QR Code 并生成怪物
@@ -11,11 +12,12 @@ import { generateMonster, assignSkills } from '../utils/monsterGenerator.js'
 export async function scanQRCode(req, res) {
   try {
     const { qrContent } = req.body
+    const lng = req.language || 'zh-TW'
 
     if (!qrContent) {
       return res.status(400).json({
         error: 'QR content is required',
-        message: '請提供 QR Code 內容',
+        message: t('scan.invalid', {}, lng),
       })
     }
 
@@ -29,7 +31,7 @@ export async function scanQRCode(req, res) {
     if (Monster.isQRHashScanned(qrHash)) {
       return res.status(409).json({
         error: 'QR Code already scanned',
-        message: '這個 QR Code 已經被掃描過了',
+        message: t('scan.duplicate', {}, lng),
         qrHash,
       })
     }
@@ -64,17 +66,12 @@ export async function scanQRCode(req, res) {
 
     Player.addCoins(player.id, coinReward)
 
-    // 稀有度中文對照
-    const rarityNames = {
-      common: '普通',
-      rare: '稀有',
-      epic: '史詩',
-      legendary: '傳說',
-    }
+    // 取得稀有度翻譯
+    const rarityName = getRarityTranslation(monsterData.rarity, lng)
 
     res.status(201).json({
       success: true,
-      message: `成功捕獲 ${rarityNames[monsterData.rarity]} 級的 ${monsterData.name}！`,
+      message: t('scan.success', { rarity: rarityName, name: monsterData.name }, lng),
       monster: completeMonster,
       rewards: {
         coins: coinReward,
@@ -84,7 +81,7 @@ export async function scanQRCode(req, res) {
     console.error('Scan error:', error)
     res.status(500).json({
       error: 'Internal server error',
-      message: '掃描失敗，請稍後再試',
+      message: t('scan.failed', {}, req.language || 'zh-TW'),
     })
   }
 }
@@ -97,11 +94,12 @@ export async function scanQRCode(req, res) {
 export async function generateMonsterQR(req, res) {
   try {
     const { monsterId } = req.body
+    const lng = req.language || 'zh-TW'
 
     if (!monsterId) {
       return res.status(400).json({
         error: 'Monster ID is required',
-        message: '請提供怪獸 ID',
+        message: t('qr.invalidMonsterId', {}, lng),
       })
     }
 
@@ -110,7 +108,7 @@ export async function generateMonsterQR(req, res) {
     if (!monster) {
       return res.status(404).json({
         error: 'Monster not found',
-        message: '怪獸不存在',
+        message: t('monster.notFound', {}, lng),
       })
     }
 
@@ -134,7 +132,7 @@ export async function generateMonsterQR(req, res) {
     console.error('Generate QR error:', error)
     res.status(500).json({
       error: 'Internal server error',
-      message: '生成失敗，請稍後再試',
+      message: t('qr.generateFailed', {}, req.language || 'zh-TW'),
     })
   }
 }
