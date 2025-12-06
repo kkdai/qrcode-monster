@@ -9,84 +9,83 @@
     "loading": "Loading...",
     "error": "Error",
     "success": "Success",
-    "back": "Back"
+    "back": "Back",
+    "or": "or"
   },
   "home": {
     "title": "QR Monster",
-    "subtitle": "Scan QR Codes to Collect Monsters",
-    "startScan": "Start Scan",
+    "subtitle": "Scan QR Codes to collect monsters",
+    "startScan": "Start Scanning",
     "viewMonsters": "View Monsters"
   },
   "scan": {
     "title": "Scan QR Code",
-    "startCamera": "Open Camera Scan",
-    "stopCamera": "Cancel Scan",
+    "startCamera": "Start Camera Scan",
+    "stopScanning": "Stop Scanning",
     "testMode": "Test Mode",
-    "testPlaceholder": "e.g: test-monster-123",
+    "testModeDescription": "Enter any text to test monster generation",
+    "testPlaceholder": "e.g.: test-monster-123",
     "generate": "Generate",
-    "cameraActive": "Camera is active, point QR Code at the screen",
-    "scanTip": "Tip: Place QR Code within the green frame, keep steady",
-    "or": "or",
-    "testDescription": "Enter any text to test monster generation",
-    "tips": {
-      "title": "💡 Tips",
-      "tip1": "Scan any QR Code to generate unique monsters",
-      "tip2": "Each QR Code can only be scanned once",
-      "tip3": "Different QR Codes generate different monsters",
-      "tip4": "Rarity chances: Legendary 2%, Epic 8%, Rare 30%, Common 60%"
-    },
-    "errors": {
-      "cameraPermission": "Camera permission denied. Please allow camera access in browser settings",
-      "cameraNotFound": "Camera device not found",
-      "cameraInUse": "Camera is being used by another application",
-      "cameraNotSupported": "Camera does not support required settings",
-      "cameraFailed": "Failed to start camera",
-      "emptyContent": "QR Code content is empty, please scan again",
-      "scanFailed": "Scan failed",
-      "requirements": "Please ensure:",
-      "req1": "You have allowed camera access in browser",
-      "req2": "No other application is using the camera",
-      "req3": "Using HTTPS connection (localhost for development)"
-    },
-    "success": {
-      "caught": "Successfully caught a new monster!",
-      "coins": "Coins",
-      "redirecting": "Redirecting to monster list..."
-    }
+    "cameraActive": "Camera active, point QR Code at the screen",
+    "scanningTip": "Tip: Place QR Code within the green frame and hold steady",
+    "tips": "Tips",
+    "tip1": "Scan any QR Code to generate unique monsters",
+    "tip2": "Each QR Code can only be scanned once",
+    "tip3": "Different QR Codes generate different attribute monsters",
+    "tip4": "Random rarity: Legendary 2%, Epic 8%, Rare 30%, Common 60%",
+    "cameraError": "Unable to start camera",
+    "permissionDenied": "Camera permission denied, please allow camera access in browser settings",
+    "noCamera": "Camera device not found",
+    "cameraInUse": "Camera is being used by another application",
+    "cameraUnsupported": "Camera does not support required settings",
+    "cameraStartFailed": "Camera failed to start",
+    "pleaseEnsure": "Please ensure:",
+    "allowCamera": "You have allowed browser camera access",
+    "noOtherApp": "No other application is using the camera",
+    "useHttps": "Using HTTPS connection (localhost for local development)",
+    "emptyContent": "QR Code content is empty, please scan again",
+    "scanFailed": "Scan failed",
+    "coins": "Coins",
+    "redirecting": "Redirecting to monster list..."
   },
   "monsters": {
     "title": "My Monsters",
-    "empty": "No monsters yet, go scan QR Codes!",
-    "filterByElement": "Filter by Element",
-    "filterByRarity": "Filter by Rarity",
-    "sortBy": "Sort By",
-    "all": "All",
-    "stats": {
-      "total": "Total",
-      "common": "Common",
-      "rare": "Rare",
-      "epic": "Epic",
-      "legendary": "Legendary"
-    },
-    "sort": {
-      "level": "Level",
-      "hp": "HP",
-      "atk": "Attack",
-      "createdAt": "Obtained"
-    }
+    "player": "Player",
+    "guest": "Guest",
+    "coins": "Coins",
+    "monstersLabel": "Monsters",
+    "filter": "Filter",
+    "sortNewest": "Newest",
+    "sortLevel": "Level",
+    "sortHP": "HP",
+    "sortAttack": "Attack",
+    "elementType": "Element Type",
+    "rarityType": "Rarity",
+    "clearFilter": "Clear Filters",
+    "noMonsters": "No monsters yet",
+    "scanNow": "Scan Now"
   },
   "monsterDetail": {
     "title": "Monster Details",
+    "notFound": "Monster not found",
+    "basicStats": "Basic Stats",
+    "hp": "HP",
+    "mp": "MP",
+    "attack": "Attack",
+    "defense": "Defense",
     "level": "Level",
     "exp": "Experience",
-    "evolutionStage": "Evolution Stage",
-    "attributes": "Attributes",
-    "skills": "Skills",
-    "noSkills": "No skills learned yet",
+    "skillsList": "Skills List",
     "power": "Power",
-    "mpCost": "MP Cost",
-    "favorite": "Add to Favorites",
-    "unfavorite": "Remove from Favorites"
+    "cost": "Cost",
+    "otherInfo": "Other Information",
+    "evolutionStage": "Evolution Stage",
+    "stage": "Stage",
+    "experience": "Experience",
+    "obtainedAt": "Obtained At",
+    "strengthen": "Strengthen",
+    "evolve": "Evolve",
+    "skillsCount": "Skills: {{count}}"
   },
   "elements": {
     "fire": "Fire",
@@ -108,7 +107,7 @@
     "debuff": "Debuff"
   },
   "nav": {
-    "home": "Home",
+    "home": "Pokedex",
     "scan": "Scan",
     "monsters": "Monsters",
     "battle": "Battle",
@@ -118,5 +117,16 @@
     "title": "Settings",
     "language": "Language",
     "selectLanguage": "Select Language"
+  },
+  "battle": {
+    "title": "Battle Arena",
+    "comingSoon": "Coming Soon",
+    "description": "Battle system is under development, stay tuned!"
+  },
+  "pokedex": {
+    "title": "Monster Pokedex",
+    "collectionProgress": "Collection Progress",
+    "comingSoon": "Pokedex feature coming soon...",
+    "description": "Stay tuned: View all monster data, track collection progress, unlock rare monsters!"
   }
 }

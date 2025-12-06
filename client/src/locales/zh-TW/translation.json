@@ -9,7 +9,8 @@
     "loading": "載入中...",
     "error": "錯誤",
     "success": "成功",
-    "back": "返回"
+    "back": "返回",
+    "or": "或"
   },
   "home": {
     "title": "QR Monster",
@@ -20,73 +21,71 @@
   "scan": {
     "title": "掃描 QR Code",
     "startCamera": "開啟相機掃描",
-    "stopCamera": "取消掃描",
+    "stopScanning": "取消掃描",
     "testMode": "測試模式",
+    "testModeDescription": "輸入任意文字來測試怪獸生成",
     "testPlaceholder": "例如: test-monster-123",
     "generate": "生成",
     "cameraActive": "相機已啟動，請將 QR Code 對準畫面",
-    "scanTip": "提示：將 QR Code 置於綠色框內，保持穩定",
-    "or": "或",
-    "testDescription": "輸入任意文字來測試怪獸生成",
-    "tips": {
-      "title": "💡 提示",
-      "tip1": "掃描任意 QR Code 生成獨特怪獸",
-      "tip2": "每個 QR Code 只能掃描一次",
-      "tip3": "不同 QR Code 生成不同屬性怪獸",
-      "tip4": "稀有度隨機：傳說 2%, 史詩 8%, 稀有 30%, 普通 60%"
-    },
-    "errors": {
-      "cameraPermission": "相機權限被拒絕，請在瀏覽器設定中允許存取相機",
-      "cameraNotFound": "找不到相機設備",
-      "cameraInUse": "相機正被其他應用程式使用",
-      "cameraNotSupported": "相機不支援所需的設定",
-      "cameraFailed": "相機啟動失敗",
-      "emptyContent": "QR Code 內容為空，請重新掃描",
-      "scanFailed": "掃描失敗",
-      "requirements": "請確保：",
-      "req1": "您已允許瀏覽器存取相機權限",
-      "req2": "沒有其他應用程式正在使用相機",
-      "req3": "使用 HTTPS 連線（本地開發使用 localhost）"
-    },
-    "success": {
-      "caught": "成功捕獲新怪獸！",
-      "coins": "金幣",
-      "redirecting": "即將跳轉到怪獸列表..."
-    }
+    "scanningTip": "提示：將 QR Code 置於綠色框內，保持穩定",
+    "tips": "提示",
+    "tip1": "掃描任意 QR Code 生成獨特怪獸",
+    "tip2": "每個 QR Code 只能掃描一次",
+    "tip3": "不同 QR Code 生成不同屬性怪獸",
+    "tip4": "稀有度隨機：傳說 2%, 史詩 8%, 稀有 30%, 普通 60%",
+    "cameraError": "無法啟動相機",
+    "permissionDenied": "相機權限被拒絕，請在瀏覽器設定中允許存取相機",
+    "noCamera": "找不到相機設備",
+    "cameraInUse": "相機正被其他應用程式使用",
+    "cameraUnsupported": "相機不支援所需的設定",
+    "cameraStartFailed": "相機啟動失敗",
+    "pleaseEnsure": "請確保：",
+    "allowCamera": "您已允許瀏覽器存取相機權限",
+    "noOtherApp": "沒有其他應用程式正在使用相機",
+    "useHttps": "使用 HTTPS 連線（本地開發使用 localhost）",
+    "emptyContent": "QR Code 內容為空，請重新掃描",
+    "scanFailed": "掃描失敗",
+    "coins": "金幣",
+    "redirecting": "即將跳轉到怪獸列表..."
   },
   "monsters": {
     "title": "我的怪獸",
-    "empty": "還沒有怪獸，快去掃描 QR Code 吧！",
-    "filterByElement": "元素篩選",
-    "filterByRarity": "稀有度篩選",
-    "sortBy": "排序方式",
-    "all": "全部",
-    "stats": {
-      "total": "總數",
-      "common": "普通",
-      "rare": "稀有",
-      "epic": "史詩",
-      "legendary": "傳說"
-    },
-    "sort": {
-      "level": "等級",
-      "hp": "血量",
-      "atk": "攻擊力",
-      "createdAt": "獲得時間"
-    }
+    "player": "玩家",
+    "guest": "遊客",
+    "coins": "金幣",
+    "monstersLabel": "怪獸",
+    "filter": "篩選",
+    "sortNewest": "最新獲得",
+    "sortLevel": "等級",
+    "sortHP": "血量",
+    "sortAttack": "攻擊力",
+    "elementType": "元素類型",
+    "rarityType": "稀有度",
+    "clearFilter": "清除篩選",
+    "noMonsters": "還沒有怪獸",
+    "scanNow": "立即掃描"
   },
   "monsterDetail": {
     "title": "怪獸詳情",
+    "notFound": "怪獸不存在",
+    "basicStats": "基礎屬性",
+    "hp": "生命值 (HP)",
+    "mp": "魔力 (MP)",
+    "attack": "攻擊力",
+    "defense": "防禦力",
     "level": "等級",
     "exp": "經驗值",
-    "evolutionStage": "進化階段",
-    "attributes": "屬性",
-    "skills": "技能",
-    "noSkills": "尚未學會任何技能",
+    "skillsList": "技能列表",
     "power": "威力",
-    "mpCost": "消耗",
-    "favorite": "收藏",
-    "unfavorite": "取消收藏"
+    "cost": "消耗",
+    "otherInfo": "其他資訊",
+    "evolutionStage": "進化階段",
+    "stage": "階",
+    "experience": "經驗值",
+    "obtainedAt": "獲得時間",
+    "strengthen": "強化",
+    "evolve": "進化",
+    "skillsCount": "技能: {{count}}個"
   },
   "elements": {
     "fire": "火",
@@ -108,7 +107,7 @@
     "debuff": "減益"
   },
   "nav": {
-    "home": "首頁",
+    "home": "圖鑑",
     "scan": "掃描",
     "monsters": "怪獸",
     "battle": "戰鬥",
@@ -118,5 +117,16 @@
     "title": "設定",
     "language": "語言",
     "selectLanguage": "選擇語言"
+  },
+  "battle": {
+    "title": "戰鬥競技場",
+    "comingSoon": "即將推出",
+    "description": "戰鬥系統正在開發中，敬請期待！"
+  },
+  "pokedex": {
+    "title": "怪獸圖鑑",
+    "collectionProgress": "收集進度",
+    "comingSoon": "圖鑑功能即將推出...",
+    "description": "敬請期待：查看所有怪獸資料、追蹤收集進度、解鎖稀有怪獸！"
   }
 }

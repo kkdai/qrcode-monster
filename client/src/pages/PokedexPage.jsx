@@ -1,11 +1,15 @@
+import { useTranslation } from 'react-i18next'
+
 function PokedexPage() {
+  const { t } = useTranslation()
+
   return (
     <div className="p-4 pb-24">
-      <h1 className="text-2xl font-bold mb-4">怪獸圖鑑</h1>
+      <h1 className="text-2xl font-bold mb-4">{t('pokedex.title')}</h1>
       <div className="mb-4">
         <div className="bg-white rounded-lg p-4 shadow">
           <div className="flex justify-between items-center mb-2">
-            <span className="text-gray-600">收集進度</span>
+            <span className="text-gray-600">{t('pokedex.collectionProgress')}</span>
             <span className="font-bold">0 / 100</span>
           </div>
           <div className="w-full bg-gray-200 rounded-full h-2">
@@ -16,10 +20,10 @@ function PokedexPage() {
 
       <div className="card">
         <p className="text-gray-600 text-center py-8">
-          圖鑑功能即將推出...
+          {t('pokedex.comingSoon')}
         </p>
         <p className="text-sm text-gray-500 text-center">
-          敬請期待：查看所有怪獸資料、追蹤收集進度、解鎖稀有怪獸！
+          {t('pokedex.description')}
         </p>
       </div>
     </div>
