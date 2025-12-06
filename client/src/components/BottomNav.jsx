@@ -1,13 +1,16 @@
 import { NavLink } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import { Home, Swords, Camera, BookOpen, Settings } from 'lucide-react'
 
 function BottomNav() {
+  const { t } = useTranslation()
+
   const navItems = [
-    { to: '/monsters', icon: Home, label: '怪獸' },
-    { to: '/battle', icon: Swords, label: '戰鬥' },
-    { to: '/scan', icon: Camera, label: '掃描' },
-    { to: '/pokedex', icon: BookOpen, label: '圖鑑' },
-    { to: '/settings', icon: Settings, label: '設定' },
+    { to: '/monsters', icon: Home, label: t('nav.monsters') },
+    { to: '/battle', icon: Swords, label: t('nav.battle') },
+    { to: '/scan', icon: Camera, label: t('nav.scan') },
+    { to: '/pokedex', icon: BookOpen, label: t('nav.home') },
+    { to: '/settings', icon: Settings, label: t('nav.settings') },
   ]
 
   return (

@@ -1,8 +1,10 @@
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import { Heart, Sparkles } from 'lucide-react'
 
 function MonsterCard({ monster }) {
   const navigate = useNavigate()
+  const { t } = useTranslation()
 
   const elementColors = {
     fire: 'from-orange-400 to-red-500',
@@ -37,13 +39,6 @@ function MonsterCard({ monster }) {
     water: '💧',
     electric: '⚡',
     wood: '🌿',
-  }
-
-  const rarityNames = {
-    common: '普通',
-    rare: '稀有',
-    epic: '史詩',
-    legendary: '傳說',
   }
 
   return (
@@ -83,13 +78,13 @@ function MonsterCard({ monster }) {
         <div
           className={`inline-block px-2 py-1 rounded text-xs font-bold mb-2 ${rarityBgColors[monster.rarity]} ${rarityTextColors[monster.rarity]}`}
         >
-          {rarityNames[monster.rarity]}
+          {t(`rarity.${monster.rarity}`)}
         </div>
 
         {/* 属性条 */}
         <div className="space-y-1">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-gray-600">HP</span>
+            <span className="text-gray-600">{t('monsterDetail.hp')}</span>
             <span className="font-bold">{monster.hp}/{monster.max_hp}</span>
           </div>
           <div className="w-full bg-gray-200 rounded-full h-1.5">
@@ -101,15 +96,15 @@ function MonsterCard({ monster }) {
 
           <div className="flex justify-between text-xs mt-2">
             <div>
-              <span className="text-gray-600">ATK:</span>
+              <span className="text-gray-600">{t('monsterDetail.attack')}:</span>
               <span className="font-bold ml-1">{monster.atk}</span>
             </div>
             <div>
-              <span className="text-gray-600">DEF:</span>
+              <span className="text-gray-600">{t('monsterDetail.defense')}:</span>
               <span className="font-bold ml-1">{monster.def}</span>
             </div>
             <div>
-              <span className="text-gray-600">MP:</span>
+              <span className="text-gray-600">{t('monsterDetail.mp')}:</span>
               <span className="font-bold ml-1">{monster.mp}</span>
             </div>
           </div>
@@ -118,7 +113,7 @@ function MonsterCard({ monster }) {
         {/* 技能數量 */}
         {monster.skills && monster.skills.length > 0 && (
           <div className="mt-2 text-xs text-gray-500">
-            技能: {monster.skills.length}個
+            {t('monsterDetail.skillsCount', { count: monster.skills.length })}
           </div>
         )}
       </div>

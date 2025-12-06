@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import jsQR from 'jsqr'
 import useMonsterStore from '../stores/useMonsterStore'
 import { Camera, Sparkles, AlertCircle, X } from 'lucide-react'
 
 function ScanPage() {
   const navigate = useNavigate()
+  const { t } = useTranslation()
   const [scanning, setScanning] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
@@ -47,18 +49,18 @@ function ScanPage() {
       }
     } catch (err) {
       console.error('Camera error:', err)
-      let errorMessage = '無法啟動相機'
+      let errorMessage = t('scan.cameraError')
 
       if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-        errorMessage = '相機權限被拒絕，請在瀏覽器設定中允許存取相機'
+        errorMessage = t('scan.permissionDenied')
       } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-        errorMessage = '找不到相機設備'
+        errorMessage = t('scan.noCamera')
       } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
-        errorMessage = '相機正被其他應用程式使用'
+        errorMessage = t('scan.cameraInUse')
       } else if (err.name === 'OverconstrainedError') {
-        errorMessage = '相機不支援所需的設定'
+        errorMessage = t('scan.cameraUnsupported')
       } else {
-        errorMessage = `相機啟動失敗: ${err.message}`
+        errorMessage = `${t('scan.cameraStartFailed')}: ${err.message}`
       }
 
       setCameraError(errorMessage)
@@ -138,7 +140,7 @@ function ScanPage() {
 
       // Validate qrContent
       if (!qrContent || !qrContent.trim()) {
-        setError('QR Code 內容為空，請重新掃描')
+        setError(t('scan.emptyContent'))
         setScanning(false)
         return
       }
@@ -154,7 +156,7 @@ function ScanPage() {
       }, 3000)
     } catch (err) {
       console.error('Scan error:', err)
-      setError(err.response?.data?.message || err.message || '掃描失敗')
+      setError(err.response?.data?.message || err.message || t('scan.scanFailed'))
       setResult(null)
       setScanning(false)
     }
@@ -225,29 +227,29 @@ function ScanPage() {
             <p className="font-bold text-xl mb-2">{result.monster.name}</p>
             <div className="flex justify-around text-sm">
               <div>
-                <span className="text-gray-600">HP</span>
+                <span className="text-gray-600">{t('monsterDetail.hp')}</span>
                 <p className="font-bold">{result.monster.hp}</p>
               </div>
               <div>
-                <span className="text-gray-600">ATK</span>
+                <span className="text-gray-600">{t('monsterDetail.attack')}</span>
                 <p className="font-bold">{result.monster.atk}</p>
               </div>
               <div>
-                <span className="text-gray-600">DEF</span>
+                <span className="text-gray-600">{t('monsterDetail.defense')}</span>
                 <p className="font-bold">{result.monster.def}</p>
               </div>
               <div>
-                <span className="text-gray-600">MP</span>
+                <span className="text-gray-600">{t('monsterDetail.mp')}</span>
                 <p className="font-bold">{result.monster.mp}</p>
               </div>
             </div>
           </div>
 
           <div className="text-yellow-600 font-bold mb-4">
-            +{result.rewards.coins} 金幣
+            +{result.rewards.coins} {t('scan.coins')}
           </div>
 
-          <p className="text-gray-500 text-sm">即將跳轉到怪獸列表...</p>
+          <p className="text-gray-500 text-sm">{t('scan.redirecting')}</p>
         </div>
       </div>
     )
@@ -255,7 +257,7 @@ function ScanPage() {
 
   return (
     <div className="p-4 max-w-2xl mx-auto">
-      <h1 className="text-2xl font-bold mb-6 text-center">掃描 QR Code</h1>
+      <h1 className="text-2xl font-bold mb-6 text-center">{t('scan.title')}</h1>
 
       {error && (
         <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4 flex items-start gap-2">
@@ -268,14 +270,14 @@ function ScanPage() {
         <div className="bg-yellow-100 border border-yellow-400 text-yellow-700 px-4 py-3 rounded mb-4">
           <div className="flex items-start gap-2 mb-2">
             <AlertCircle size={20} className="flex-shrink-0 mt-0.5" />
-            <span className="font-bold">相機啟動失敗</span>
+            <span className="font-bold">{t('scan.cameraStartFailed')}</span>
           </div>
           <p className="text-sm mb-2">{cameraError}</p>
-          <p className="text-sm">請確保：</p>
+          <p className="text-sm">{t('scan.pleaseEnsure')}</p>
           <ul className="text-sm list-disc list-inside ml-2">
-            <li>您已允許瀏覽器存取相機權限</li>
-            <li>沒有其他應用程式正在使用相機</li>
-            <li>使用 HTTPS 連線（本地開發使用 localhost）</li>
+            <li>{t('scan.allowCamera')}</li>
+            <li>{t('scan.noOtherApp')}</li>
+            <li>{t('scan.useHttps')}</li>
           </ul>
         </div>
       )}
@@ -287,15 +289,15 @@ function ScanPage() {
             className="w-full bg-blue-500 text-white py-4 px-6 rounded-lg font-bold text-lg hover:bg-blue-600 active:scale-95 transition-all flex items-center justify-center gap-2 shadow-lg"
           >
             <Camera size={24} />
-            開啟相機掃描
+            {t('scan.startCamera')}
           </button>
 
-          <div className="text-center text-gray-500">或</div>
+          <div className="text-center text-gray-500">{t('common.or')}</div>
 
           <div className="card">
-            <h3 className="font-bold mb-3">測試模式</h3>
+            <h3 className="font-bold mb-3">{t('scan.testMode')}</h3>
             <p className="text-sm text-gray-600 mb-3">
-              輸入任意文字來測試怪獸生成
+              {t('scan.testModeDescription')}
             </p>
             <div className="flex gap-2">
               <input
@@ -303,7 +305,7 @@ function ScanPage() {
                 value={testInput}
                 onChange={(e) => setTestInput(e.target.value)}
                 onKeyPress={(e) => e.key === 'Enter' && handleTestScan()}
-                placeholder="例如: test-monster-123"
+                placeholder={t('scan.testPlaceholder')}
                 className="flex-1 px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
               <button
@@ -311,18 +313,18 @@ function ScanPage() {
                 className="btn-primary"
                 disabled={!testInput.trim()}
               >
-                生成
+                {t('scan.generate')}
               </button>
             </div>
           </div>
 
           <div className="card bg-blue-50">
-            <h3 className="font-bold mb-2">💡 提示</h3>
+            <h3 className="font-bold mb-2">💡 {t('scan.tips')}</h3>
             <ul className="text-sm text-gray-700 space-y-1">
-              <li>• 掃描任意 QR Code 生成獨特怪獸</li>
-              <li>• 每個 QR Code 只能掃描一次</li>
-              <li>• 不同 QR Code 生成不同屬性怪獸</li>
-              <li>• 稀有度隨機：傳說 2%, 史詩 8%, 稀有 30%, 普通 60%</li>
+              <li>• {t('scan.tip1')}</li>
+              <li>• {t('scan.tip2')}</li>
+              <li>• {t('scan.tip3')}</li>
+              <li>• {t('scan.tip4')}</li>
             </ul>
           </div>
         </div>
@@ -330,7 +332,7 @@ function ScanPage() {
         <div className="space-y-4">
           <div className="card bg-green-50 border-green-200">
             <p className="text-center text-green-700 font-medium">
-              📷 相機已啟動，請將 QR Code 對準畫面
+              📷 {t('scan.cameraActive')}
             </p>
           </div>
 
@@ -366,12 +368,12 @@ function ScanPage() {
             className="w-full bg-gray-500 text-white py-3 px-6 rounded-lg font-bold hover:bg-gray-600 active:scale-95 transition-all flex items-center justify-center gap-2"
           >
             <X size={20} />
-            取消掃描
+            {t('scan.stopScanning')}
           </button>
 
           <div className="card bg-gray-50">
             <p className="text-sm text-gray-600 text-center">
-              提示：將 QR Code 置於綠色框內，保持穩定
+              {t('scan.scanningTip')}
             </p>
           </div>
         </div>

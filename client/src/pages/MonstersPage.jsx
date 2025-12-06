@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import useMonsterStore from '../stores/useMonsterStore'
 import MonsterCard from '../components/MonsterCard'
 import { Filter, SortAsc, Camera } from 'lucide-react'
 
 function MonstersPage() {
   const navigate = useNavigate()
+  const { t } = useTranslation()
   const { monsters, player, stats, loading, fetchMonsters, setFilters, filters } =
     useMonsterStore()
   const [showFilters, setShowFilters] = useState(false)
@@ -31,7 +33,7 @@ function MonstersPage() {
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-          <p className="text-gray-600">載入中...</p>
+          <p className="text-gray-600">{t('common.loading')}</p>
         </div>
       </div>
     )
@@ -43,11 +45,11 @@ function MonstersPage() {
       <div className="bg-gradient-to-r from-blue-500 to-purple-500 rounded-lg p-4 mb-4 text-white shadow-lg">
         <div className="flex justify-between items-center mb-2">
           <div>
-            <p className="text-sm opacity-90">玩家</p>
-            <p className="font-bold text-lg">{player?.username || '遊客'}</p>
+            <p className="text-sm opacity-90">{t('monsters.player')}</p>
+            <p className="font-bold text-lg">{player?.username || t('monsters.guest')}</p>
           </div>
           <div className="text-right">
-            <p className="text-sm opacity-90">金幣</p>
+            <p className="text-sm opacity-90">{t('monsters.coins')}</p>
             <p className="font-bold text-2xl text-yellow-300">
               {player?.coins || 0}
             </p>
@@ -56,23 +58,23 @@ function MonstersPage() {
 
         <div className="flex gap-4 text-sm mt-3">
           <div>
-            <span className="opacity-90">怪獸：</span>
+            <span className="opacity-90">{t('monsters.monstersLabel')}：</span>
             <span className="font-bold">{monsters.length}</span>
           </div>
           <div>
-            <span className="opacity-90">普通：</span>
+            <span className="opacity-90">{t('rarity.common')}：</span>
             <span className="font-bold">{stats.common || 0}</span>
           </div>
           <div>
-            <span className="opacity-90">稀有：</span>
+            <span className="opacity-90">{t('rarity.rare')}：</span>
             <span className="font-bold text-blue-200">{stats.rare || 0}</span>
           </div>
           <div>
-            <span className="opacity-90">史詩：</span>
+            <span className="opacity-90">{t('rarity.epic')}：</span>
             <span className="font-bold text-purple-200">{stats.epic || 0}</span>
           </div>
           <div>
-            <span className="opacity-90">傳說：</span>
+            <span className="opacity-90">{t('rarity.legendary')}：</span>
             <span className="font-bold text-orange-200">
               {stats.legendary || 0}
             </span>
@@ -88,7 +90,7 @@ function MonstersPage() {
             className="flex items-center gap-2 text-sm font-medium text-gray-700 hover:text-blue-500"
           >
             <Filter size={18} />
-            篩選
+            {t('monsters.filter')}
             {(filters.element || filters.rarity) && (
               <span className="bg-blue-500 text-white text-xs px-2 py-0.5 rounded-full">
                 ●
@@ -103,10 +105,10 @@ function MonstersPage() {
               onChange={(e) => handleSortChange(e.target.value)}
               className="text-sm border rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              <option value="created_at">最新獲得</option>
-              <option value="level">等級</option>
-              <option value="hp">血量</option>
-              <option value="atk">攻擊力</option>
+              <option value="created_at">{t('monsters.sortNewest')}</option>
+              <option value="level">{t('monsters.sortLevel')}</option>
+              <option value="hp">{t('monsters.sortHP')}</option>
+              <option value="atk">{t('monsters.sortAttack')}</option>
             </select>
           </div>
         </div>
@@ -115,7 +117,7 @@ function MonstersPage() {
         {showFilters && (
           <div className="mt-3 pt-3 border-t space-y-3">
             <div>
-              <p className="text-xs text-gray-600 mb-2">元素類型：</p>
+              <p className="text-xs text-gray-600 mb-2">{t('monsters.elementType')}：</p>
               <div className="flex gap-2">
                 {['fire', 'water', 'electric', 'wood'].map((element) => (
                   <button
@@ -134,7 +136,7 @@ function MonstersPage() {
             </div>
 
             <div>
-              <p className="text-xs text-gray-600 mb-2">稀有度：</p>
+              <p className="text-xs text-gray-600 mb-2">{t('monsters.rarityType')}：</p>
               <div className="flex gap-2 flex-wrap">
                 {['common', 'rare', 'epic', 'legendary'].map((rarity) => (
                   <button
@@ -146,7 +148,7 @@ function MonstersPage() {
                         : 'bg-gray-100 text-gray-700'
                     }`}
                   >
-                    {getRarityName(rarity)}
+                    {t(`rarity.${rarity}`)}
                   </button>
                 ))}
               </div>
@@ -156,7 +158,7 @@ function MonstersPage() {
               onClick={() => setFilters({ element: null, rarity: null })}
               className="text-sm text-blue-500 hover:underline"
             >
-              清除篩選
+              {t('monsters.clearFilter')}
             </button>
           </div>
         )}
@@ -166,13 +168,13 @@ function MonstersPage() {
       {monsters.length === 0 ? (
         <div className="card text-center py-12">
           <div className="text-6xl mb-4">📱</div>
-          <p className="text-gray-600 mb-4">還沒有怪獸</p>
+          <p className="text-gray-600 mb-4">{t('monsters.noMonsters')}</p>
           <button
             onClick={() => navigate('/scan')}
             className="btn-primary inline-flex items-center gap-2"
           >
             <Camera size={20} />
-            立即掃描
+            {t('monsters.scanNow')}
           </button>
         </div>
       ) : (
@@ -195,16 +197,6 @@ function getElementEmoji(element) {
     wood: '🌿',
   }
   return emojiMap[element] || '❓'
-}
-
-function getRarityName(rarity) {
-  const nameMap = {
-    common: '普通',
-    rare: '稀有',
-    epic: '史詩',
-    legendary: '傳說',
-  }
-  return nameMap[rarity] || rarity
 }
 
 export default MonstersPage
