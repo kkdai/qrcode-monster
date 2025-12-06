@@ -36,8 +36,8 @@ export async function scanQRCode(req, res) {
       })
     }
 
-    // 生成怪獸資料
-    const monsterData = generateMonster(qrHash)
+    // 生成怪獸資料（使用用戶的語言）
+    const monsterData = generateMonster(qrHash, lng)
 
     // 建立怪獸
     const monster = Monster.create(player.id, monsterData)
@@ -53,8 +53,8 @@ export async function scanQRCode(req, res) {
     // 記錄 QR 掃描
     Monster.recordQRScan(player.id, qrHash)
 
-    // 重新取得怪獸（包含技能）
-    const completeMonster = Monster.findById(monster.id)
+    // 重新取得怪獸（包含技能，使用用戶的語言）
+    const completeMonster = Monster.findById(monster.id, lng)
 
     // 獎勵金幣
     const coinReward = {

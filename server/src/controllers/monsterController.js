@@ -18,6 +18,7 @@ export async function getAllMonsters(req, res) {
       sortBy: req.query.sortBy || 'created_at',
       sortOrder: req.query.sortOrder || 'DESC',
       favorite: req.query.favorite === 'true',
+      language: req.language || 'zh-TW',
     }
 
     const monsters = Monster.findByPlayerId(player.id, options)
@@ -53,7 +54,7 @@ export async function getMonsterById(req, res) {
     const { id } = req.params
     const lng = req.language || 'zh-TW'
 
-    const monster = Monster.findById(id)
+    const monster = Monster.findById(id, lng)
 
     if (!monster) {
       return res.status(404).json({

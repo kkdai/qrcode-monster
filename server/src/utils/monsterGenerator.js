@@ -1,4 +1,5 @@
 import { hashToRandom, hashToIndex } from './qrHash.js'
+import db from './database.js'
 
 // 元素类型
 const ELEMENTS = ['fire', 'water', 'electric', 'wood']
@@ -85,11 +86,40 @@ function generateStat(min, max, random) {
 }
 
 /**
+ * 根据元素和名称索引获取怪物名称（支持多语言）
+ * @param {string} element - 元素类型
+ * @param {number} nameIndex - 名称索引
+ * @param {string} language - 语言代码 (en, zh-TW, ja)
+ * @returns {string} - 怪物名称
+ */
+function getMonsterName(element, nameIndex, language = 'zh-TW') {
+  try {
+    const stmt = db.prepare(`
+      SELECT name FROM monster_name_translations
+      WHERE element = ? AND name_index = ? AND language = ?
+    `)
+
+    const result = stmt.get(element, nameIndex, language)
+
+    // 如果找不到翻译，返回默认中文名称
+    if (!result) {
+      return MONSTER_NAMES[element][nameIndex]
+    }
+
+    return result.name
+  } catch (error) {
+    console.error('Error fetching monster name:', error)
+    return MONSTER_NAMES[element][nameIndex]
+  }
+}
+
+/**
  * 根据 QR 哈希生成怪物数据
  * @param {string} qrHash - QR Code 的哈希值
+ * @param {string} language - 语言代码 (en, zh-TW, ja)
  * @returns {object} - 怪物数据
  */
-export function generateMonster(qrHash) {
+export function generateMonster(qrHash, language = 'zh-TW') {
   // 使用哈希的不同部分生成不同属性
   const elementIndex = hashToIndex(qrHash, ELEMENTS.length, 0)
   const element = ELEMENTS[elementIndex]
@@ -111,9 +141,9 @@ export function generateMonster(qrHash) {
   const def = generateStat(minStat * 0.4, maxStat * 0.4, defRandom)
   const mp = generateStat(minStat * 0.5, maxStat * 0.5, mpRandom)
 
-  // 生成怪物名称
+  // 生成怪物名称（支持多语言）
   const nameIndex = hashToIndex(qrHash, MONSTER_NAMES[element].length, 6)
-  const name = MONSTER_NAMES[element][nameIndex]
+  const name = getMonsterName(element, nameIndex, language)
 
   // 生成技能（稍后从数据库获取）
   const skillCount = rarityConfig.skillCount

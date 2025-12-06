@@ -67,14 +67,15 @@ export class Monster {
   /**
    * 根据 ID 查找怪物
    * @param {string} id - 怪物 ID
+   * @param {string} language - 语言代码 (en, zh-TW, ja)
    * @returns {object|null} - 怪物对象（包含技能）
    */
-  static findById(id) {
+  static findById(id, language = 'zh-TW') {
     const stmt = db.prepare('SELECT * FROM monsters WHERE id = ?')
     const monster = stmt.get(id)
 
     if (monster) {
-      monster.skills = Monster.getSkills(id)
+      monster.skills = Monster.getSkills(id, language)
     }
 
     return monster
@@ -83,17 +84,27 @@ export class Monster {
   /**
    * 获取怪物的技能列表
    * @param {string} monsterId - 怪物 ID
+   * @param {string} language - 语言代码 (en, zh-TW, ja)
    * @returns {Array} - 技能数组
    */
-  static getSkills(monsterId) {
+  static getSkills(monsterId, language = 'zh-TW') {
     const stmt = db.prepare(`
-      SELECT s.*, ms.skill_level
+      SELECT
+        s.id,
+        s.element,
+        s.type,
+        s.power,
+        s.mp_cost,
+        ms.skill_level,
+        COALESCE(st.name, s.name) as name,
+        COALESCE(st.description, s.description) as description
       FROM monster_skills ms
       JOIN skills s ON ms.skill_id = s.id
+      LEFT JOIN skill_translations st ON s.id = st.skill_id AND st.language = ?
       WHERE ms.monster_id = ?
     `)
 
-    return stmt.all(monsterId)
+    return stmt.all(language, monsterId)
   }
 
   /**
@@ -132,8 +143,9 @@ export class Monster {
     const monsters = stmt.all(...params)
 
     // 为每个怪物添加技能
+    const language = options.language || 'zh-TW'
     for (const monster of monsters) {
-      monster.skills = Monster.getSkills(monster.id)
+      monster.skills = Monster.getSkills(monster.id, language)
     }
 
     return monsters
