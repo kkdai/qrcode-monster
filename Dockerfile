@@ -45,4 +45,4 @@ ENV NODE_ENV=production
 ENV PORT=8080
 
 # Initialize database and start server
-CMD ["sh", "-c", "node database/init.js && node src/index.js"]
+CMD ["sh", "-c", "node database/setup.js && node src/index.js"]
