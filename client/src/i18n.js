@@ -29,7 +29,7 @@ i18n
   .init({
     resources,
     fallbackLng: 'zh-TW', // 預設語言
-    debug: process.env.NODE_ENV === 'development', // 開發模式顯示 debug 訊息
+    debug: true, // 開啟 debug 模式以查看翻譯載入狀態
 
     // 語言偵測順序
     detection: {
@@ -45,8 +45,29 @@ i18n
     // 支援的語言
     supportedLngs: ['en', 'zh-TW', 'ja'],
 
-    // 非嚴格模式，允許 fallback
-    nonExplicitSupportedLngs: true,
+    // 載入語言失敗時的行為
+    load: 'currentOnly',
+
+    // 關鍵設定：當翻譯鍵值找不到時的行為
+    returnEmptyString: false,
+    returnNull: false,
+    saveMissing: false,
+
+    // React specific
+    react: {
+      useSuspense: false,
+    },
   })
+
+// 確保初始化完成後記錄當前語言
+i18n.on('initialized', (options) => {
+  console.log('i18n initialized with language:', i18n.language)
+  console.log('Available resources:', Object.keys(i18n.options.resources))
+})
+
+// 監聽語言變更
+i18n.on('languageChanged', (lng) => {
+  console.log('Language changed to:', lng)
+})
 
 export default i18n

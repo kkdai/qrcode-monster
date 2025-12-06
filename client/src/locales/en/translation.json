@@ -116,7 +116,31 @@
   "settings": {
     "title": "Settings",
     "language": "Language",
-    "selectLanguage": "Select Language"
+    "selectLanguage": "Select Language",
+    "shop": {
+      "title": "Shop",
+      "description": "Purchase enhancement items and expand bag capacity"
+    },
+    "dailyQuests": {
+      "title": "Daily Quests",
+      "description": "Complete quests to earn rewards"
+    },
+    "achievements": {
+      "title": "Achievements",
+      "description": "Unlock achievements for special rewards"
+    },
+    "systemSettings": {
+      "title": "System Settings",
+      "description": "Sound effects, language, account management"
+    },
+    "playerInfo": {
+      "title": "Player Info",
+      "description": "View profile and game statistics"
+    },
+    "about": {
+      "title": "About",
+      "description": "Version info and instructions"
+    }
   },
   "battle": {
     "title": "Battle Arena",

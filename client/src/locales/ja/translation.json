@@ -116,7 +116,31 @@
   "settings": {
     "title": "設定",
     "language": "言語",
-    "selectLanguage": "言語を選択"
+    "selectLanguage": "言語を選択",
+    "shop": {
+      "title": "ショップ",
+      "description": "強化アイテムの購入、バッグ容量の拡張"
+    },
+    "dailyQuests": {
+      "title": "デイリークエスト",
+      "description": "クエストを完了して報酬を獲得"
+    },
+    "achievements": {
+      "title": "実績システム",
+      "description": "実績をアンロックして特別報酬を獲得"
+    },
+    "systemSettings": {
+      "title": "システム設定",
+      "description": "サウンド効果、言語、アカウント管理"
+    },
+    "playerInfo": {
+      "title": "プレイヤー情報",
+      "description": "プロフィールとゲーム統計を表示"
+    },
+    "about": {
+      "title": "ゲームについて",
+      "description": "バージョン情報、使用説明"
+    }
   },
   "battle": {
     "title": "バトルアリーナ",

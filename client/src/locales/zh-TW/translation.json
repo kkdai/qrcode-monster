@@ -116,7 +116,31 @@
   "settings": {
     "title": "設定",
     "language": "語言",
-    "selectLanguage": "選擇語言"
+    "selectLanguage": "選擇語言",
+    "shop": {
+      "title": "商店",
+      "description": "購買強化道具、擴充背包容量"
+    },
+    "dailyQuests": {
+      "title": "每日任務",
+      "description": "完成任務獲得獎勵"
+    },
+    "achievements": {
+      "title": "成就系統",
+      "description": "解鎖成就獲得特殊獎勵"
+    },
+    "systemSettings": {
+      "title": "系統設定",
+      "description": "音效、語言、帳號管理"
+    },
+    "playerInfo": {
+      "title": "玩家資訊",
+      "description": "查看個人資料、遊戲統計"
+    },
+    "about": {
+      "title": "關於遊戲",
+      "description": "版本資訊、使用說明"
+    }
   },
   "battle": {
     "title": "戰鬥競技場",
