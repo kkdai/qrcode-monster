@@ -115,14 +115,14 @@ function ScanPage() {
         inversionAttempts: 'dontInvert',
       })
 
-      if (code) {
+      if (code && code.data && code.data.trim()) {
         console.log('QR Code detected:', code.data)
 
         // Stop camera
         stopCamera()
 
         // Process QR code
-        handleScan(code.data)
+        handleScan(code.data.trim())
         return
       }
     }
@@ -135,6 +135,15 @@ function ScanPage() {
   const handleScan = async (qrContent) => {
     try {
       setError(null)
+
+      // Validate qrContent
+      if (!qrContent || !qrContent.trim()) {
+        setError('QR Code 內容為空，請重新掃描')
+        setScanning(false)
+        return
+      }
+
+      console.log('Sending QR content to API:', qrContent)
       const data = await scanQRCode(qrContent)
 
       setResult(data)
@@ -144,6 +153,7 @@ function ScanPage() {
         navigate('/monsters')
       }, 3000)
     } catch (err) {
+      console.error('Scan error:', err)
       setError(err.response?.data?.message || err.message || '掃描失敗')
       setResult(null)
       setScanning(false)

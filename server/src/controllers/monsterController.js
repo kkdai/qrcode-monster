@@ -38,7 +38,7 @@ export async function getAllMonsters(req, res) {
     console.error('Get monsters error:', error)
     res.status(500).json({
       error: 'Internal server error',
-      message: '获取怪物列表失败',
+      message: '取得怪獸列表失敗',
     })
   }
 }
@@ -56,7 +56,7 @@ export async function getMonsterById(req, res) {
     if (!monster) {
       return res.status(404).json({
         error: 'Monster not found',
-        message: '怪物不存在',
+        message: '怪獸不存在',
       })
     }
 
@@ -68,7 +68,7 @@ export async function getMonsterById(req, res) {
     console.error('Get monster error:', error)
     res.status(500).json({
       error: 'Internal server error',
-      message: '获取怪物详情失败',
+      message: '取得怪獸詳情失敗',
     })
   }
 }
@@ -88,23 +88,23 @@ export async function updateMonster(req, res) {
     if (!monster) {
       return res.status(404).json({
         error: 'Monster not found',
-        message: '怪物不存在',
+        message: '怪獸不存在',
       })
     }
 
-    // 更新怪物
+    // 更新怪獸
     const updatedMonster = Monster.update(id, updates)
 
     res.json({
       success: true,
-      message: '怪物更新成功',
+      message: '怪獸更新成功',
       monster: updatedMonster,
     })
   } catch (error) {
     console.error('Update monster error:', error)
     res.status(500).json({
       error: 'Internal server error',
-      message: '更新怪物失败',
+      message: '更新怪獸失敗',
     })
   }
 }
@@ -122,30 +122,30 @@ export async function deleteMonster(req, res) {
     if (!monster) {
       return res.status(404).json({
         error: 'Monster not found',
-        message: '怪物不存在',
+        message: '怪獸不存在',
       })
     }
 
-    // 获取玩家
+    // 取得玩家
     const player = Player.findById(monster.player_id)
 
-    // 删除怪物
+    // 刪除怪獸
     const deleted = Monster.delete(id)
 
     if (!deleted) {
       return res.status(500).json({
         error: 'Delete failed',
-        message: '释放怪物失败',
+        message: '釋放怪獸失敗',
       })
     }
 
-    // 奖励少量金币
+    // 獎勵少量金幣
     const coinReward = Math.floor(monster.level * 10)
     Player.addCoins(player.id, coinReward)
 
     res.json({
       success: true,
-      message: `释放了 ${monster.name}，获得 ${coinReward} 金币`,
+      message: `釋放了 ${monster.name}，獲得 ${coinReward} 金幣`,
       rewards: {
         coins: coinReward,
       },
@@ -154,7 +154,7 @@ export async function deleteMonster(req, res) {
     console.error('Delete monster error:', error)
     res.status(500).json({
       error: 'Internal server error',
-      message: '释放怪物失败',
+      message: '釋放怪獸失敗',
     })
   }
 }
@@ -172,7 +172,7 @@ export async function toggleFavorite(req, res) {
     if (!monster) {
       return res.status(404).json({
         error: 'Monster not found',
-        message: '怪物不存在',
+        message: '怪獸不存在',
       })
     }
 
@@ -182,14 +182,14 @@ export async function toggleFavorite(req, res) {
 
     res.json({
       success: true,
-      message: updatedMonster.is_favorite ? '已添加到收藏' : '已取消收藏',
+      message: updatedMonster.is_favorite ? '已加入收藏' : '已取消收藏',
       monster: updatedMonster,
     })
   } catch (error) {
     console.error('Toggle favorite error:', error)
     res.status(500).json({
       error: 'Internal server error',
-      message: '操作失败',
+      message: '操作失敗',
     })
   }
 }
