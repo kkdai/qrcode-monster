@@ -1,5 +1,5 @@
 import { hashToRandom, hashToIndex } from './qrHash.js'
-import db from './database.js'
+import db from '../database/index.js'
 
 // 元素类型
 const ELEMENTS = ['fire', 'water', 'electric', 'wood']
@@ -90,23 +90,18 @@ function generateStat(min, max, random) {
  * @param {string} element - 元素类型
  * @param {number} nameIndex - 名称索引
  * @param {string} language - 语言代码 (en, zh-TW, ja)
- * @returns {string} - 怪物名称
+ * @returns {Promise<string>} - 怪物名称
  */
-function getMonsterName(element, nameIndex, language = 'zh-TW') {
+async function getMonsterName(element, nameIndex, language = 'zh-TW') {
   try {
-    const stmt = db.prepare(`
-      SELECT name FROM monster_name_translations
-      WHERE element = ? AND name_index = ? AND language = ?
-    `)
-
-    const result = stmt.get(element, nameIndex, language)
+    const name = await db.getMonsterName(element, nameIndex, language)
 
     // 如果找不到翻译，返回默认中文名称
-    if (!result) {
+    if (!name) {
       return MONSTER_NAMES[element][nameIndex]
     }
 
-    return result.name
+    return name
   } catch (error) {
     console.error('Error fetching monster name:', error)
     return MONSTER_NAMES[element][nameIndex]
@@ -117,9 +112,9 @@ function getMonsterName(element, nameIndex, language = 'zh-TW') {
  * 根据 QR 哈希生成怪物数据
  * @param {string} qrHash - QR Code 的哈希值
  * @param {string} language - 语言代码 (en, zh-TW, ja)
- * @returns {object} - 怪物数据
+ * @returns {Promise<object>} - 怪物数据
  */
-export function generateMonster(qrHash, language = 'zh-TW') {
+export async function generateMonster(qrHash, language = 'zh-TW') {
   // 使用哈希的不同部分生成不同属性
   const elementIndex = hashToIndex(qrHash, ELEMENTS.length, 0)
   const element = ELEMENTS[elementIndex]
@@ -143,7 +138,7 @@ export function generateMonster(qrHash, language = 'zh-TW') {
 
   // 生成怪物名称（支持多语言）
   const nameIndex = hashToIndex(qrHash, MONSTER_NAMES[element].length, 6)
-  const name = getMonsterName(element, nameIndex, language)
+  const name = await getMonsterName(element, nameIndex, language)
 
   // 生成技能（稍后从数据库获取）
   const skillCount = rarityConfig.skillCount

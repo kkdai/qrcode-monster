@@ -1,119 +1,74 @@
-import db from '../utils/database.js'
-import { v4 as uuidv4 } from 'uuid'
+import db from '../database/index.js'
 
+/**
+ * Player 模型
+ * 使用資料庫抽象層，支援 SQLite 和 Firestore
+ */
 export class Player {
   /**
-   * 创建新玩家
-   * @param {object} playerData - 玩家数据
-   * @returns {object} - 创建的玩家
+   * 創建新玩家
+   * @param {object} playerData - 玩家資料
+   * @returns {Promise<object>} - 創建的玩家
    */
-  static create({ username, email, password_hash }) {
-    const id = uuidv4()
-    const stmt = db.prepare(`
-      INSERT INTO players (id, username, email, password_hash, coins, level, exp)
-      VALUES (?, ?, ?, ?, 0, 1, 0)
-    `)
-
-    stmt.run(id, username, email, password_hash)
-
-    return Player.findById(id)
+  static async create({ username, email, password_hash }) {
+    return db.createPlayer({
+      username,
+      email,
+      password_hash,
+      coins: 0,
+      level: 1,
+      exp: 0
+    })
   }
 
   /**
-   * 根据 ID 查找玩家
+   * 根據 ID 查找玩家
    * @param {string} id - 玩家 ID
-   * @returns {object|null} - 玩家对象
+   * @returns {Promise<object|null>} - 玩家對象
    */
-  static findById(id) {
-    const stmt = db.prepare('SELECT * FROM players WHERE id = ?')
-    return stmt.get(id)
+  static async findById(id) {
+    return db.getPlayer(id)
   }
 
   /**
-   * 根据用户名查找玩家
-   * @param {string} username - 用户名
-   * @returns {object|null} - 玩家对象
-   */
-  static findByUsername(username) {
-    const stmt = db.prepare('SELECT * FROM players WHERE username = ?')
-    return stmt.get(username)
-  }
-
-  /**
-   * 根据邮箱查找玩家
-   * @param {string} email - 邮箱
-   * @returns {object|null} - 玩家对象
-   */
-  static findByEmail(email) {
-    const stmt = db.prepare('SELECT * FROM players WHERE email = ?')
-    return stmt.get(email)
-  }
-
-  /**
-   * 更新玩家数据
+   * 更新玩家資料
    * @param {string} id - 玩家 ID
-   * @param {object} updates - 要更新的字段
-   * @returns {object} - 更新后的玩家
+   * @param {object} updates - 要更新的欄位
+   * @returns {Promise<object>} - 更新後的玩家
    */
-  static update(id, updates) {
-    const allowedFields = ['username', 'email', 'coins', 'level', 'exp']
-    const fields = []
-    const values = []
-
-    for (const [key, value] of Object.entries(updates)) {
-      if (allowedFields.includes(key)) {
-        fields.push(`${key} = ?`)
-        values.push(value)
-      }
-    }
-
-    if (fields.length === 0) {
-      return Player.findById(id)
-    }
-
-    values.push(id)
-    const stmt = db.prepare(`
-      UPDATE players
-      SET ${fields.join(', ')}, updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-    `)
-
-    stmt.run(...values)
-    return Player.findById(id)
+  static async update(id, updates) {
+    return db.updatePlayer(id, updates)
   }
 
   /**
-   * 增加玩家金币
+   * 增加玩家金幣
    * @param {string} id - 玩家 ID
-   * @param {number} amount - 金币数量
-   * @returns {object} - 更新后的玩家
+   * @param {number} amount - 金幣數量
+   * @returns {Promise<object>} - 更新後的玩家
    */
-  static addCoins(id, amount) {
-    const stmt = db.prepare(`
-      UPDATE players
-      SET coins = coins + ?, updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-    `)
-
-    stmt.run(amount, id)
-    return Player.findById(id)
+  static async addCoins(id, amount) {
+    return db.addCoins(id, amount)
   }
 
   /**
-   * 创建或获取默认玩家（用于开发测试）
-   * @returns {object} - 玩家对象
+   * 創建或獲取預設玩家（用於開發測試）
+   * @returns {Promise<object>} - 玩家對象
    */
-  static getOrCreateDefault() {
-    const defaultUsername = 'demo_player'
-    let player = Player.findByUsername(defaultUsername)
+  static async getOrCreateDefault() {
+    const defaultId = 'default-player'
+    let player = await db.getPlayer(defaultId)
 
     if (!player) {
-      player = Player.create({
-        username: defaultUsername,
+      player = await db.createPlayer({
+        id: defaultId,
+        username: 'demo_player',
         email: 'demo@qrmonster.com',
-        password_hash: 'demo', // 实际应用中应该使用加密
+        password_hash: 'demo',
+        coins: 0,
+        level: 1,
+        exp: 0
       })
-      console.log('✨ Created default player:', defaultUsername)
+      console.log('✨ Created default player:', defaultId)
     }
 
     return player
