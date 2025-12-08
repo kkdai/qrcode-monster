@@ -22,13 +22,14 @@ export async function scanQRCode(req, res) {
     }
 
     // 取得或建立預設玩家（實際應用中應該從認證中取得）
-    const player = Player.getOrCreateDefault()
+    const player = await Player.getOrCreateDefault()
 
     // 生成 QR 雜湊值
     const qrHash = generateQRHash(qrContent)
 
-    // 檢查是否已經掃描過
-    if (Monster.isQRHashScanned(qrHash)) {
+    // 檢查是否已經被該玩家掃描過
+    const isScanned = await Monster.isQRHashScanned(qrHash, player.id)
+    if (isScanned) {
       return res.status(409).json({
         error: 'QR Code already scanned',
         message: t('scan.duplicate', {}, lng),
@@ -37,10 +38,10 @@ export async function scanQRCode(req, res) {
     }
 
     // 生成怪獸資料（使用用戶的語言）
-    const monsterData = generateMonster(qrHash, lng)
+    const monsterData = await generateMonster(qrHash, lng)
 
     // 建立怪獸
-    const monster = Monster.create(player.id, monsterData)
+    const monster = await Monster.create(player.id, monsterData)
 
     // 分配技能
     const skillIds = assignSkills(
@@ -48,13 +49,13 @@ export async function scanQRCode(req, res) {
       monsterData.skillCount,
       qrHash
     )
-    Monster.addSkills(monster.id, skillIds)
+    await Monster.addSkills(monster.id, skillIds)
 
     // 記錄 QR 掃描
-    Monster.recordQRScan(player.id, qrHash)
+    await Monster.recordQRScan(player.id, qrHash)
 
     // 重新取得怪獸（包含技能，使用用戶的語言）
-    const completeMonster = Monster.findById(monster.id, lng)
+    const completeMonster = await Monster.findById(monster.id, lng)
 
     // 獎勵金幣
     const coinReward = {
@@ -64,7 +65,7 @@ export async function scanQRCode(req, res) {
       legendary: 500,
     }[monsterData.rarity]
 
-    Player.addCoins(player.id, coinReward)
+    await Player.addCoins(player.id, coinReward)
 
     // 取得稀有度翻譯
     const rarityName = getRarityTranslation(monsterData.rarity, lng)
@@ -103,7 +104,7 @@ export async function generateMonsterQR(req, res) {
       })
     }
 
-    const monster = Monster.findById(monsterId)
+    const monster = await Monster.findById(monsterId)
 
     if (!monster) {
       return res.status(404).json({

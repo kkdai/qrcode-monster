@@ -192,6 +192,39 @@ npm run dev
 # ✅ SQLite initialized: .../database/game.db
 ```
 
+### 重置測試資料
+
+在開發測試時，如果遇到「QR Code 已被掃描」的問題，可以使用重置腳本清除測試資料：
+
+```bash
+# 方法 1: 使用 npm 腳本（推薦）
+cd server
+npm run db:reset
+
+# 方法 2: 手動執行 SQL
+sqlite3 database/game.db "DELETE FROM scanned_qrs"
+```
+
+**重置腳本會清除：**
+- ✅ 所有 QR Code 掃描記錄
+- ✅ 非預設玩家的怪獸資料
+- ✅ 保留預設玩家（用於測試）
+
+**執行結果範例：**
+```
+🗑️  重置測試資料...
+
+✅ 已清除 13 筆 QR Code 掃描記錄
+✅ 已清除 14 筆非預設玩家的怪獸
+
+📊 目前資料庫狀態：
+   玩家數量: 1
+   怪獸數量: 0
+   掃描記錄: 0
+
+✨ 測試資料重置完成！
+```
+
 ### 測試 Firestore 模式（本地）
 
 如果要在本地測試 Firestore：
@@ -361,5 +394,60 @@ function getDatabaseInstance() {
 
 ---
 
-**最後更新**: 2025-12-08  
-**版本**: 1.0.0 (Firebase Integration Complete)
+---
+
+## 📝 更新歷史
+
+### v1.1.0 (2025-12-08) - Per-Player QR Code Scanning
+
+**重要變更：QR Code 掃描邏輯改為「每個使用者」獨立**
+
+**問題背景：**
+- 舊版：QR Code 一旦被掃描過，就無法再被其他人掃描（全域鎖定）
+- 新版：每個使用者可以掃描相同的 QR Code，只限制「同一使用者不能重複掃描」
+
+**修改項目：**
+
+1. **資料庫結構變更** (`scanned_qrs` 表)
+   - 舊：`PRIMARY KEY (qr_hash)` - 單一主鍵
+   - 新：`PRIMARY KEY (qr_hash, player_id)` - 複合主鍵
+   - 遷移腳本：`database/migrate-scanned-qrs.sql`
+
+2. **資料庫介面更新** (`src/database/interface.js`)
+   ```javascript
+   // 舊：async isQRScanned(qrHash)
+   // 新：async isQRScanned(qrHash, playerId)
+   ```
+
+3. **SQLite 實作** (`src/database/sqlite/index.js`)
+   - WHERE 條件從 `qr_hash = ?` 改為 `qr_hash = ? AND player_id = ?`
+
+4. **Firestore 實作** (`src/database/firebase/index.js`)
+   - 文檔 ID 從 `qrHash` 改為複合 ID `${qrHash}_${playerId}`
+
+5. **模型層更新** (`src/models/Monster.js`)
+   - `isQRHashScanned(qrHash, playerId)` - 新增 playerId 參數
+
+6. **Controller 修正** (`src/controllers/scanController.js`)
+   - ✅ 加入所有缺少的 `await` 關鍵字（共 8 處）
+   - ✅ 傳入 `playerId` 參數到 `isQRHashScanned()`
+
+**測試驗證：**
+- 測試腳本：`scripts/test-per-player-scan.js`
+- 測試場景：
+  - Player A 掃描 QR Code X → ✅ 成功
+  - Player A 再次掃描 QR Code X → ✅ 正確阻止重複
+  - Player B 掃描 QR Code X → ✅ 成功（不同玩家）
+
+**向後相容性：**
+- ⚠️ **Breaking Change** - 需要執行資料庫遷移腳本
+- 舊的 `scanned_qrs` 資料會在遷移時保留
+
+---
+
+### v1.0.0 (2025-12-08) - Firebase Integration Complete
+
+初始版本：完成 Firebase/Firestore 整合
+
+**最後更新**: 2025-12-08
+**版本**: 1.1.0 (Per-Player QR Code Scanning)

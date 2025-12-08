@@ -59,12 +59,13 @@ export class Monster {
   }
 
   /**
-   * 檢查 QR 雜湊是否已被掃描
+   * 檢查 QR 雜湊是否已被特定玩家掃描
    * @param {string} qrHash - QR 雜湊值
-   * @returns {Promise<boolean>} - 是否已存在
+   * @param {string} playerId - 玩家 ID
+   * @returns {Promise<boolean>} - 是否已被該玩家掃描
    */
-  static async isQRHashScanned(qrHash) {
-    return db.isQRScanned(qrHash)
+  static async isQRHashScanned(qrHash, playerId) {
+    return db.isQRScanned(qrHash, playerId)
   }
 
   /**

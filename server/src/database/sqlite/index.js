@@ -222,9 +222,9 @@ export default class SQLiteDB extends DatabaseInterface {
 
   // ===== QR Code 操作 =====
 
-  async isQRScanned(qrHash) {
-    const stmt = this.db.prepare('SELECT COUNT(*) as count FROM scanned_qrs WHERE qr_hash = ?')
-    const result = stmt.get(qrHash)
+  async isQRScanned(qrHash, playerId) {
+    const stmt = this.db.prepare('SELECT COUNT(*) as count FROM scanned_qrs WHERE qr_hash = ? AND player_id = ?')
+    const result = stmt.get(qrHash, playerId)
     return result.count > 0
   }
 

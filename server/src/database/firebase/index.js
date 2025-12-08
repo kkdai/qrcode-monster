@@ -153,13 +153,18 @@ export default class FirestoreDB extends DatabaseInterface {
 
   // ===== QR Code 操作 =====
 
-  async isQRScanned(qrHash) {
-    const doc = await this.db.collection('scanned_qrs').doc(qrHash).get()
+  async isQRScanned(qrHash, playerId) {
+    // 使用複合文檔 ID: qrHash_playerId
+    const docId = `${qrHash}_${playerId}`
+    const doc = await this.db.collection('scanned_qrs').doc(docId).get()
     return doc.exists
   }
 
   async recordQRScan(playerId, qrHash) {
-    await this.db.collection('scanned_qrs').doc(qrHash).set({
+    // 使用複合文檔 ID: qrHash_playerId
+    const docId = `${qrHash}_${playerId}`
+    await this.db.collection('scanned_qrs').doc(docId).set({
+      qr_hash: qrHash,
       player_id: playerId,
       scanned_at: FieldValue.serverTimestamp()
     })

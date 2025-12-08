@@ -87,11 +87,12 @@ export class DatabaseInterface {
   // ===== QR Code 操作 =====
 
   /**
-   * 檢查 QR Code 是否已被掃描
+   * 檢查 QR Code 是否已被特定玩家掃描
    * @param {string} qrHash - QR Code 雜湊值
-   * @returns {Promise<boolean>} 是否已掃描
+   * @param {string} playerId - 玩家 ID
+   * @returns {Promise<boolean>} 是否已被該玩家掃描
    */
-  async isQRScanned(qrHash) {
+  async isQRScanned(qrHash, playerId) {
     throw new Error('Not implemented: isQRScanned')
   }
 
