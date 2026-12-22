@@ -1,6 +1,6 @@
 import { sound } from '../audio.ts'
 import { t } from '../i18n.ts'
-import { HEIGHT, WIDTH, type BaseScene } from './base.ts'
+import { HEIGHT, SAFE, WIDTH, type BaseScene } from './base.ts'
 import { COLORS, button, label, panel } from './widgets.ts'
 
 export function goTo(scene: BaseScene, key: string, data?: object) {
@@ -26,9 +26,10 @@ export function backdrop(scene: BaseScene, top = 0x3a2f6b, bottom = 0x171230) {
 }
 
 export function header(scene: BaseScene, title: string, back: () => void) {
-  panel(scene, 68, 10, WIDTH - 76, 48, COLORS.accent)
-  label(scene, 68 + (WIDTH - 76) / 2, 34, title, { size: 18, color: 0xffffff, align: 'center', stroke: COLORS.ink }).setOrigin(0.5)
-  button(scene, { id: 'back', x: 8, y: 10, w: 52, h: 48, text: '‹', size: 24, sfx: 'cancel', onPress: back })
+  const y = SAFE.top + 10
+  panel(scene, 68, y, WIDTH - 76, 48, COLORS.accent)
+  label(scene, 68 + (WIDTH - 76) / 2, y + 24, title, { size: 18, color: 0xffffff, align: 'center', stroke: COLORS.ink }).setOrigin(0.5)
+  button(scene, { id: 'back', x: 8, y, w: 52, h: 48, text: '‹', size: 24, sfx: 'cancel', onPress: back })
 }
 
 export function muteButton(scene: BaseScene, x: number, y: number) {

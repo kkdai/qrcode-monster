@@ -4,14 +4,17 @@ import { monsterImage } from '../art/monsters.ts'
 import { sound } from '../audio.ts'
 import { errorText, getLanguage, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
-import { BaseScene, HEIGHT, WIDTH } from '../ui/base.ts'
+import { BOTTOM, BaseScene, EXTRA, HEIGHT, SAFE, WIDTH } from '../ui/base.ts'
 import { choose, confirm, say, toast } from '../ui/dialog.ts'
 import { prompt } from '../ui/input.ts'
 import { elementChip, moveName, rarityColor, statLine } from '../ui/monster-info.ts'
 import { backdrop, fadeIn, goTo, header } from '../ui/screen.ts'
-import { bar, button, label, panel, type Button } from '../ui/widgets.ts'
+import { COLORS, bar, button, label, panel, type Button } from '../ui/widgets.ts'
 
-const PER_PAGE = 12
+const GRID_TOP = SAFE.top + 346
+const PAGER = BOTTOM - 56
+/** As many rows of the storage grid as fit above the pager. */
+const PER_PAGE = 4 * Math.floor((PAGER - GRID_TOP) / 78)
 
 export const nameOf = (monster: MonsterSave) => monster.nickname ?? monsterName(monster.genome, monster.level, getLanguage())
 
@@ -34,40 +37,44 @@ export class PartyScene extends BaseScene {
       .sort((a, b) => b.caughtAt - a.caughtAt)
     const pages = Math.max(1, Math.ceil(stored.length / PER_PAGE))
     this.page = Math.min(this.page, pages - 1)
-    label(this, 12, 318, `${t('storage')} ${stored.length}`, { size: 16, color: 0xffffff })
+    label(this, 12, GRID_TOP - 28, `${t('storage')} ${stored.length}`, { size: 16, color: 0xffffff })
     stored.slice(this.page * PER_PAGE, (this.page + 1) * PER_PAGE).forEach((monster, i) => {
-      const [x, y] = [8 + (i % 4) * 87, 346 + Math.floor(i / 4) * 78]
+      const [x, y] = [8 + (i % 4) * 87, GRID_TOP + Math.floor(i / 4) * 78]
       const cell = button(this, { id: `stored-${i}`, x, y, w: 83, h: 74, onPress: () => this.details(monster.id) })
-      cell.container.add([monsterImage(this, 41, 56, monster.genome, monster.level, 1), label(this, 41, 54, `Lv.${monster.level}`, { size: 12, align: 'center' })])
+      cell.container.add([monsterImage(this, 41, 50, monster.genome, monster.level, 1), label(this, 41, 50, `Lv.${monster.level}`, { size: 12, align: 'center' })])
     })
     if (pages > 1) {
       const turn = (by: number) => () => {
         this.page = (this.page + by + pages) % pages
         this.scene.restart({})
       }
-      button(this, { id: 'prev', x: 90, y: 584, w: 56, h: 48, text: '‹', size: 24, onPress: turn(-1) })
-      button(this, { id: 'next', x: 214, y: 584, w: 56, h: 48, text: '›', size: 24, onPress: turn(1) })
-      label(this, WIDTH / 2, 598, `${this.page + 1}/${pages}`, { color: 0xffffff, align: 'center' })
+      button(this, { id: 'prev', x: 90, y: PAGER, w: 56, h: 48, text: '‹', size: 24, onPress: turn(-1) })
+      button(this, { id: 'next', x: 214, y: PAGER, w: 56, h: 48, text: '›', size: 24, onPress: turn(1) })
+      label(this, WIDTH / 2, PAGER + 14, `${this.page + 1}/${pages}`, { color: 0xffffff, align: 'center' })
     }
     if (data?.open && player.monsters[data.open]) this.details(data.open)
   }
 
   private partyCard(slot: number, monster: MonsterSave | undefined) {
-    const y = 68 + slot * 82
+    const y = SAFE.top + 68 + slot * 82
     if (!monster) {
       panel(this, 8, y, WIDTH - 16, 76, 0x3a4a5a)
-      label(this, WIDTH / 2, y + 28, t('emptySlot'), { color: 0x9ab0c0, align: 'center' })
+      label(this, WIDTH / 2, y + 28, t('emptySlot'), { color: 0xc4d4e0, align: 'center' })
       return
     }
     const max = statsOf(monster.genome, monster.level).hp
     const card = button(this, { id: `party-${slot}`, x: 8, y, w: WIDTH - 16, h: 76, onPress: () => this.details(monster.id) })
+    const down = monster.hp === 0
     const gauge = bar(this, 90, 40, 160, 8, monster.hp / max)
+    const picture = monsterImage(this, 46, 66, monster.genome, monster.level, 1.5)
+    // A fainted monster must be obvious: the pixel zero is easy to misread as an eight.
+    if (down) picture.setTint(0x6a6478).setAlpha(0.8)
     card.container.add([
-      monsterImage(this, 46, 66, monster.genome, monster.level, 1.5),
+      picture,
       label(this, 90, 9, nameOf(monster), { size: 16 }),
       label(this, WIDTH - 30, 11, `Lv.${monster.level}`, { size: 14, align: 'right' }),
       gauge.g,
-      label(this, WIDTH - 30, 52, `HP ${monster.hp}/${max}`, { size: 12, align: 'right' }),
+      label(this, WIDTH - 30, 50, `HP ${monster.hp}/${max}`, { size: 12, align: 'right', ...(down ? { color: COLORS.red } : {}) }),
     ])
   }
 
@@ -85,26 +92,29 @@ export class PartyScene extends BaseScene {
       for (const b of buttons) b.destroy()
       close()
     }
+    // The sheet rides the bottom edge so its buttons are under the thumb.
+    const dy = SAFE.top + EXTRA
     const add = <T extends Phaser.GameObjects.GameObject & { setDepth(depth: number): unknown }>(object: T) => {
       object.setDepth(51)
       made.push(object)
       return object
     }
     add(this.add.rectangle(0, 0, WIDTH, HEIGHT, 0x0c0820, 0.75).setOrigin(0).setInteractive()).setDepth(50)
-    add(panel(this, 8, 64, WIDTH - 16, 570)).setDepth(50)
-    add(monsterImage(this, 82, 214, genome, level, 3))
+    add(panel(this, 8, dy + 64, WIDTH - 16, 570)).setDepth(50)
+    add(monsterImage(this, 82, dy + 214, genome, level, 3))
     this.tweens.add({ targets: made.at(-1) as Phaser.GameObjects.Image, scaleY: 2.9, yoyo: true, repeat: -1, duration: 800 })
-    add(label(this, 160, 78, nameOf(monster), { size: 18, wrap: 180 }))
-    if (monster.nickname) add(label(this, 160, 104, monsterName(genome, level, getLanguage()), { size: 12, color: 0x5a5078 }))
-    for (const object of elementChip(this, 160, 126, genome)) add(object)
-    add(label(this, 210, 127, t(`rarity_${species.rarity}`), { size: 12, color: rarityColor(genome) }))
-    add(label(this, 160, 152, `Lv.${level}   HP ${monster.hp}/${statsOf(genome, level).hp}`, { size: 14 }))
-    const gauge = bar(this, 162, 184, 170, 8, level >= MAX_LEVEL ? 1 : monster.exp / expToNext(level), 0x58b8f4)
-    add(gauge.g)
-    add(label(this, 160, 196, level >= MAX_LEVEL ? 'MAX' : `EXP ${monster.exp}/${expToNext(level)}`, { size: 12, color: 0x5a5078 }))
-    statLine(statsOf(genome, level)).forEach((line, i) => add(label(this, 28 + (i % 2) * 160, 234 + Math.floor(i / 2) * 24, line, { size: 14 })))
-    add(label(this, 28, 290, t('moves'), { size: 14, color: 0x5a5078 }))
-    movesOf(genome, level).forEach((move, i) => add(label(this, 28 + (i % 2) * 160, 314 + Math.floor(i / 2) * 24, `・${moveName(move)}`, { size: 14 })))
+    add(label(this, 160, dy + 78, nameOf(monster), { size: 18, wrap: 180 }))
+    if (monster.nickname) add(label(this, 160, dy + 102, monsterName(genome, level, getLanguage()), { size: 12, color: 0x5a5078 }))
+    for (const object of elementChip(this, 160, dy + 122, genome)) add(object)
+    add(label(this, 210, dy + 122, t(`rarity_${species.rarity}`), { size: 12, color: rarityColor(genome) }))
+    const max = statsOf(genome, level).hp
+    add(label(this, 160, dy + 146, `Lv.${level}   HP ${monster.hp}/${max}`, { size: 14, ...(monster.hp === 0 ? { color: COLORS.red } : {}) }))
+    add(bar(this, 162, dy + 172, 170, 8, monster.hp / max).g)
+    add(bar(this, 162, dy + 190, 170, 5, level >= MAX_LEVEL ? 1 : monster.exp / expToNext(level), 0x58b8f4).g)
+    add(label(this, 160, dy + 200, level >= MAX_LEVEL ? 'MAX' : `EXP ${monster.exp}/${expToNext(level)}`, { size: 12, color: 0x5a5078 }))
+    statLine(statsOf(genome, level)).forEach((line, i) => add(label(this, 28 + (i % 2) * 160, dy + 234 + Math.floor(i / 2) * 26, line, { size: 14 })))
+    add(label(this, 28, dy + 292, t('moves'), { size: 14, color: 0x5a5078 }))
+    movesOf(genome, level).forEach((move, i) => add(label(this, 28 + (i % 2) * 160, dy + 318 + Math.floor(i / 2) * 26, `・${moveName(move)}`, { size: 14 })))
 
     const actions: Array<{ id: string; text: string; run: () => Promise<void> | void }> = []
     const slot = player.party.indexOf(id)
@@ -117,7 +127,7 @@ export class PartyScene extends BaseScene {
       const made = button(this, {
         id: action.id,
         x: 24 + (i % 2) * 160,
-        y: 390 + Math.floor(i / 2) * 62,
+        y: dy + 390 + Math.floor(i / 2) * 62,
         w: 152,
         h: 54,
         size: 14,
@@ -128,7 +138,7 @@ export class PartyScene extends BaseScene {
       made.container.setDepth(52)
       buttons.push(made)
     })
-    const closer = button(this, { id: 'back', x: 100, y: 562, w: 160, h: 56, text: t('back'), sfx: 'cancel', onPress: dismiss })
+    const closer = button(this, { id: 'back', x: 100, y: dy + 562, w: 160, h: 56, text: t('back'), sfx: 'cancel', onPress: dismiss })
     closer.container.setDepth(52)
     buttons.push(closer)
   }

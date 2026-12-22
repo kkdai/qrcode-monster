@@ -8,7 +8,7 @@ import { canvasTexture } from '../art/pixel.ts'
 import { sound } from '../audio.ts'
 import { errorText, t, trainerName } from '../i18n.ts'
 import { ApiError } from '../net.ts'
-import { BaseScene, HEIGHT, WIDTH, type Pad } from '../ui/base.ts'
+import { BOTTOM, BaseScene, HEIGHT, SAFE, WIDTH, type Pad } from '../ui/base.ts'
 import { choose, confirm, say, toast } from '../ui/dialog.ts'
 import { fadeIn, goTo, muteButton } from '../ui/screen.ts'
 import { COLORS, button, drawPanel, label, panel } from '../ui/widgets.ts'
@@ -208,33 +208,34 @@ export class TownScene extends BaseScene {
   private buildHud() {
     // The strip the camera is allowed to scroll past the map, behind the controls.
     const g = this.add.graphics()
-    g.fillStyle(0x0c1410, 0.35).fillRect(0, HEIGHT - 152, WIDTH, 152)
-    panel(this, 6, 8, 124, 48)
-    label(this, 16, 14, app.player?.name ?? '', { size: 14 })
-    label(this, 16, 34, t('coins', { n: app.player?.coins ?? 0 }), { size: 12, color: 0x8a6400 })
-    button(this, { id: 'party', x: 138, y: 8, w: 80, h: 48, size: 14, text: t('party'), onPress: () => goTo(this, 'party') })
-    button(this, { id: 'dex', x: 222, y: 8, w: 76, h: 48, size: 14, text: t('dex'), onPress: () => goTo(this, 'dex') })
-    muteButton(this, 304, 8)
-    dpad(this, 8, HEIGHT - 150, {
+    g.fillStyle(0x0c1410, 0.35).fillRect(0, BOTTOM - 156, WIDTH, HEIGHT - BOTTOM + 156)
+    const top = SAFE.top + 8
+    panel(this, 6, top, 124, 48)
+    label(this, 16, top + 6, app.player?.name ?? '', { size: 14 })
+    label(this, 16, top + 26, t('coins', { n: app.player?.coins ?? 0 }), { size: 12, color: 0x8a6400 })
+    button(this, { id: 'party', x: 138, y: top, w: 80, h: 48, size: 14, text: t('party'), onPress: () => goTo(this, 'party') })
+    button(this, { id: 'dex', x: 222, y: top, w: 76, h: 48, size: 14, text: t('dex'), onPress: () => goTo(this, 'dex') })
+    muteButton(this, 304, top)
+    dpad(this, 8, BOTTOM - 150, {
       hold: (direction, down) => this.hold(direction, down),
       tap: (direction) => this.free() && this.step(direction),
     })
-    button(this, { id: 'a', x: 286, y: HEIGHT - 116, w: 66, h: 66, size: 24, text: 'A', fill: COLORS.gold, onPress: () => void this.interact() })
+    button(this, { id: 'a', x: 286, y: BOTTOM - 120, w: 66, h: 66, size: 24, text: 'A', fill: COLORS.gold, onPress: () => void this.interact() })
     const scan = button(this, {
       id: 'scan',
-      x: 160,
-      y: HEIGHT - 68,
-      w: 120,
+      x: 154,
+      y: BOTTOM - 68,
+      w: 128,
       h: 60,
       size: 20,
       text: '',
       fill: COLORS.accent,
       onPress: () => goTo(this, 'scan'),
     })
-    scan.label!.setText(t('scan')).setColor('#ffffff').setX(74)
+    scan.label!.setText(t('scan')).setColor('#ffffff').setX(81)
     const icon = this.add.graphics()
-    drawPanel(icon, 14, 18, 24, 24, 0xffffff, COLORS.ink)
-    icon.fillStyle(COLORS.ink).fillRect(19, 23, 5, 5).fillRect(28, 23, 5, 5).fillRect(19, 32, 5, 5).fillRect(28, 32, 3, 3)
+    drawPanel(icon, 10, 18, 24, 24, 0xffffff, COLORS.ink)
+    icon.fillStyle(COLORS.ink).fillRect(15, 23, 5, 5).fillRect(24, 23, 5, 5).fillRect(15, 32, 5, 5).fillRect(24, 32, 3, 3)
     scan.container.add(icon)
   }
 

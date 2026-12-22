@@ -2,7 +2,7 @@ import type Phaser from 'phaser'
 import { stageOf, statsOf, monsterName, type Ailment, type Buff, type Genome } from '@qrm/shared'
 import { monsterTexture, shadowTexture } from '../art/monsters.ts'
 import { getLanguage, t } from '../i18n.ts'
-import type { BaseScene } from '../ui/base.ts'
+import { EXTRA, SAFE, type BaseScene } from '../ui/base.ts'
 import { bar, label, panel, wait, COLORS } from '../ui/widgets.ts'
 
 export interface ActorInfo {
@@ -19,9 +19,12 @@ interface Layout {
   hud: { x: number; y: number; numbers: boolean }
 }
 
+/** How far each side moves down from the shortest layout: yours stays with the menu at the bottom. */
+export const DROP = { you: SAFE.top + EXTRA, foe: SAFE.top + Math.round(EXTRA * 0.35) }
+
 export const LAYOUTS: Record<'you' | 'foe', Layout> = {
-  you: { sprite: { x: 100, y: 432, scale: 4, back: true, from: -120 }, hud: { x: 178, y: 342, numbers: true } },
-  foe: { sprite: { x: 260, y: 236, scale: 3, back: false, from: 480 }, hud: { x: 8, y: 72, numbers: false } },
+  you: { sprite: { x: 100, y: DROP.you + 432, scale: 4, back: true, from: -120 }, hud: { x: 178, y: DROP.you + 342, numbers: true } },
+  foe: { sprite: { x: 260, y: DROP.foe + 236, scale: 3, back: false, from: 480 }, hud: { x: 8, y: SAFE.top + 72, numbers: false } },
 }
 
 /** One side's sprite and status card. */

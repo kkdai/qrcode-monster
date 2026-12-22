@@ -1,18 +1,19 @@
 import { sound } from '../audio.ts'
 import { t } from '../i18n.ts'
-import { HEIGHT, WIDTH, type BaseScene } from './base.ts'
+import { BOTTOM, HEIGHT, SAFE, WIDTH, type BaseScene } from './base.ts'
 import { button, label, panel } from './widgets.ts'
 
-const BOX = { x: 8, y: HEIGHT - 150, w: WIDTH - 16, h: 142 }
+const BOX = { x: 8, y: BOTTOM - 150, w: WIDTH - 16, h: 142 }
 
 /** A speech box that types out its text. A tap shows everything, the next tap continues. */
 export function say(scene: BaseScene, text: string, depth = 100): Promise<void> {
   const close = scene.openModal()
   const frame = panel(scene, BOX.x, BOX.y, BOX.w, BOX.h).setDepth(depth)
   const body = label(scene, BOX.x + 16, BOX.y + 14, text, { size: 16, wrap: BOX.w - 32 }).setDepth(depth)
-  // Wrap once with the full text so words do not jump between lines while typing.
+  // Wrap once with the full text so words do not jump between lines while typing; the
+  // pieces typed out already hold those breaks, so wrapping them again changes nothing.
   const full = body.getWrappedText(text).join('\n')
-  body.setWordWrapWidth(null).setText('')
+  body.setText('')
   const arrow = label(scene, BOX.x + BOX.w - 26, BOX.y + BOX.h - 26, '▼', { size: 12 }).setDepth(depth).setVisible(false)
   scene.tweens.add({ targets: arrow, y: arrow.y + 4, yoyo: true, repeat: -1, duration: 350 })
   let shown = 0
@@ -104,7 +105,8 @@ export const confirm = (scene: BaseScene, question: string) =>
 
 /** A short message that fades out by itself and does not block input. */
 export function toast(scene: BaseScene, text: string) {
-  const body = label(scene, WIDTH / 2, 84, text, { size: 14, color: 0xffffff, align: 'center', wrap: WIDTH - 60 }).setDepth(201)
-  const back = scene.add.rectangle(WIDTH / 2, 84 + body.height / 2, Math.min(WIDTH - 24, body.width + 24), body.height + 12, 0x1b1630, 0.92).setDepth(200).setStrokeStyle(2, 0xf5c542)
+  const y = SAFE.top + 84
+  const body = label(scene, WIDTH / 2, y, text, { size: 14, color: 0xffffff, align: 'center', wrap: WIDTH - 60 }).setDepth(201)
+  const back = scene.add.rectangle(WIDTH / 2, y + body.height / 2, Math.min(WIDTH - 24, body.width + 24), body.height + 12, 0x1b1630, 0.92).setDepth(200).setStrokeStyle(2, 0xf5c542)
   scene.tweens.add({ targets: [body, back], alpha: 0, delay: 2600, duration: 500, onComplete: () => [body, back].forEach((o) => o.destroy()) })
 }

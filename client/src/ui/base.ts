@@ -2,7 +2,29 @@ import Phaser from 'phaser'
 import { sound } from '../audio.ts'
 
 export const WIDTH = 360
-export const HEIGHT = 640
+
+/**
+ * Width is fixed; height follows the screen's shape between 640 and 800 so a phone is filled
+ * without bars. Read once at load: a keyboard or toolbar resizing the window must not relayout.
+ */
+export const HEIGHT = Math.round(Math.min(800, Math.max(640, (WIDTH * window.innerHeight) / window.innerWidth)))
+
+/** Logical height covered by the notch and the home indicator. Layouts keep controls out of it. */
+export const SAFE = (() => {
+  const probe = document.createElement('div')
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:var(--safe-top,env(safe-area-inset-top));padding-bottom:var(--safe-bottom,env(safe-area-inset-bottom))'
+  document.body.append(probe)
+  const style = getComputedStyle(probe)
+  const logical = HEIGHT / Math.min(window.innerHeight, (window.innerWidth * HEIGHT) / WIDTH)
+  const inset = { top: Math.ceil(parseFloat(style.paddingTop) * logical) || 0, bottom: Math.ceil(parseFloat(style.paddingBottom) * logical) || 0 }
+  probe.remove()
+  return inset
+})()
+
+/** The lowest y that controls may reach. */
+export const BOTTOM = HEIGHT - SAFE.bottom
+/** Height gained over the shortest layout, after the insets take their share. */
+export const EXTRA = Math.max(0, HEIGHT - 640 - SAFE.top - SAFE.bottom)
 
 /** Physical canvas pixels per logical pixel. An integer keeps pixel art and the pixel font even. */
 export const ZOOM = (() => {
@@ -29,7 +51,7 @@ const KEYS: Record<string, Pad | 'ok' | 'back'> = {
   w: 'up', s: 'down', a: 'left', d: 'right', Enter: 'ok', z: 'ok', ' ': 'ok', Escape: 'back', x: 'back',
 }
 
-/** Shared by all scenes: logical 360×640 camera, buttons usable by touch or keyboard, and cleanup. */
+/** Shared by all scenes: logical 360-wide camera, buttons usable by touch or keyboard, and cleanup. */
 export class BaseScene extends Phaser.Scene {
   private targets: Target[] = []
   private focused: Target | null = null

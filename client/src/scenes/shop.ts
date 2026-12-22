@@ -5,7 +5,7 @@ import { canvasTexture, rect, blob } from '../art/pixel.ts'
 import { sound } from '../audio.ts'
 import { errorText, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
-import { BaseScene, WIDTH } from '../ui/base.ts'
+import { BOTTOM, BaseScene, SAFE, WIDTH } from '../ui/base.ts'
 import { toast } from '../ui/dialog.ts'
 import { backdrop, fadeIn, goTo, header } from '../ui/screen.ts'
 import { button, label, panel } from '../ui/widgets.ts'
@@ -23,12 +23,15 @@ export class ShopScene extends BaseScene {
     backdrop(this, 0x3a6b4a, 0x122818)
     header(this, t('shop'), () => goTo(this, 'town'))
     this.icons()
-    this.add.sprite(64, 196, personTexture(this, 'clerk'), 'down:0').setOrigin(0.5, 1).setScale(5)
-    panel(this, 120, 110, 228, 62)
-    label(this, 234, 141, t(data?.thanks ? 'bought' : 'shop'), { align: 'center' }).setOrigin(0.5)
-    panel(this, 220, 184, 128, 38)
-    label(this, 336, 194, t('coins', { n: app.player!.coins }), { size: 14, color: 0x8a6400, align: 'right' })
-    ;(['potion', 'capsule'] as const).forEach((item, i) => this.row(item, 236 + i * 150))
+    // Goods sit by the thumb; the counter and clerk are centred in what is left above.
+    const rows = BOTTOM - 320
+    const dy = SAFE.top + Math.round((rows - SAFE.top - 236) / 2)
+    this.add.sprite(64, dy + 196, personTexture(this, 'clerk'), 'down:0').setOrigin(0.5, 1).setScale(5)
+    panel(this, 120, dy + 110, 228, 62)
+    label(this, 234, dy + 141, t(data?.thanks ? 'bought' : 'shop'), { align: 'center' }).setOrigin(0.5)
+    panel(this, 220, dy + 184, 128, 38)
+    label(this, 336, dy + 193, t('coins', { n: app.player!.coins }), { size: 14, color: 0x8a6400, align: 'right' })
+    ;(['potion', 'capsule'] as const).forEach((item, i) => this.row(item, rows + i * 150))
   }
 
   private row(item: ItemId, y: number) {

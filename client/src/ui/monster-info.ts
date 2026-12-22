@@ -30,4 +30,4 @@ export const statLine = (stats: Stats) =>
   (['hp', 'atk', 'def', 'spd'] as const).map((key) => `${t(`stat_${key}`)} ${stats[key]}`)
 
 export const rarityColor = (genome: Genome) =>
-  ({ common: COLORS.grey, rare: COLORS.blue, epic: 0x8a52c8, legendary: 0xd09a10 })[speciesOf(genome).rarity]
+  ({ common: 0x6a6280, rare: COLORS.blue, epic: 0x8a52c8, legendary: 0xd09a10 })[speciesOf(genome).rarity]

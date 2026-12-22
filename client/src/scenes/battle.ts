@@ -2,13 +2,13 @@ import { moveOf, monsterName, type Action, type BattleEvent, type BattleView, ty
 import { app, type BattleMessage } from '../app.ts'
 import { sound } from '../audio.ts'
 import { errorText, getLanguage, t, trainerName } from '../i18n.ts'
-import { BaseScene } from '../ui/base.ts'
+import { BaseScene, SAFE } from '../ui/base.ts'
 import { say, toast } from '../ui/dialog.ts'
 import { burst, impact, popNumber, qrTexture } from '../ui/fx.ts'
 import { moveName } from '../ui/monster-info.ts'
 import { fadeIn, goTo, loading } from '../ui/screen.ts'
 import { COLORS, drawPanel, label, wait } from '../ui/widgets.ts'
-import { Actor, LAYOUTS } from './battle-actor.ts'
+import { Actor, DROP, LAYOUTS } from './battle-actor.ts'
 import { arena } from './battle-arena.ts'
 import { BattleMenu } from './battle-menu.ts'
 import { showResults } from './battle-results.ts'
@@ -54,8 +54,8 @@ export class BattleScene extends BaseScene {
     this.you = new Actor(this, 'you')
     this.dots = this.add.graphics()
     const box = this.add.graphics()
-    drawPanel(box, 8, 10, 344, 54, COLORS.panel, COLORS.ink)
-    this.message = label(this, 20, 18, '', { size: 14, wrap: 320 })
+    drawPanel(box, 8, SAFE.top + 10, 344, 54, COLORS.panel, COLORS.ink)
+    this.message = label(this, 20, SAFE.top + 18, '', { size: 14, wrap: 320 })
     this.menu = new BattleMenu(
       this,
       (action) => this.choose(action),
@@ -133,8 +133,8 @@ export class BattleScene extends BaseScene {
     this.dots.clear()
     if (view.foe.size < 2) return
     for (let i = 0; i < view.foe.size; i++) {
-      this.dots.fillStyle(COLORS.ink).fillCircle(20 + i * 18, 144, 7)
-      this.dots.fillStyle(i < view.foe.standing ? COLORS.red : COLORS.grey).fillCircle(20 + i * 18, 144, 5)
+      this.dots.fillStyle(COLORS.ink).fillCircle(20 + i * 18, SAFE.top + 144, 7)
+      this.dots.fillStyle(i < view.foe.standing ? COLORS.red : COLORS.grey).fillCircle(20 + i * 18, SAFE.top + 144, 5)
     }
   }
 
@@ -239,7 +239,7 @@ export class BattleScene extends BaseScene {
   private async capture(success: boolean, shakes: number) {
     const [x, y] = this.foe.centre
     this.message.setText(t('throwCapsule'))
-    const frame = this.add.container(70, 420).setDepth(25)
+    const frame = this.add.container(70, DROP.you + 420).setDepth(25)
     const g = this.add.graphics()
     for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1]] as const) {
       g.fillStyle(COLORS.ink).fillRect(dx * 22 - 11, dy * 22 - 11, 22, 22)

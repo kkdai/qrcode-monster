@@ -1,16 +1,19 @@
 import { effectiveness, monsterName, moveOf, movesOf, speciesOf, statsOf, type Action, type BattleView, type MoveId } from '@qrm/shared'
 import { getLanguage, t } from '../i18n.ts'
 import type { BaseScene } from '../ui/base.ts'
+import { DROP } from './battle-actor.ts'
 import { ELEMENT_COLORS, moveName } from '../ui/monster-info.ts'
 import { COLORS, button, label, type Button } from '../ui/widgets.ts'
 
 export type MenuPage = 'root' | 'moves' | 'bag' | 'swap'
 
+const DY = DROP.you
+
 const SLOTS = [
-  [8, 512],
-  [184, 512],
-  [8, 576],
-  [184, 576],
+  [8, DY + 512],
+  [184, DY + 512],
+  [8, DY + 576],
+  [184, DY + 576],
 ] as const
 
 /** The command area under the message box. Rebuilt for each page from the server's legal actions. */
@@ -52,19 +55,19 @@ export class BattleMenu {
     return made
   }
 
-  private back(y = 576) {
+  private back(y = DY + 576) {
     this.add(button(this.scene, { id: 'back', x: 8, y, w: 344, h: 52, text: t('back'), sfx: 'cancel', onPress: () => this.show(this.view!) }))
   }
 
   private energy(view: BattleView) {
     const energy = view.you.party[view.you.active]!.energy
     const g = this.scene.add.graphics()
-    g.fillStyle(COLORS.ink).fillRoundedRect(178, 422, 174, 22, 6)
+    g.fillStyle(COLORS.ink).fillRoundedRect(178, DY + 422, 174, 22, 6)
     for (let i = 0; i < 5; i++) {
-      g.fillStyle(i < energy ? 0x58d8f4 : 0x4a4262).fillRect(224 + i * 24, 427, 20, 12)
-      if (i < energy) g.fillStyle(0xffffff, 0.45).fillRect(224 + i * 24, 427, 20, 3)
+      g.fillStyle(i < energy ? 0x58d8f4 : 0x4a4262).fillRect(224 + i * 24, DY + 427, 20, 12)
+      if (i < energy) g.fillStyle(0xffffff, 0.45).fillRect(224 + i * 24, DY + 427, 20, 3)
     }
-    this.parts.push(g, label(this.scene, 186, 425, '⚡', { size: 12, color: 0xffe45c }))
+    this.parts.push(g, label(this.scene, 186, DY + 424, '⚡', { size: 12, color: 0xffe45c }))
   }
 
   private rootPage(view: BattleView) {
@@ -90,17 +93,17 @@ export class BattleMenu {
     const known: MoveId[] = movesOf(you.genome, you.level)
     known.forEach((id, i) => {
       const move = moveOf(id)
-      const [x, y] = [i % 2 ? 184 : 8, 450 + Math.floor(i / 2) * 64]
+      const [x, y] = [i % 2 ? 184 : 8, DY + 450 + Math.floor(i / 2) * 64]
       const made = this.add(button(this.scene, { id: `move-${i}`, x, y, w: 168, h: 60, enabled: legal.includes(id), onPress: () => this.send({ type: 'move', move: id }) }))
       const chip = this.scene.add.rectangle(8, 8, 6, 44, ELEMENT_COLORS[move.element ?? 'none']).setOrigin(0)
       const rate = move.power > 0 ? effectiveness(move.element, foe) : 1
       const hint = move.power === 0 ? t('support') : rate > 1 ? `▲${t('strong')}` : rate < 1 ? `▼${t('weak')}` : ''
       made.container.add([
         chip,
-        label(this.scene, 20, 6, moveName(id), { size: 14 }),
+        label(this.scene, 20, 5, moveName(id), { size: 14 }),
         label(this.scene, 20, 33, `${t(`element_${move.element ?? 'none'}`)} ${move.power || '—'}`, { size: 12, color: 0x5a5078 }),
-        label(this.scene, 160, 33, '●'.repeat(move.cost) || '0', { size: 12, color: 0x2088b0, align: 'right' }),
-        label(this.scene, 160, 6, hint, { size: 12, color: rate > 1 ? 0xc0382a : 0x5a5078, align: 'right' }),
+        label(this.scene, 160, 5, '●'.repeat(move.cost) || '0', { size: 12, color: 0x2088b0, align: 'right' }),
+        label(this.scene, 160, 33, hint, { size: 12, color: rate > 1 ? 0xc0382a : 0x5a5078, align: 'right' }),
       ])
     })
     this.back()
@@ -109,9 +112,9 @@ export class BattleMenu {
   private bagPage(view: BattleView) {
     const can = (type: Action['type']) => view.actions.some((action) => action.type === type)
     const why = view.captureBlock === 'already_caught' ? t('capsuleCaught') : view.captureBlock === 'storage_full' ? t('capsuleFull') : view.captureBlock ? t('capsuleNotWild') : ''
-    this.add(button(this.scene, { id: 'potion', x: 8, y: 450, w: 168, h: 76, text: `${t('potion')} ×${view.you.items.potion}`, enabled: can('potion'), onPress: () => this.send({ type: 'potion' }) }))
-    this.add(button(this.scene, { id: 'capsule', x: 184, y: 450, w: 168, h: 76, text: `${t('capsule')} ×${view.you.items.capsule}`, enabled: can('capsule'), onPress: () => this.send({ type: 'capsule' }) }))
-    if (why) this.parts.push(label(this.scene, 180, 540, why, { size: 12, color: 0xffffff, align: 'center', stroke: COLORS.ink }))
+    this.add(button(this.scene, { id: 'potion', x: 8, y: DY + 450, w: 168, h: 76, text: `${t('potion')} ×${view.you.items.potion}`, enabled: can('potion'), onPress: () => this.send({ type: 'potion' }) }))
+    this.add(button(this.scene, { id: 'capsule', x: 184, y: DY + 450, w: 168, h: 76, text: `${t('capsule')} ×${view.you.items.capsule}`, enabled: can('capsule'), onPress: () => this.send({ type: 'capsule' }) }))
+    if (why) this.parts.push(label(this.scene, 180, DY + 540, why, { size: 12, color: 0xffffff, align: 'center', stroke: COLORS.ink }))
     this.back()
   }
 
@@ -124,7 +127,7 @@ export class BattleMenu {
         button(this.scene, {
           id: `member-${index}`,
           x: 8,
-          y: 446 + index * 50,
+          y: DY + 434 + index * 50,
           w: 344,
           h: 48,
           size: 14,
@@ -134,6 +137,6 @@ export class BattleMenu {
         }),
       )
     })
-    if (cancellable) this.back(598)
+    if (cancellable) this.back(DY + 584)
   }
 }

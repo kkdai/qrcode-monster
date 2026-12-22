@@ -2,6 +2,7 @@ import Phaser from 'phaser'
 import { sound, type Sfx } from '../audio.ts'
 import { getLanguage } from '../i18n.ts'
 import { ZOOM, type BaseScene, type Target } from './base.ts'
+import { wrapText } from './wrap.ts'
 
 export const COLORS = {
   ink: 0x1b1630,
@@ -20,8 +21,11 @@ export const css = (color: number) => `#${color.toString(16).padStart(6, '0')}`
 
 export const fontFamily = () => (getLanguage() === 'ja' ? 'QrmPixelJa' : 'QrmPixel')
 
+/** Anything smaller is hard to read on a phone. */
+const MIN_SIZE = 14
+
 /** The pixel font is only crisp when its size in device pixels is a multiple of 12. */
-export const fontSize = (wanted: number) => (Math.max(1, Math.round((wanted * ZOOM) / 12)) * 12) / ZOOM
+export const fontSize = (wanted: number) => (Math.max(1, Math.round((Math.max(MIN_SIZE, wanted) * ZOOM) / 12)) * 12) / ZOOM
 
 export interface TextOptions {
   size?: number
@@ -41,7 +45,8 @@ export function label(scene: Phaser.Scene, x: number, y: number, text: string, o
     resolution: ZOOM,
     lineSpacing: 4,
     padding: { x: 1, y: 2 },
-    ...(wrap ? { wordWrap: { width: wrap, useAdvancedWrap: true } } : {}),
+    // The callback gets the Text being wrapped, whose context already has this style's font.
+    ...(wrap ? { wordWrap: { callback: (value: string, target: Phaser.GameObjects.Text) => wrapText(value, wrap, (line) => target.context.measureText(line).width) } } : {}),
     ...(stroke === undefined ? {} : { stroke: css(stroke), strokeThickness: 3 }),
   })
   object.setOrigin(align === 'center' ? 0.5 : align === 'right' ? 1 : 0, 0)
@@ -100,7 +105,7 @@ export function button(scene: BaseScene, options: ButtonOptions): Button {
     if (options.invisible) return
     drawPanel(g, 0, 0, w, h, enabled ? fill : COLORS.grey, focused ? COLORS.gold : COLORS.ink)
     if (focused) g.lineStyle(2, COLORS.gold).strokeRect(-2, -2, w + 4, h + 4)
-    caption?.setAlpha(enabled ? 1 : 0.55)
+    caption?.setAlpha(enabled ? 1 : 0.75)
   }
   draw()
   const target: Target = {

@@ -10,9 +10,21 @@
       @font-face { font-family: QrmPixel; src: url(/fonts/fusion-pixel-12-tc.woff2) format('woff2'); font-display: block; }
       @font-face { font-family: QrmPixelJa; src: url(/fonts/fusion-pixel-12-ja.woff2) format('woff2'); font-display: block; }
       html, body { margin: 0; height: 100%; overflow: hidden; background: #14121f; overscroll-behavior: none; }
+      /* Only seen beside the game on wide screens: a pixel weave with a soft light behind the screen. */
+      body {
+        background:
+          radial-gradient(ellipse at center, rgba(120, 96, 220, 0.35), transparent 62%),
+          linear-gradient(45deg, #1d1933 25%, transparent 25% 75%, #1d1933 75%) 0 0 / 32px 32px,
+          linear-gradient(45deg, #1d1933 25%, transparent 25% 75%, #1d1933 75%) 16px 16px / 32px 32px,
+          linear-gradient(#1a1630, #120f22);
+      }
       #game { width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
       /* The canvas is already an integer multiple of the art, so scale it smoothly to the screen. */
-      #game canvas { image-rendering: auto !important; }
+      #game canvas { image-rendering: auto !important; box-shadow: 0 0 0 4px #0b0914, 0 0 0 7px #4a3f7a, 0 18px 60px rgba(0, 0, 0, 0.6); }
+      /* Wide screens keep a margin so the frame round the game shows. */
+      @media (min-aspect-ratio: 3/4) {
+        #game { position: relative; top: 16px; height: calc(100% - 32px); }
+      }
       #overlay > * { position: fixed; box-sizing: border-box; margin: 0; }
       #overlay input[type='text'] { border: 3px solid #1b1630; border-radius: 6px; background: #fff; color: #1b1630; font: 16px QrmPixel, sans-serif; padding: 0 10px; }
       #overlay video { object-fit: cover; background: #000; }

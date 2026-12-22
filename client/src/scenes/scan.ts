@@ -4,7 +4,7 @@ import { app } from '../app.ts'
 import { sound } from '../audio.ts'
 import { errorText, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
-import { BaseScene, WIDTH } from '../ui/base.ts'
+import { BOTTOM, BaseScene, SAFE, WIDTH } from '../ui/base.ts'
 import { overlay, removeOverlay } from '../ui/dom.ts'
 import { say } from '../ui/dialog.ts'
 import { encounterTransition } from '../ui/fx.ts'
@@ -12,7 +12,10 @@ import { prompt } from '../ui/input.ts'
 import { backdrop, fadeIn, goTo, header, loading } from '../ui/screen.ts'
 import { COLORS, button, label, panel } from '../ui/widgets.ts'
 
-const VIEW = { x: 36, y: 96, w: 288, h: 288 }
+const BUTTONS = BOTTOM - 200
+const SAMPLE_ROW = BOTTOM - 100
+// The viewfinder sits midway between the header and the buttons.
+const VIEW = { x: 36, y: SAFE.top + 82 + Math.round((BUTTONS - SAFE.top - 440) / 2) + 14, w: 288, h: 288 }
 const SAMPLES = ['https://example.com/qr-code-monster/1', 'https://example.com/qr-code-monster/2', 'https://example.com/qr-code-monster/3']
 
 /** The QR text never leaves the browser: only this hash is sent. */
@@ -54,9 +57,9 @@ export class ScanScene extends BaseScene {
     this.frame()
     void this.startCamera()
     this.imagePicker()
-    button(this, { id: 'type', x: 184, y: 440, w: 160, h: 56, text: t('typeText'), onPress: () => void this.typeText() })
+    button(this, { id: 'type', x: 184, y: BUTTONS, w: 160, h: 56, text: t('typeText'), onPress: () => void this.typeText() })
     SAMPLES.forEach((text, index) => {
-      button(this, { id: `sample-${index + 1}`, x: 16 + index * 112, y: 540, w: 104, h: 52, size: 12, text: t('sample', { n: index + 1 }), onPress: () => void this.submit(text) })
+      button(this, { id: `sample-${index + 1}`, x: 16 + index * 112, y: SAMPLE_ROW, w: 104, h: 52, size: 12, text: t('sample', { n: index + 1 }), onPress: () => void this.submit(text) })
     })
   }
 
@@ -75,7 +78,7 @@ export class ScanScene extends BaseScene {
       g.fillRect(Math.min(cx, cx + dx * 6), Math.min(cy, cy + dy * arm), 6, arm)
     }
     this.tweens.add({ targets: g, alpha: 0.45, yoyo: true, repeat: -1, duration: 600 })
-    label(this, WIDTH / 2, 404, t('scanHint'), { size: 12, color: 0xcfc6ff, align: 'center' })
+    label(this, WIDTH / 2, VIEW.y + VIEW.h + 18, t('scanHint'), { size: 12, color: 0xcfc6ff, align: 'center' })
   }
 
   private async startCamera() {
@@ -121,8 +124,8 @@ export class ScanScene extends BaseScene {
     input.accept = 'image/*'
     input.className = 'picker'
     input.setAttribute('aria-label', t('pickImage'))
-    button(this, { id: 'image', x: 16, y: 440, w: 160, h: 56, text: t('pickImage'), onPress: () => input.click() })
-    const place = () => overlay(this, input, 16, 440, 160, 56)
+    button(this, { id: 'image', x: 16, y: BUTTONS, w: 160, h: 56, text: t('pickImage'), onPress: () => input.click() })
+    const place = () => overlay(this, input, 16, BUTTONS, 160, 56)
     place()
     input.addEventListener('change', async () => {
       const file = input.files?.[0]

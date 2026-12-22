@@ -3,7 +3,7 @@ import { app } from '../app.ts'
 import { monsterImage, shadowTexture } from '../art/monsters.ts'
 import { sound } from '../audio.ts'
 import { getLanguage, t } from '../i18n.ts'
-import { BaseScene, WIDTH } from '../ui/base.ts'
+import { BOTTOM, BaseScene, EXTRA, SAFE, WIDTH } from '../ui/base.ts'
 import { backdrop, fadeIn, goTo, muteButton } from '../ui/screen.ts'
 import { COLORS, button, label } from '../ui/widgets.ts'
 
@@ -21,16 +21,19 @@ export class TitleScene extends BaseScene {
     fadeIn(this)
     backdrop(this, 0x4a3a86, 0x1c1538)
     sound.music('town')
-    this.finder(WIDTH / 2, 168)
-    label(this, WIDTH / 2, 104, 'QR CODE', { size: 36, color: 0xffffff, align: 'center', stroke: COLORS.ink })
-    const logo = label(this, WIDTH / 2, 158, 'MONSTER', { size: 48, color: COLORS.gold, align: 'center', stroke: COLORS.ink })
-    this.tweens.add({ targets: logo, y: 164, yoyo: true, repeat: -1, duration: 1200, ease: 'Sine.inOut' })
-    label(this, WIDTH / 2, 248, t('subtitle'), { size: 14, color: 0xcfc6ff, align: 'center' })
+    // The logo and the creatures share the slack; the buttons stay by the bottom edge.
+    const logoY = SAFE.top + Math.round(EXTRA * 0.3)
+    const floor = SAFE.top + 392 + Math.round(EXTRA * 0.6)
+    this.finder(WIDTH / 2, logoY + 168)
+    label(this, WIDTH / 2, logoY + 104, 'QR CODE', { size: 36, color: 0xffffff, align: 'center', stroke: COLORS.ink })
+    const logo = label(this, WIDTH / 2, logoY + 158, 'MONSTER', { size: 48, color: COLORS.gold, align: 'center', stroke: COLORS.ink })
+    this.tweens.add({ targets: logo, y: logoY + 164, yoyo: true, repeat: -1, duration: 1200, ease: 'Sine.inOut' })
+    label(this, WIDTH / 2, logoY + 248, t('subtitle'), { size: 14, color: 0xcfc6ff, align: 'center' })
 
     const rng = createRng(Date.now())
     shadowTexture(this)
     ;[70, 180, 290].forEach((x, index) => {
-      const y = index === 1 ? 392 : 378
+      const y = index === 1 ? floor : floor - 14
       this.add.image(x, y, 'shadow').setScale(2)
       const monster = monsterImage(this, x, y, randomGenome(rng), index === 1 ? 25 : 10, 2)
       this.tweens.add({ targets: monster, scaleY: 1.94, scaleX: 2.05, yoyo: true, repeat: -1, duration: 700 + index * 130 })
@@ -39,7 +42,7 @@ export class TitleScene extends BaseScene {
     button(this, {
       id: 'start',
       x: 80,
-      y: 430,
+      y: BOTTOM - 210,
       w: 200,
       h: 60,
       size: 20,
@@ -52,7 +55,7 @@ export class TitleScene extends BaseScene {
       button(this, {
         id: `lang-${language}`,
         x: 27 + index * 106,
-        y: 522,
+        y: BOTTOM - 118,
         w: 94,
         h: 48,
         size: 14,
@@ -64,7 +67,7 @@ export class TitleScene extends BaseScene {
         },
       })
     })
-    muteButton(this, WIDTH - 56, 8)
+    muteButton(this, WIDTH - 56, SAFE.top + 8)
   }
 
   /** The three corner squares of a QR code, framing the logo. */
