@@ -26,6 +26,8 @@ export type ClientMessage =
   | { type: 'pvp.join'; code: string }
   | { type: 'pvp.quick' }
   | { type: 'pvp.cancel' }
+  /** Asks the opponent of the match that just ended for another. */
+  | { type: 'pvp.rematch' }
   | { type: 'battle.action'; battleId: string; turn: number; action: Action }
 
 export interface FoeView {
@@ -53,6 +55,8 @@ export interface BattleView {
   submitted: boolean
   /** Milliseconds left to act. PvP only. */
   timeLeft: number | null
+  /** Milliseconds before a disconnected opponent forfeits, or null while they are connected. PvP only. */
+  foeAway: number | null
 }
 
 export type BattleResult = 'win' | 'lose' | 'draw' | 'caught' | 'run'
@@ -70,6 +74,8 @@ export type ServerMessage =
   | { type: 'ready'; player: PublicPlayer; battleId: string | null }
   | { type: 'pvp.waiting'; code: string | null }
   | { type: 'pvp.cancelled' }
+  /** Your last opponent is asking for a rematch. */
+  | { type: 'pvp.offer' }
   | { type: 'battle.state'; view: BattleView }
   | { type: 'battle.turn'; events: BattleEvent[]; view: BattleView }
   | { type: 'battle.end'; result: BattleResult; rewards: Rewards; player: PublicPlayer }
@@ -91,6 +97,7 @@ export type ErrorCode =
   | 'scan_cooldown'
   | 'scan_limit'
   | 'room_not_found'
+  | 'foe_left'
   | 'not_enough_coins'
   | 'invalid_party'
   | 'last_monster'

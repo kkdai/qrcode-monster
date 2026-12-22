@@ -24,7 +24,10 @@ export interface Connection {
   close(): void
 }
 
-type Waiting = { playerId: string; code: string | null }
+/** What a waiting player will be matched with. */
+type Queue = { type: 'room'; code: string } | { type: 'quick' } | { type: 'rematch'; foeId: string }
+type Waiting = { playerId: string; queue: Queue }
+type BattleEnd = Extract<ServerMessage, { type: 'battle.end' }>
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const newCode = () => Array.from({ length: 5 }, () => CODE_ALPHABET[cryptoInt(CODE_ALPHABET.length)]).join('')
@@ -51,6 +54,10 @@ export class Hub {
   /** Players whose battle is being set up. Claimed synchronously so two starts cannot both pass. */
   private readonly starting = new Set<string>()
   private waiting: Waiting[] = []
+  /** Who each player just fought. A rematch needs the pairing to still hold both ways. */
+  private readonly lastFoe = new Map<string, string>()
+  /** PvP results that ended while their player was disconnected, delivered on the next connect. */
+  private readonly missed = new Map<string, BattleEnd>()
   private readonly rng: () => Rng
 
   constructor(config: Config, store: Store) {
@@ -72,6 +79,12 @@ export class Hub {
     const player = await this.store.get(playerId)
     if (!player || this.connections.get(playerId) !== connection) return
     const room = this.rooms.get(playerId)
+    // Ahead of `ready`, so a client still showing that battle reads the result and not its absence.
+    const result = this.missed.get(playerId)
+    if (result) {
+      this.missed.delete(playerId)
+      connection.send(result)
+    }
     connection.send({ type: 'ready', player: publicPlayer(player), battleId: room?.id ?? null })
     room?.reconnect(playerId)
   }
@@ -80,6 +93,7 @@ export class Hub {
     if (this.connections.get(playerId) !== connection) return
     this.connections.delete(playerId)
     this.stopWaiting(playerId)
+    this.forgetFoe(playerId)
     this.rooms.get(playerId)?.disconnect(playerId)
   }
 
@@ -90,19 +104,24 @@ export class Hub {
       case 'battle.action':
         return this.act(playerId, message.battleId, message.turn, message.action)
       case 'pvp.create':
-        return this.wait(playerId, newCode())
+        return this.wait(playerId, { type: 'room', code: newCode() })
       case 'pvp.join': {
-        const host = this.waiting.find((entry) => entry.code === message.code && entry.playerId !== playerId)
+        const host = this.waiting.find(
+          (entry) => entry.queue.type === 'room' && entry.queue.code === message.code && entry.playerId !== playerId,
+        )
         if (!host) throw new GameError('room_not_found')
         return this.startPvp(host.playerId, playerId)
       }
       case 'pvp.quick': {
-        const other = this.waiting.find((entry) => entry.code === null && entry.playerId !== playerId)
-        return other ? this.startPvp(other.playerId, playerId) : this.wait(playerId, null)
+        const other = this.waiting.find((entry) => entry.queue.type === 'quick' && entry.playerId !== playerId)
+        return other ? this.startPvp(other.playerId, playerId) : this.wait(playerId, { type: 'quick' })
       }
       case 'pvp.cancel':
         this.stopWaiting(playerId)
+        this.forgetFoe(playerId)
         return this.send(playerId, { type: 'pvp.cancelled' })
+      case 'pvp.rematch':
+        return this.rematch(playerId)
     }
   }
 
@@ -121,11 +140,33 @@ export class Hub {
     this.waiting = this.waiting.filter((entry) => entry.playerId !== playerId)
   }
 
-  private wait(playerId: string, code: string | null) {
+  private wait(playerId: string, queue: Queue) {
     if (this.inBattle(playerId)) throw new GameError('busy')
     this.stopWaiting(playerId)
-    this.waiting.push({ playerId, code })
-    this.send(playerId, { type: 'pvp.waiting', code })
+    this.waiting.push({ playerId, queue })
+    this.send(playerId, { type: 'pvp.waiting', code: queue.type === 'room' ? queue.code : null })
+  }
+
+  private rematch(playerId: string) {
+    const foeId = this.lastFoe.get(playerId)
+    if (!foeId || this.lastFoe.get(foeId) !== playerId) throw new GameError('foe_left')
+    const asked = this.waiting.some(
+      (entry) => entry.playerId === foeId && entry.queue.type === 'rematch' && entry.queue.foeId === playerId,
+    )
+    if (asked) return this.startPvp(foeId, playerId)
+    this.wait(playerId, { type: 'rematch', foeId })
+    this.send(foeId, { type: 'pvp.offer' })
+  }
+
+  /** Leaving the result screen ends the chance of a rematch, and the other side hears about it. */
+  private forgetFoe(playerId: string) {
+    const foeId = this.lastFoe.get(playerId)
+    if (!foeId) return
+    this.lastFoe.delete(playerId)
+    if (this.lastFoe.get(foeId) !== playerId) return
+    this.lastFoe.delete(foeId)
+    if (this.waiting.some((entry) => entry.playerId === foeId && entry.queue.type === 'rematch')) this.stopWaiting(foeId)
+    this.send(foeId, { type: 'error', code: 'foe_left' })
   }
 
   private act(playerId: string, battleId: string, turn: number, action: Action) {
@@ -165,7 +206,11 @@ export class Hub {
     const ids = [hostId, guestId] as const
     this.stopWaiting(hostId)
     this.stopWaiting(guestId)
-    for (const id of ids) this.starting.add(id)
+    for (const id of ids) {
+      this.starting.add(id)
+      this.lastFoe.delete(id)
+      this.missed.delete(id)
+    }
     try {
       const [host, guest] = await Promise.all([this.snapshot(hostId), this.snapshot(guestId)])
       const state = createBattle({ kind: 'pvp', teams: [teamFor(host, true), teamFor(guest, true)] })
@@ -215,6 +260,10 @@ export class Hub {
   }
 
   private async settleMatch(ids: readonly [string, string], state: BattleState) {
+    // Recorded before either side hears the result, so an immediate rematch request finds it.
+    ids.forEach((id, index) => {
+      if (this.connections.has(id)) this.lastFoe.set(id, ids[index === 0 ? 1 : 0])
+    })
     await Promise.all(
       ids.map(async (playerId, index) => {
         const result = resultFor(state, index === 0 ? 0 : 1) as 'win' | 'lose' | 'draw'
@@ -224,7 +273,9 @@ export class Hub {
         }))
         this.release(playerId)
         const rewards = { coins, whiteout: null, growth: [], caught: null, firstClear: false }
-        this.send(playerId, { type: 'battle.end', result, rewards, player })
+        const end: BattleEnd = { type: 'battle.end', result, rewards, player }
+        if (this.connections.has(playerId)) this.send(playerId, end)
+        else this.missed.set(playerId, end)
       }),
     )
   }

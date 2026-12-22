@@ -18,7 +18,9 @@ export class BootScene extends BaseScene {
     try {
       const signedIn = await app.resume()
       // A running battle replaces this scene from the socket's ready message.
-      if (this.scene.isActive() && !app.inBattle) this.scene.start('title', { signedIn })
+      if (!this.scene.isActive() || app.inBattle) return
+      if (signedIn && app.invite) this.scene.start('lobby')
+      else this.scene.start('title', { signedIn })
     } catch {
       stop()
       label(this, WIDTH / 2, HEIGHT / 2 - 60, t('networkError'), { color: 0xffffff, align: 'center', wrap: WIDTH - 40 })

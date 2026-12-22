@@ -19,6 +19,8 @@ export async function startServer(config: Config, store: Store = openStore(confi
   return {
     port: (server.address() as AddressInfo).port,
     async close() {
+      // A connection still answering a request would otherwise linger for the keep-alive period afterwards.
+      server.keepAliveTimeout = 1
       const closed = new Promise((done) => server.close(done))
       // Sockets drop first: hub.close() would otherwise send 4000, which tells a client not to reconnect.
       closeSockets()

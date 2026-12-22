@@ -75,7 +75,7 @@ describe('shutdown', () => {
     const created = await fetch(`http://localhost:${port}/api/players`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'Ash', starter: 'fire' }),
+      body: JSON.stringify({ name: 'Ada', starter: 'fire' }),
     })
     const { token } = (await created.json()) as { token: string }
     socket.send(JSON.stringify({ type: 'auth', token }))
@@ -92,7 +92,7 @@ describe('shutdown', () => {
 
   it('on SIGTERM finishes a request already in flight', async () => {
     const port = await boot()
-    const body = JSON.stringify({ name: 'Ash', starter: 'fire' })
+    const body = JSON.stringify({ name: 'Ada', starter: 'fire' })
     const pending = request({
       port,
       method: 'POST',

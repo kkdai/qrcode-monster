@@ -315,7 +315,7 @@ export class TownScene extends BaseScene {
     sound.play('confirm')
     const talk = npc.talk
     if (talk.kind === 'say') return this.during(() => say(this, t(talk.key)))
-    if (talk.kind === 'tower') return this.during(() => say(this, t('towerSoon')))
+    if (talk.kind === 'tower') return goTo(this, 'lobby')
     if (talk.kind === 'shop') return goTo(this, 'shop')
     if (talk.kind === 'heal') {
       return this.during(async () => {

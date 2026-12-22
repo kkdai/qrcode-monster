@@ -16,10 +16,25 @@ import { ApiError, Link, api, type LinkState } from './net.ts'
 const TOKEN_KEY = 'qrm.token'
 const LANGUAGE_KEY = 'qrm.lang'
 
-export type Notice = 'battleLost' | 'saveFailed'
+export type Notice = 'battleLost' | 'saveFailed' | 'missedWin' | 'missedLose' | 'missedDraw'
+const INVITE_KEY = 'qrm.invite'
+const MISSED = { win: 'missedWin', lose: 'missedLose', draw: 'missedDraw' } as const
 
 /** Messages that drive the battle scene, consumed in order. */
-export type BattleMessage = Extract<ServerMessage, { type: `battle.${string}` }> | { type: 'abort'; notice: Notice } | { type: 'rejected'; code: ErrorCode }
+export type BattleMessage =
+  /** `at` is when it arrived: its countdowns run from then, not from when the animations reach it. */
+  | (Extract<ServerMessage, { type: 'battle.state' | 'battle.turn' }> & { at: number })
+  | Extract<ServerMessage, { type: 'battle.end' }>
+  | { type: 'abort'; notice: Notice }
+  | { type: 'rejected'; code: ErrorCode }
+
+/** Matchmaking, shared by the lobby and the screen after a match. */
+export interface Lobby {
+  /** Set while the server holds a place for us. `code` is the room to share, if we made one. */
+  waiting: { code: string | null } | null
+  /** The last opponent is asking for a rematch. */
+  offered: boolean
+}
 
 class Queue<T> {
   private items: T[] = []
@@ -36,6 +51,10 @@ class Queue<T> {
   next(): Promise<T> {
     const item = this.items.shift()
     return item ? Promise.resolve(item) : new Promise((done) => (this.waiter = done))
+  }
+
+  some(test: (item: T) => boolean) {
+    return this.items.some(test)
   }
 
   clear() {
@@ -56,10 +75,33 @@ class App {
   private pendingStart: { done: () => void; fail: (code: ErrorCode | 'network') => void } | null = null
   /** Shown by the town the next time it opens. */
   notice: Notice | null = null
+  lobby: Lobby = { waiting: null, offered: false }
+  /** The screen showing `lobby`. Called when it changes, with the reason when something failed. */
+  onLobby: (problem?: ErrorCode | 'network') => void = () => {}
+  /** Room code from a share link, kept until it is joined, even across the intro or a reload. */
+  invite: string | null = sessionStorage.getItem(INVITE_KEY)
 
   constructor() {
     const stored = localStorage.getItem(LANGUAGE_KEY) as Language | null
     setLanguage(stored && LANGUAGES.includes(stored) ? stored : 'zh-TW')
+
+    const url = new URL(location.href)
+    const room = url.searchParams.get('room')?.trim().toUpperCase()
+    if (room === undefined) return
+    if (/^[A-Z0-9]{5}$/.test(room)) {
+      this.invite = room
+      sessionStorage.setItem(INVITE_KEY, room)
+    }
+    // A later reload must not try the same room again.
+    url.searchParams.delete('room')
+    history.replaceState(null, '', url)
+  }
+
+  takeInvite(): string | null {
+    const code = this.invite
+    this.invite = null
+    sessionStorage.removeItem(INVITE_KEY)
+    return code
   }
 
   chooseLanguage(language: Language) {
@@ -107,7 +149,12 @@ class App {
       (message) => this.receive(message),
       (state) => {
         this.linkState = state
-        if (state !== 'online') this.pendingStart?.fail('network')
+        if (state === 'online') return
+        this.pendingStart?.fail('network')
+        // The server drops a waiting player with the socket.
+        const wasMatching = this.lobby.waiting !== null || this.lobby.offered
+        this.lobby = { waiting: null, offered: false }
+        if (wasMatching) this.onLobby('network')
       },
     )
   }
@@ -137,37 +184,64 @@ class App {
     return this.link?.send(message) ?? false
   }
 
-  /** Opens the battle scene when the server says one is running, for instance after a reload. */
-  onResumeBattle: () => void = () => {}
+  /** Opens the battle scene for a battle no screen asked for: a match, or one still running after a reload. */
+  onBattleFound: () => void = () => {}
+
+  private enterBattle() {
+    this.battle.clear()
+    this.inBattle = true
+    this.lobby = { waiting: null, offered: false }
+    this.onBattleFound()
+  }
 
   private receive(message: ServerMessage) {
     switch (message.type) {
       case 'ready':
         this.player = message.player
-        if (message.battleId && !this.inBattle) {
-          this.battle.clear()
-          this.inBattle = true
-          this.onResumeBattle()
-        } else if (!message.battleId && this.inBattle) {
+        if (message.battleId && !this.inBattle) this.enterBattle()
+        else if (!message.battleId && this.inBattle) {
           // The server restarted or voided the battle while we were away.
           if (this.pendingStart) this.pendingStart.fail('network')
-          else this.battle.push({ type: 'abort', notice: 'battleLost' })
+          else {
+            this.inBattle = false
+            this.battle.push({ type: 'abort', notice: 'battleLost' })
+          }
         }
         return
       case 'battle.state':
       case 'battle.turn':
-        this.battle.push(message)
+        if (!this.inBattle) this.enterBattle()
+        this.battle.push({ ...message, at: performance.now() })
         this.pendingStart?.done()
         return
       case 'battle.end':
         this.player = message.player
+        // With no battle on screen, this is the result of a match that ended while we were away.
+        if (!this.inBattle) {
+          if (message.result === 'win' || message.result === 'lose' || message.result === 'draw') this.notice = MISSED[message.result]
+          return
+        }
+        this.inBattle = false
         this.battle.push(message)
         return
+      case 'pvp.waiting':
+        this.lobby = { ...this.lobby, waiting: { code: message.code } }
+        return this.onLobby()
+      case 'pvp.cancelled':
+        this.lobby = { waiting: null, offered: false }
+        return this.onLobby()
+      case 'pvp.offer':
+        this.lobby = { ...this.lobby, offered: true }
+        return this.onLobby()
       case 'error':
         if (this.pendingStart) return this.pendingStart.fail(message.code)
-        if (!this.inBattle) return
+        if (!this.inBattle) {
+          if (message.code === 'foe_left' || message.code === 'server_error') this.lobby = { waiting: null, offered: false }
+          return this.onLobby(message.code)
+        }
         // The server closes the room when saving fails, so no battle.end will ever follow.
         if (message.code === 'server_error' || message.code === 'not_in_battle') {
+          this.inBattle = false
           this.battle.push({ type: 'abort', notice: message.code === 'server_error' ? 'saveFailed' : 'battleLost' })
         } else this.battle.push({ type: 'rejected', code: message.code })
         return
