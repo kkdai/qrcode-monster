@@ -1,0 +1,125 @@
+import {
+  MOVES,
+  STARTERS,
+  TRAINERS,
+  isGenome,
+  type Action,
+  type BattleSource,
+  type ClientMessage,
+  type CreatePlayerRequest,
+  type ItemId,
+  ITEM_PRICES,
+  type MoveId,
+  type StarterId,
+  type TrainerId,
+} from '@qrm/shared'
+import { GameError } from './errors.ts'
+
+type Fields = Record<string, unknown>
+
+function fields(value: unknown): Fields {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new GameError('bad_request')
+  return value as Fields
+}
+
+function text(value: unknown, max: number): string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > max) throw new GameError('bad_request')
+  return value
+}
+
+function integer(value: unknown, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw new GameError('bad_request')
+  }
+  return value
+}
+
+function keyOf<T extends object>(table: T, value: unknown): keyof T & string {
+  if (typeof value !== 'string' || !Object.hasOwn(table, value)) throw new GameError('bad_request')
+  return value as keyof T & string
+}
+
+/** 1 to 12 visible characters. */
+function displayName(value: unknown): string {
+  const name = typeof value === 'string' ? value.trim() : ''
+  if ([...name].length < 1 || [...name].length > 12 || /\p{C}/u.test(name)) throw new GameError('bad_request')
+  return name
+}
+
+export function parseCreatePlayer(body: unknown): CreatePlayerRequest {
+  const { name, starter } = fields(body)
+  return { name: displayName(name), starter: keyOf(STARTERS, starter) as StarterId }
+}
+
+export function parsePurchase(body: unknown): { item: ItemId; qty: number } {
+  const { item, qty } = fields(body)
+  return { item: keyOf(ITEM_PRICES, item), qty: integer(qty, 1, 99) }
+}
+
+export function parseParty(body: unknown): string[] {
+  const { ids } = fields(body)
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > 3) throw new GameError('invalid_party')
+  return ids.map((id) => text(id, 64))
+}
+
+/** An empty string clears the nickname. */
+export function parseNickname(body: unknown): string | null {
+  const { nickname } = fields(body)
+  return nickname === '' ? null : displayName(nickname)
+}
+
+function parseAction(value: unknown): Action {
+  const action = fields(value)
+  switch (action.type) {
+    case 'move':
+      return { type: 'move', move: keyOf(MOVES, action.move) as MoveId }
+    case 'switch':
+      return { type: 'switch', index: integer(action.index, 0, 2) }
+    case 'potion':
+    case 'capsule':
+    case 'run':
+    case 'forfeit':
+      return { type: action.type }
+    default:
+      throw new GameError('bad_request')
+  }
+}
+
+function parseSource(value: unknown): BattleSource {
+  const source = fields(value)
+  if (source.type === 'grass') return { type: 'grass' }
+  if (source.type === 'trainer') return { type: 'trainer', id: keyOf(TRAINERS, source.id) as TrainerId }
+  if (source.type === 'scan' && isGenome(source.genome)) return { type: 'scan', genome: source.genome }
+  throw new GameError('bad_request')
+}
+
+export function parseClientMessage(raw: string): ClientMessage {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new GameError('bad_request')
+  }
+  const message = fields(parsed)
+  switch (message.type) {
+    case 'auth':
+      return { type: 'auth', token: text(message.token, 200) }
+    case 'battle.start':
+      return { type: 'battle.start', source: parseSource(message.source) }
+    case 'pvp.create':
+    case 'pvp.quick':
+    case 'pvp.cancel':
+      return { type: message.type }
+    case 'pvp.join':
+      return { type: 'pvp.join', code: text(message.code, 5).toUpperCase() }
+    case 'battle.action':
+      return {
+        type: 'battle.action',
+        battleId: text(message.battleId, 64),
+        turn: integer(message.turn, 1, 1_000_000),
+        action: parseAction(message.action),
+      }
+    default:
+      throw new GameError('bad_request')
+  }
+}

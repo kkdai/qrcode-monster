@@ -50,9 +50,13 @@ POC 完成的條件：一位新玩家打開網址後，不需要說明就能依�
 
 ```
 shared/src/   genome, species, stats, moves, battle, rng, protocol, i18n 名稱資料
-server/src/   index, http, ws, rooms, store/{file,firestore}, game（存檔規則）
+server/src/   index, app, config, auth, http, ws, validate, limit, hub（連線與配對）, rooms（BattleRoom）,
+              encounters, game（存檔規則）, store/{file,firestore}
+scripts/      smoke, sim
 client/src/   main, net, scenes/, sprites/, ui/, audio, i18n
 ```
+
+伺服器不需編譯，由 Node 24 直接執行 TypeScript（型別剝除）。存檔預設寫入 `data/`；設定 `FIRESTORE_DATABASE` 時改用該 Firestore database。`NODE_ENV=production` 時提供 `client/dist`。
 
 `shared/` 不可依賴 DOM、Node API 或時間。亂數由呼叫端傳入有種子的 RNG。
 v1 的 React client 與 JS server 全部移除，不保留相容層，也不搬移舊資料。
@@ -70,7 +74,7 @@ interface PlayerSave {
   party: string[]                         // 1 到 3 隻，首位先上場
   monsters: Record<string, MonsterSave>   // 上限 120
   scans: Record<Genome, { caught: boolean; lastDay: string }>
-  daily: { day: string; scans: number }
+  daily: { day: string; scans: number; pvp: number }   // pvp：今日已發獎勵場數
   trainersBeaten: string[]
   pvp: { wins: number; losses: number }
   createdAt: number
@@ -99,7 +103,7 @@ interface PlayerSave {
 - 等級 1 到 50。升到下一級需要 `10 + 6 × level^1.6`（取整）經驗。滿級不再累積。
 - `maxHp = floor(baseHp × level / 25) + level + 10`，其他能力 `floor(base × level / 25) + 5`。
 - 進化：Lv.10 第二階，Lv.25 第三階。外觀變大變複雜，名稱改變，保留原本的部件特徵與配色。
-- 招式：Lv.1 有撞擊與屬性基本招，Lv.6 與 Lv.14 各學一招，所以最多 4 招。
+- 招式：Lv.1 有撞擊與屬性基本招，Lv.6 與 Lv.14 各學一招，所以最多 4 招。每個屬性另有 3 個進階招式，由 genome 決定學其中哪 2 個與順序。
 - 擊敗對手得到 `floor(12 + 敵方等級 × 9 × 稀有度倍率 × 類型倍率)` 經驗。稀有度倍率 1/1.2/1.5/2，類型倍率野生 1、訓練家 1.5。
 - 出戰者得全額，隊伍其他存活成員得 50%。PvP 不給經驗，避免洗級。
 
@@ -111,7 +115,9 @@ interface PlayerSave {
 - 傷害：`floor(((2×lv/5+2) × power × atk/def / 50 + 2) × 屬性 × 本系1.2 × 爆擊1.5 × 亂數0.85~1)`，最少 1。爆擊率 1/16。
 - 狀態：灼燒（每回合損失 1/12）、麻痺（25% 無法行動）、護盾（下一次傷害減半）、再生（每回合回復 1/12）。每隻同時最多一種異常狀態與一種增益，3 回合後消失，換下場即清除。
 - 倒下後該方必須選擇替換。隊伍全倒即落敗。50 回合未分勝負時，比較剩餘 HP 百分比總和。
-- 每個屬性 4 種招式，沿用 v1 的 16 招名稱，加上無屬性「撞擊」。數值由 `shared/moves.ts` 的資料表定義。
+- 每個屬性 4 種招式，沿用 v1 的 16 招名稱，加上無屬性「撞擊」。數值由 `shared/moves.ts` 的資料表定義（撞擊威力 35，屬性基本招 55）。
+- 認輸立即生效，不等對手出招。回合序號 `turn` 在每次結算（含倒下後的替換）加 1；50 回合上限不計替換。
+- 捕捉成功不給經驗與金幣。
 - 捕捉率：`基礎率 × (1 - 0.7 × hp/maxHp)`，有異常狀態再 ×1.3，上限 0.95。
 
 ### 遭遇來源
@@ -121,7 +127,7 @@ interface PlayerSave {
 | QR 掃描 | 怪獸由 QR 決定。等級為隊伍最高等級 -2 到 +1，最低 2。每天最多 30 次新 QR。 |
 | 已掃過的 QR | 未捕捉可再挑戰。已捕捉則成為訓練對手，不可再捕捉。每個 QR 每天一次。 |
 | 草叢 | 每步 12% 遇敵，等級 2 到 6，隨機 genome，稀有度最高 rare，可捕捉。 |
-| 訓練家 | 3 位，分別有 1 隻 Lv.5、2 隻 Lv.10、3 隻 Lv.18。首勝另有獎金，可重複挑戰。 |
+| 訓練家 | 3 位，分別有 1 隻 Lv.5、2 隻 Lv.10、3 隻 Lv.18。首勝另有獎金 100／250／600，可重複挑戰。 |
 | PvP | 房號或快速配對。雙方等級統一為 25，HP 全滿，戰後不影響存檔 HP。 |
 
 全隊倒下時送回治療所並補滿，損失 10% 金幣，不會失去怪獸。
@@ -130,7 +136,7 @@ interface PlayerSave {
 ### 經濟
 
 新玩家：200 金幣、3 藥水、5 封印框、1 隻自選 Lv.5 初始怪獸（火、水、木各一，固定 genome）。
-藥水 50 金幣（回復 40% HP），封印框 80 金幣。治療免費。野生勝利 `20+5×等級`，訓練家為其 3 倍，PvP 勝 100、敗 30（每天最多 10 場有獎勵）。
+藥水 50 金幣（回復 40% HP），封印框 80 金幣。治療免費。野生勝利 `20+5×等級`，訓練家為其 3 倍（取對方最高等級），PvP 勝 100、敗 30、平手雙方各 30 且不計勝敗（每天最多 10 場有獎勵）。
 
 ## 5. 畫面
 
@@ -185,6 +191,9 @@ WebSocket `/ws`：
 規則：
 - `view` 只包含玩家有權知道的資訊，不送對手未上場怪獸的細節與已選行動。
 - `turn` 不符的行動會被拒絕，重送不會重複結算。獎勵在結束時以一次 `store.update` 寫入。
+- 掃描紀錄與每日次數在戰鬥結束時寫入；作廢或因重啟消失的戰鬥不計。
+- 等待 PvP 對手時不能開始其他戰鬥，但可使用小鎮操作；斷線即取消等待。
+- 同一帳號在別處連線時，舊連線以 close code 4000 關閉，客戶端不應自動重連。
 - 一位玩家同時只有一場戰鬥。重連後以 `battle.state` 恢復。戰鬥中 REST 變更隊伍或物品回傳 409。
 - PvP 每回合 30 秒，逾時由系統選撞擊。斷線超過 30 秒判負。PvE 斷線 5 分鐘後作廢。
 - 伺服器重啟時戰鬥消失，存檔保持戰前狀態。客戶端返回小鎮並提示。

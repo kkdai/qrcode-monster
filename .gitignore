@@ -1,6 +1,5 @@
 # Dependencies
 node_modules/
-package-lock.json
 yarn.lock
 pnpm-lock.yaml
 
@@ -47,3 +46,7 @@ coverage/
 temp/
 tmp/
 *.tmp
+
+# Local save data
+/data/
+/server/data/
