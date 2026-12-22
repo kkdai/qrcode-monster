@@ -5,6 +5,7 @@ import { BattleScene } from './scenes/battle.ts'
 import { BootScene } from './scenes/boot.ts'
 import { DexScene } from './scenes/dex.ts'
 import { IntroScene } from './scenes/intro.ts'
+import { LobbyScene } from './scenes/lobby.ts'
 import { OverlayScene } from './scenes/overlay.ts'
 import { PartyScene } from './scenes/party.ts'
 import { ScanScene } from './scenes/scan.ts'
@@ -26,10 +27,10 @@ app.game = new Phaser.Game({
   backgroundColor: '#14121f',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   input: { keyboard: false },
-  scene: [BootScene, TitleScene, IntroScene, TownScene, ScanScene, BattleScene, PartyScene, DexScene, ShopScene, OverlayScene],
+  scene: [BootScene, TitleScene, IntroScene, TownScene, ScanScene, BattleScene, PartyScene, DexScene, ShopScene, LobbyScene, OverlayScene],
 })
 
-app.onResumeBattle = () => {
+app.onBattleFound = () => {
   // Wait out the step so a queued scene start (the title, after a reload) runs first and gets stopped.
   app.game.events.once('poststep', () => {
     for (const scene of app.game.scene.getScenes(false)) {
