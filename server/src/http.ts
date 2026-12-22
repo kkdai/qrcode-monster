@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { join, sep } from 'node:path'
 import express, { type ErrorRequestHandler, type Request } from 'express'
 import type { CreatePlayerResponse, ErrorCode, PlayerResponse, PlayerSave } from '@qrm/shared'
 import { authenticate, issueCredentials } from './auth.ts'
@@ -18,14 +19,54 @@ const STATUS: Partial<Record<ErrorCode, number>> = {
   server_error: 500,
 }
 
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': [
+    "default-src 'self'",
+    "script-src 'self'",
+    // The page shell and the DOM overlays style elements inline.
+    "style-src 'self' 'unsafe-inline'",
+    // Phaser loads textures, audio and files through blob and data URLs.
+    "img-src 'self' data: blob:",
+    "media-src 'self' data: blob:",
+    "font-src 'self' data:",
+    // 'self' also covers the same-origin WebSocket.
+    "connect-src 'self' data: blob:",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; '),
+  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
+  'Referrer-Policy': 'no-referrer',
+  'Strict-Transport-Security': 'max-age=31536000',
+  'X-Content-Type-Options': 'nosniff',
+}
+
+/** Vite puts a content hash in every filename under assets/, so only those never change. */
+function serveClient(clientDir: string) {
+  const hashed = join(clientDir, 'assets') + sep
+  return express.static(clientDir, {
+    setHeaders(res, path) {
+      res.setHeader('Cache-Control', path.startsWith(hashed) ? 'public, max-age=31536000, immutable' : 'no-cache')
+    },
+  })
+}
+
 export function createHttp(config: Config, store: Store, hub: Hub) {
   const app = express()
   app.disable('x-powered-by')
   if (config.trustProxy) app.set('trust proxy', 1)
 
+  app.use((_req, res, next) => {
+    res.set(SECURITY_HEADERS)
+    next()
+  })
+
   const requests = createLimiter(config.requestsPerMinute, 60_000, config.now)
   const creations = createLimiter(config.createPerHour, 3_600_000, config.now)
-  app.use('/api', (req, _res, next) => {
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store')
     if (!requests(req.ip ?? '')) throw new GameError('rate_limited')
     next()
   })
@@ -82,7 +123,7 @@ export function createHttp(config: Config, store: Store, hub: Hub) {
     throw new GameError('not_found')
   })
 
-  if (config.clientDir) app.use(express.static(config.clientDir))
+  if (config.clientDir) app.use(serveClient(config.clientDir))
 
   const onError: ErrorRequestHandler = (error, _req, res, _next) => {
     // body-parser errors carry a 4xx status and may quote the request body, so they are not logged.

@@ -1,46 +1,18 @@
-# This file specifies files that are *not* uploaded to Google Cloud
-# using gcloud. It follows the same syntax as .gitignore
-
-.gcloudignore
-.git
-.gitignore
-
-# Node.js dependencies
+# Upload only what Cloud Build needs.
+/*
+!/package.json
+!/package-lock.json
+!/tsconfig.base.json
+!/shared
+!/server
+!/client
+!/Dockerfile
+!/.dockerignore
+!/cloudbuild.yaml
 node_modules/
-*/node_modules/
-
-# Build outputs
-client/dist/
-client/build/
-
-# Environment files
-.env
-.env.local
-.env.*.local
-server/.env
-
-# Development files
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-.DS_Store
-
-# Documentation
-docs/
-*.md
-!README.md
-
-# Database files
-*.db
-*.db-shm
-*.db-wal
-
-# Claude
-.claude/
-
-# Logs
-logs/
+dist/
+test/
+data/
+.env*
 *.log
-npm-debug.log*
+.DS_Store
