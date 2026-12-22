@@ -1,39 +1,16 @@
-# Builds the image and deploys it to Cloud Run. scripts/deploy.sh creates the resources this expects.
+# Builds the image and pushes it. scripts/deploy.sh then deploys it with the caller's own permissions,
+# so the Cloud Build account never needs rights over Cloud Run.
 substitutions:
   _REGION: asia-east1
-  _SERVICE: qrcode-monster
+  _TAG: ${BUILD_ID}
   _IMAGE: ${_REGION}-docker.pkg.dev/${PROJECT_ID}/qrcode-monster/server
-  _SERVICE_ACCOUNT: qrcode-monster@${PROJECT_ID}.iam.gserviceaccount.com
 
 steps:
   - name: gcr.io/cloud-builders/docker
-    args: [build, -t, '${_IMAGE}:${BUILD_ID}', .]
-
-  - name: gcr.io/cloud-builders/docker
-    args: [push, '${_IMAGE}:${BUILD_ID}']
-
-  # Battle rooms live in memory, so there can only be one instance.
-  # A WebSocket holds a request slot for as long as it is open, hence the high concurrency.
-  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
-    entrypoint: gcloud
-    args:
-      - run
-      - deploy
-      - ${_SERVICE}
-      - --image=${_IMAGE}:${BUILD_ID}
-      - --region=${_REGION}
-      - --service-account=${_SERVICE_ACCOUNT}
-      - --allow-unauthenticated
-      - --port=8080
-      - --max-instances=1
-      - --min-instances=0
-      - --concurrency=1000
-      - --timeout=3600
-      - --session-affinity
-      - --set-env-vars=NODE_ENV=production,FIRESTORE_DATABASE=qrcode-monster
+    args: [build, -t, '${_IMAGE}:${_TAG}', .]
 
 images:
-  - ${_IMAGE}:${BUILD_ID}
+  - ${_IMAGE}:${_TAG}
 
 options:
   dynamicSubstitutions: true

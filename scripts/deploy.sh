@@ -80,22 +80,34 @@ retry run gcloud projects add-iam-policy-binding "$PROJECT" \
   --condition="expression=resource.name==\"projects/$PROJECT/databases/$NAME\",title=$NAME-database" \
   --format=none
 
-# Cloud Build runs the deploy, so its account needs to build, to deploy and to run as ACCOUNT.
-if $DRY_RUN; then
-  BUILDER='CLOUD_BUILD_SERVICE_ACCOUNT'
-  echo '? gcloud builds get-default-service-account'
-else
-  BUILDER=$(gcloud builds get-default-service-account --project="$PROJECT")
-  BUILDER=${BUILDER##*/}
-fi
-for role in roles/cloudbuild.builds.builder roles/run.admin; do
-  run gcloud projects add-iam-policy-binding "$PROJECT" \
-    --member="serviceAccount:$BUILDER" --role="$role" --condition=None --format=none
-done
-retry run gcloud iam service-accounts add-iam-policy-binding "$ACCOUNT" --project="$PROJECT" \
-  --member="serviceAccount:$BUILDER" --role=roles/iam.serviceAccountUser --format=none
+TAG=$(date -u +%Y%m%d-%H%M%S)
+IMAGE="$REGION-docker.pkg.dev/$PROJECT/$NAME/server:$TAG"
 
-run gcloud builds submit --project="$PROJECT" --config=cloudbuild.yaml .
+if ! run gcloud builds submit --project="$PROJECT" --config=cloudbuild.yaml --substitutions="_TAG=$TAG" .; then
+  cat >&2 <<MESSAGE
+
+The build failed; nothing was deployed. If the log shows that pushing the image was denied, the
+Cloud Build service account may not write to the Artifact Registry repo "$NAME". This script does
+not grant it. Find the account and ask a project admin to give it roles/artifactregistry.writer
+on that repo:
+  gcloud builds get-default-service-account --project=$PROJECT
+MESSAGE
+  exit 1
+fi
+
+# Battle rooms live in memory, so there can only be one instance.
+# A WebSocket holds a request slot for as long as it is open, hence the high concurrency.
+run gcloud run deploy "$NAME" --project="$PROJECT" --region="$REGION" \
+  --image="$IMAGE" \
+  --service-account="$ACCOUNT" \
+  --allow-unauthenticated \
+  --port=8080 \
+  --max-instances=1 \
+  --min-instances=0 \
+  --concurrency=1000 \
+  --timeout=3600 \
+  --session-affinity \
+  --set-env-vars="NODE_ENV=production,FIRESTORE_DATABASE=$NAME"
 
 if $DRY_RUN; then
   URL='SERVICE_URL'

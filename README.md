@@ -70,11 +70,19 @@ scripts/deploy.sh YOUR_PROJECT_ID             # 省略 ID 時用 gcloud config �
 
 1. 啟用需要的 API。
 2. 建立缺少的 Artifact Registry repo、Firestore database、服務帳號（都叫 `qrcode-monster`，位於 `asia-east1`）。
-3. 授權：
-   - 執行服務的帳號只有 `roles/datastore.user`，並用 IAM condition 限定在 `qrcode-monster` database。
-   - **Cloud Build 的預設服務帳號**會得到 `roles/cloudbuild.builds.builder`、`roles/run.admin`（整個專案），以及以上述服務帳號身分部署的權限。共用專案請先確認這點。
-4. 用 `cloudbuild.yaml` 建置映像並部署到 Cloud Run，最後檢查 `/api/health`。
+3. 授權：執行服務的帳號只有 `roles/datastore.user`，並用 IAM condition 限定在 `qrcode-monster` database。
+4. 用 `cloudbuild.yaml` 建置並推送映像。
+5. 用**你自己的 gcloud 權限**部署到 Cloud Run，最後檢查 `/api/health`。
 
-服務是公開的（`--allow-unauthenticated`）。之後只改程式時，重跑腳本或 `gcloud builds submit --config cloudbuild.yaml` 即可。
+腳本不會給 Cloud Build 服務帳號任何權限。若它沒有推送映像的權限，建置會失敗並印出說明，請專案管理員在 `qrcode-monster` repo 上授予 `roles/artifactregistry.writer`。
+
+服務是公開的（`--allow-unauthenticated`）。之後只改程式時，重跑 `scripts/deploy.sh` 即可。想手動做的話（Cloud Run 會沿用上次的設定）：
+
+```bash
+TAG=$(date -u +%Y%m%d-%H%M%S)
+gcloud builds submit --config cloudbuild.yaml --substitutions=_TAG=$TAG .
+gcloud run deploy qrcode-monster --region asia-east1 \
+  --image asia-east1-docker.pkg.dev/YOUR_PROJECT_ID/qrcode-monster/server:$TAG
+```
 
 限制：戰鬥房間存在記憶體，所以固定 `max-instances=1`。重新部署或縮到 0 時進行中的戰鬥會消失，存檔維持戰前狀態，客戶端會重新連線。WebSocket 連線最長 1 小時，之後同樣重連。
