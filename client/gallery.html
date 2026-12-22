@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>QR Code Monster · Gallery</title>
+    <style>
+      body { margin: 16px; background: #1d1a2e; color: #e8e4ff; font: 13px system-ui, sans-serif; }
+      a { color: #8fd8ff; margin-right: 16px; }
+      #gallery { display: flex; flex-wrap: wrap; gap: 10px; }
+      h2 { width: 100%; margin: 8px 0 0; text-transform: capitalize; }
+      figure { margin: 0; padding: 6px; background: #4a4668; border-radius: 6px; }
+      figure.legendary { outline: 2px solid #ffd84a; }
+      canvas { width: 96px; height: 96px; image-rendering: pixelated; }
+      figcaption { text-align: center; }
+    </style>
+  </head>
+  <body>
+    <nav><a href="?view=family">32 families</a><a href="?view=random">60 random</a></nav>
+    <div id="gallery"></div>
+    <script type="module" src="/src/sprites/gallery.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,150 @@
+/** Drives the real game in a real browser: finds canvas buttons, then clicks or taps them. */
+import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { Browser, Page } from 'playwright'
+import { MAP, NPCS, SOLID } from '../client/src/art/map.ts'
+
+export const SCREENSHOTS = fileURLToPath(new URL('screenshots', import.meta.url))
+
+interface Target {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+declare const window: { qrm: { targets(): Target[]; scene(): string } }
+declare const localStorage: { getItem(key: string): string | null }
+
+export interface Viewport {
+  name: string
+  width: number
+  height: number
+  touch: boolean
+  scale: number
+}
+
+export async function openGame(browser: Browser, url: string, view: Viewport) {
+  const context = await browser.newContext({
+    viewport: { width: view.width, height: view.height },
+    deviceScaleFactor: view.scale,
+    hasTouch: view.touch,
+    isMobile: view.touch,
+  })
+  const page = await context.newPage()
+  const errors: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  page.on('pageerror', (error) => errors.push(String(error)))
+  await page.goto(`${url}/?e2e`)
+  return { context, page, errors, game: new Game(page, view) }
+}
+
+export class Game {
+  readonly page: Page
+  private readonly view: Viewport
+
+  constructor(page: Page, view: Viewport) {
+    this.page = page
+    this.view = view
+  }
+
+  targets = () => this.page.evaluate(() => window.qrm?.targets() ?? [])
+  scene = () => this.page.evaluate(() => window.qrm?.scene() ?? '')
+  ids = async () => (await this.targets()).map((target) => target.id)
+
+  async shot(name: string) {
+    await this.page.screenshot({ path: join(SCREENSHOTS, `${this.view.name}-${name}.png`) })
+  }
+
+  async until<T>(what: string, probe: () => Promise<T | null | undefined | false>, ms = 15000): Promise<T> {
+    const end = Date.now() + ms
+    for (;;) {
+      const value = await probe()
+      if (value) return value
+      if (Date.now() > end) throw new Error(`timed out waiting for ${what}; scene=${await this.scene()} targets=${await this.ids()}`)
+      await this.page.waitForTimeout(60)
+    }
+  }
+
+  waitScene = (key: string) => this.until(`scene ${key}`, async () => (await this.scene()).split(',').includes(key))
+  waitFor = (id: string) => this.until(`button ${id}`, async () => (await this.targets()).find((target) => target.id === id))
+
+  private async press(x: number, y: number) {
+    if (this.view.touch) await this.page.touchscreen.tap(x, y)
+    else await this.page.mouse.click(x, y, { delay: 40 })
+  }
+
+  async tap(id: string) {
+    await this.waitFor(id)
+    // Let a fade or slide finish so the press lands on a settled button.
+    await this.page.waitForTimeout(220)
+    const target = await this.waitFor(id)
+    // Full-screen "tap to continue" areas are exempt from nothing: every target must be finger sized.
+    assert.ok(target.w >= 44 && target.h >= 44, `${id} is ${target.w.toFixed(0)}×${target.h.toFixed(0)} CSS px`)
+    await this.press(target.x + target.w / 2, target.y + target.h / 2)
+  }
+
+  /** Taps through dialogs until one of the wanted buttons shows. */
+  async advance(...wanted: string[]) {
+    return this.until(
+      wanted.join(' or '),
+      async () => {
+        const ids = await this.ids()
+        const found = wanted.find((id) => ids.includes(id))
+        if (found) return found
+        if (ids.length === 1 && ids[0] === 'next') await this.tap('next').catch(() => {})
+        return null
+      },
+      45000,
+    )
+  }
+
+  position = () =>
+    this.page.evaluate(() => JSON.parse(localStorage.getItem('qrm.position') ?? '{"x":10,"y":11,"facing":"down"}') as { x: number; y: number; facing: string })
+
+  /** One tile in a direction, by d-pad on touch screens and arrow keys otherwise. */
+  async step(direction: 'up' | 'down' | 'left' | 'right') {
+    if (this.view.touch) await this.tap(`pad-${direction}`)
+    else await this.page.keyboard.press(`Arrow${direction[0]!.toUpperCase()}${direction.slice(1)}`, { delay: 30 })
+    await this.page.waitForTimeout(150)
+  }
+
+  /** Walks the shortest route over the town map, avoiding tall grass. */
+  async walkTo(x: number, y: number) {
+    const from = await this.position()
+    const open = (cx: number, cy: number) =>
+      MAP[cy]?.[cx] !== undefined && !SOLID.has(MAP[cy]![cx]!) && MAP[cy]![cx] !== '"' && !NPCS.some((n) => n.x === cx && n.y === cy)
+    const steps = [['up', 0, -1], ['down', 0, 1], ['left', -1, 0], ['right', 1, 0]] as const
+    const queue: Array<{ x: number; y: number; path: Array<'up' | 'down' | 'left' | 'right'> }> = [{ x: from.x, y: from.y, path: [] }]
+    const seen = new Set([`${from.x},${from.y}`])
+    while (queue.length) {
+      const at = queue.shift()!
+      if (at.x === x && at.y === y) {
+        let [px, py] = [from.x, from.y]
+        for (const direction of at.path) {
+          const [, dx, dy] = steps.find(([name]) => name === direction)!
+          ;[px, py] = [px + dx, py + dy]
+          await this.step(direction)
+          await this.until(`arrival at ${px},${py}`, async () => {
+            const now = await this.position()
+            return now.x === px && now.y === py
+          }, 4000)
+        }
+        const now = await this.position()
+        assert.deepEqual([now.x, now.y], [x, y], 'walked to the destination')
+        return
+      }
+      for (const [direction, dx, dy] of steps) {
+        const [nx, ny] = [at.x + dx, at.y + dy]
+        if (seen.has(`${nx},${ny}`) || !open(nx, ny)) continue
+        seen.add(`${nx},${ny}`)
+        queue.push({ x: nx, y: ny, path: [...at.path, direction] })
+      }
+    }
+    throw new Error(`no route to ${x},${y}`)
+  }
+}

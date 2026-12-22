@@ -50,3 +50,4 @@ tmp/
 # Local save data
 /data/
 /server/data/
+/e2e/screenshots/

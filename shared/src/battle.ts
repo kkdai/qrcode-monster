@@ -66,7 +66,7 @@ export interface BattleState {
 }
 
 export type BattleEvent =
-  | { type: 'switch'; side: Side; genome: Genome; level: number; nickname?: string }
+  | { type: 'switch'; side: Side; genome: Genome; level: number; hp: number; nickname?: string }
   | { type: 'move'; side: Side; move: MoveId }
   | { type: 'damage'; side: Side; amount: number; hp: number; effectiveness: number; crit: boolean; shielded: boolean }
   | { type: 'heal'; side: Side; amount: number; hp: number; source: 'potion' | 'move' | 'regen' }
@@ -200,6 +200,7 @@ function switchTo({ state, events }: Turn, side: Side, index: number) {
     side,
     genome: fighter.genome,
     level: fighter.level,
+    hp: fighter.hp,
     ...(fighter.nickname ? { nickname: fighter.nickname } : {}),
   })
 }

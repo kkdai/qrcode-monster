@@ -37,7 +37,7 @@ describe('genome', () => {
   it('has a distinct name for every family, stage and language', () => {
     for (const element of ELEMENTS) {
       for (const language of LANGUAGES) {
-        const names = FAMILY_NAMES[element].flatMap((stages) => stages.map((stage) => stage[language]))
+        const names = FAMILY_NAMES[element].flatMap((family) => family.names.map((stage) => stage[language]))
         expect(new Set(names).size).toBe(names.length)
         expect(names.every(Boolean)).toBe(true)
       }

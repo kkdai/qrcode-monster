@@ -24,7 +24,7 @@ export interface Move {
 const n = (zh: string, en: string, ja: string): Localized => ({ 'zh-TW': zh, en, ja })
 
 export const MOVES = {
-  tackle: { element: null, power: 35, cost: 0, name: n('撞擊', 'Tackle', 'たいあたり') },
+  tackle: { element: null, power: 35, cost: 0, name: n('撞擊', 'Tackle', 'ぶつかり') },
 
   flameStrike: { element: 'fire', power: 55, cost: 1, name: n('烈焰衝擊', 'Flame Strike', '烈炎撃') },
   burn: { element: 'fire', power: 40, cost: 2, name: n('燃燒', 'Burn', '燃焼'), effect: { type: 'ailment', kind: 'burn', chance: 1 } },
@@ -39,11 +39,11 @@ export const MOVES = {
   chainLightning: { element: 'electric', power: 55, cost: 1, name: n('連鎖閃電', 'Chain Lightning', '連鎖雷') },
   paralyze: { element: 'electric', power: 35, cost: 2, name: n('麻痺', 'Paralyze', '麻痺'), effect: { type: 'ailment', kind: 'paralyze', chance: 1 } },
   chargeUp: { element: 'electric', power: 0, cost: 0, name: n('充能', 'Charge Up', 'チャージ'), effect: { type: 'energy', amount: 2 } },
-  thunderbolt: { element: 'electric', power: 105, cost: 4, name: n('雷霆萬鈞', 'Thunderbolt', '雷鳴万丈') },
+  thunderbolt: { element: 'electric', power: 105, cost: 4, name: n('雷霆萬鈞', 'Sky Thunder', '雷鳴万丈') },
 
   vineTrap: { element: 'wood', power: 55, cost: 1, name: n('藤蔓纏繞', 'Vine Trap', '蔓の罠') },
   photosynthesis: { element: 'wood', power: 0, cost: 2, name: n('光合作用', 'Photosynthesis', '光合成'), effect: { type: 'buff', kind: 'regen' } },
-  seedBomb: { element: 'wood', power: 85, cost: 3, name: n('種子爆彈', 'Seed Bomb', '種爆弾') },
+  seedBomb: { element: 'wood', power: 85, cost: 3, name: n('種子爆彈', 'Seed Burst', '種爆弾') },
   forestPower: { element: 'wood', power: 65, cost: 3, name: n('森林之力', 'Forest Power', '森の力'), effect: { type: 'buff', kind: 'regen' } },
 } as const satisfies Record<string, Move>
 
