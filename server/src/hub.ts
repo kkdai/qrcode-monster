@@ -109,7 +109,8 @@ export class Hub {
   close() {
     for (const room of this.rooms.values()) room.dispose()
     this.rooms.clear()
-    for (const connection of this.connections.values()) connection.close()
+    // Sockets are dropped by the WebSocket layer: closing them here would tell clients they were replaced.
+    this.connections.clear()
   }
 
   private send(playerId: string, message: ServerMessage) {

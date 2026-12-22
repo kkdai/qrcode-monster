@@ -49,6 +49,7 @@ export async function testServer(overrides: Partial<Config> = {}) {
   }
 
   return {
+    shutdown: () => server.close(),
     call,
     createPlayer,
     connect,
@@ -57,7 +58,7 @@ export async function testServer(overrides: Partial<Config> = {}) {
     base,
     async stop() {
       for (const client of clients) client.close()
-      await server.close()
+      await server.close().catch(() => {})
       await rm(dataDir, { recursive: true, force: true })
     },
   }
@@ -107,6 +108,10 @@ export class Client {
 
   close() {
     this.socket.close()
+  }
+
+  get closeCode() {
+    return new Promise<number>((done) => this.socket.once('close', done))
   }
 
   get closed() {

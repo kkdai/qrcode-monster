@@ -52,7 +52,7 @@ export interface Trainer {
 
 export const TRAINERS = {
   rookie: {
-    name: { 'zh-TW': '短褲少年阿哲', en: 'Rookie Zed', ja: 'たんパンのゼット' },
+    name: { 'zh-TW': '送報生阿哲', en: 'Courier Zed', ja: 'しんぶん配達のゼット' },
     team: [{ genome: '0200000a0a0a0a020000112233445566778899aabbccddeeff00112233445566', level: 5 }],
     bonus: 100,
   },

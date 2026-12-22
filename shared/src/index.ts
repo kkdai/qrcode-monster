@@ -1,5 +1,6 @@
 export * from './rng.ts'
 export * from './genome.ts'
+export * from './forms.ts'
 export * from './names.ts'
 export * from './species.ts'
 export * from './moves.ts'

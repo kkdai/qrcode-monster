@@ -1,4 +1,5 @@
 import { genomeByte, type Genome } from './genome.ts'
+import type { Form } from './forms.ts'
 import { FAMILY_NAMES, type Language, type StageNames } from './names.ts'
 
 export const ELEMENTS = ['fire', 'water', 'electric', 'wood'] as const
@@ -27,6 +28,8 @@ export interface Species {
   /** Each stat is 40..70 plus the rarity bonus, before evolution bonuses. */
   base: Stats
   names: StageNames
+  /** Body plan and required parts, shared by the whole family. */
+  form: Form
 }
 
 function rarityFor(roll: number): Rarity {
@@ -47,7 +50,7 @@ export function speciesOf(genome: Genome): Species {
     element,
     rarity,
     base: { hp: stat(3), atk: stat(4), def: stat(5), spd: stat(6) },
-    names: families[genomeByte(genome, 7) % families.length]!,
+    ...families[genomeByte(genome, 7) % families.length]!,
   }
 }
 

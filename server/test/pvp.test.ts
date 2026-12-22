@@ -36,6 +36,13 @@ const act = (client: Client, view: { battleId: string; turn: number }, move = 't
   })
 
 describe('PvP', () => {
+  it('does not tell players they were replaced when the server shuts down', async () => {
+    const { host } = await match()
+    const code = host.client.closeCode
+    await server.shutdown()
+    expect(await code).not.toBe(4000)
+  })
+
   it('levels both sides to 25 with full HP and leaves the saved HP alone', async () => {
     const { host } = await match()
     expect(host.view.you.party.map((m) => [m.level, m.hp === m.maxHp])).toEqual([
