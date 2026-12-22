@@ -38,13 +38,25 @@ export class Pen {
   readonly look: Look
   readonly scale: number
   private faceX = CENTER
+  private flipped = false
+  /** How far the parts reach from the foot of the centre line, in design units. */
+  readonly reach = { side: 0, up: 0 }
+  private readonly measuring: boolean
 
   /** `fit` below 1 shrinks a creature whose parts would leave the canvas. */
-  constructor(pixels: Pixels, palette: Palette, look: Look, fit = 1) {
+  /** With `measuring`, parts only record their reach and nothing is painted. */
+  /** The fit at which everything measured stays clear of the canvas edge, outline included. */
+  get roomFit() {
+    const room = (pixels: number, design: number) => pixels / (design * this.scale)
+    return Math.min(1, room(CENTER - 2, this.reach.side), room(GROUND - 2, this.reach.up))
+  }
+
+  constructor(pixels: Pixels, palette: Palette, look: Look, fit = 1, measuring = false) {
+    this.measuring = measuring
     this.pixels = pixels
     this.palette = palette
     this.look = look
-    this.scale = [0.72, 0.86, 1][look.stage - 1]! * fit
+    this.scale = [0.74, 0.9, 0.94][look.stage - 1]! * fit
   }
 
   get stage() {
@@ -55,8 +67,25 @@ export class Pen {
     return this.look.back
   }
 
+  private mask(shape: Shape) {
+    return rasterize(this.flipped ? mirror(shape) : shape, this.scale)
+  }
+
+  /** Everything drawn by `draw` lands on the other side of the body. */
+  mirrored(draw: () => void) {
+    this.flipped = !this.flipped
+    draw()
+    this.flipped = !this.flipped
+  }
+
   part(shape: Shape, material: Material = 'main', flat = false) {
-    paint(this.pixels, rasterize(shape, this.scale), this.palette[material], flat)
+    if (this.measuring) {
+      const [x0, y0, x1] = shape.box
+      this.reach.side = Math.max(this.reach.side, CENTER - x0, x1 - CENTER)
+      this.reach.up = Math.max(this.reach.up, GROUND - y0)
+      return
+    }
+    paint(this.pixels, this.mask(shape), this.palette[material], flat)
   }
 
   /** The same part on both sides of the body. */
@@ -67,12 +96,12 @@ export class Pen {
 
   /** Flat colour on top of what is there, never growing the silhouette. */
   mark(shape: Shape, material: Material, tone: 'light' | 'base' | 'dark' | 'line' = 'base') {
-    stain(this.pixels, rasterize(shape, this.scale), this.palette[material][tone])
+    if (!this.measuring) stain(this.pixels, this.mask(shape), this.palette[material][tone])
   }
 
   /** A lighter front patch that only exists when facing the viewer. */
   front(shape: Shape, material: Material = 'belly') {
-    if (!this.back) stain(this.pixels, rasterize(shape, this.scale), this.palette[material].base)
+    if (!this.back && !this.measuring) stain(this.pixels, this.mask(shape), this.palette[material].base)
   }
 
   /** Design coordinates to pixel coordinates. */
@@ -81,7 +110,7 @@ export class Pen {
   }
 
   dot(x: number, y: number, color: number) {
-    if (x >= 0 && y >= 0 && x < SIZE && y < SIZE) this.pixels[Math.floor(y) * SIZE + Math.floor(x)] = color
+    if (!this.measuring && x >= 0 && y >= 0 && x < SIZE && y < SIZE) this.pixels[Math.floor(y) * SIZE + Math.floor(x)] = color
   }
 
   private stamp(rows: string[], cx: number, cy: number, flip: boolean) {

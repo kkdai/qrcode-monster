@@ -1,8 +1,9 @@
 import { genomeByte, speciesOf, type Genome, type Stage } from '@qrm/shared'
 import { paletteFor } from './palette.ts'
-import { backStripes, behind, details, ears, flame, leaf, onHead, tail, zigzag } from './parts.ts'
+import { backStripes, behind, details, ears, flame, leaf, onHead, tail, zigzag, type Anchors } from './parts.ts'
 import { Pen } from './pen.ts'
 import { TEMPLATES } from './plans.ts'
+import { regaliaBehind, regaliaOver } from './regalia.ts'
 import { SIZE, createPixels, curve, ellipse, polygon, type Pixels } from './raster.ts'
 
 export interface Sprite {
@@ -11,7 +12,7 @@ export interface Sprite {
 }
 
 /** Individual traits from genome bytes that do not decide the family's silhouette. */
-function individual(pen: Pen, genome: Genome, anchors: (typeof TEMPLATES)[keyof typeof TEMPLATES]['anchors']) {
+function individual(pen: Pen, genome: Genome, anchors: Anchors) {
   const [hx, hy] = anchors.head
   const [bx, by] = anchors.body
   const pattern = genomeByte(genome, 11) % 5
@@ -28,7 +29,7 @@ function individual(pen: Pen, genome: Genome, anchors: (typeof TEMPLATES)[keyof 
 }
 
 /** Element motif that grows with evolution, so the four elements differ even in grey. */
-function element(pen: Pen, genome: Genome, anchors: (typeof TEMPLATES)[keyof typeof TEMPLATES]['anchors']) {
+function element(pen: Pen, genome: Genome, anchors: Anchors) {
   if (pen.stage === 1) return
   const { element } = speciesOf(genome)
   const [hx, hy] = anchors.head
@@ -48,31 +49,29 @@ function element(pen: Pen, genome: Genome, anchors: (typeof TEMPLATES)[keyof typ
   }
 }
 
-const touchesEdge = (pixels: Pixels) =>
-  pixels.some((color, at) => color >= 0 && (at < SIZE || at % SIZE === 0 || at % SIZE === SIZE - 1))
-
 export function drawMonster(genome: Genome, stage: Stage, back = false): Sprite {
-  let sprite = compose(genome, stage, back, 1)
-  for (let fit = 0.96; fit > 0.7 && touchesEdge(sprite.pixels); fit -= 0.04) sprite = compose(genome, stage, back, fit)
-  return sprite
+  // Lay out once without painting to learn how much room the parts need, then paint.
+  return compose(genome, stage, back, compose(genome, stage, back, 1, true).fit)
 }
 
-function compose(genome: Genome, stage: Stage, back: boolean, fit: number): Sprite {
+function compose(genome: Genome, stage: Stage, back: boolean, fit: number, measuring = false): Sprite & { fit: number } {
   const { form, rarity, element: kind } = speciesOf(genome)
   const template = TEMPLATES[form.plans[stage - 1]!]
   const pixels = createPixels()
   const eyes = genomeByte(genome, 12)
-  const pen = new Pen(pixels, paletteFor(genome, kind, rarity), { stage, back, eyes, mouth: genomeByte(genome, 13) }, fit)
-  const { anchors } = template
+  const pen = new Pen(pixels, paletteFor(genome, kind, rarity), { stage, back, eyes, mouth: genomeByte(genome, 13) }, fit, measuring)
+  const anchors = template.anchors[stage - 1]!
 
   if (!back) tail(pen, form.tail, anchors)
+  if (stage === 3) regaliaBehind(pen, form)
   behind(pen, form, anchors)
   ears(pen, form.ears, anchors)
   template.body(pen, form)
+  if (stage === 3) regaliaOver(pen, form)
   individual(pen, genome, anchors)
   onHead(pen, form, anchors)
   element(pen, genome, anchors)
-  template.face(pen)
+  template.face(pen, anchors)
   details(pen, form, anchors)
   if (back) {
     backStripes(pen, anchors)
@@ -81,7 +80,7 @@ function compose(genome: Genome, stage: Stage, back: boolean, fit: number): Spri
   if (rarity === 'legendary') {
     for (const [x, y] of [[5, 8], [42, 13], [7, 33]] as const) pen.sparkle(x, y)
   }
-  return { pixels, floats: template.floats ?? false }
+  return { pixels, floats: template.floats ?? false, fit: pen.roomFit }
 }
 
 export function toImageData(pixels: Pixels): ImageData {

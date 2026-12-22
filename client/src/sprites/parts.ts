@@ -11,6 +11,8 @@ export interface Anchors {
   /** Root of the tail, on the right-hand side. */
   tail: Point
   body: Point
+  /** Distance from the centre line to each foot. */
+  feet: number
 }
 
 export function ears(pen: Pen, kind: Ears, { head: [x, y], rx, ry }: Anchors) {
@@ -21,8 +23,10 @@ export function ears(pen: Pen, kind: Ears, { head: [x, y], rx, ry }: Anchors) {
     pen.pair(polygon([lx - 5, top + 3], [lx - 3 - grow, top - 8 - grow], [lx + 5, top - 1]))
     if (!pen.back) pen.pair(polygon([lx - 2.5, top + 1], [lx - 2 - grow * 0.5, top - 4 - grow], [lx + 2.5, top - 1]), 'accent', true)
   } else if (kind === 'long') {
-    pen.pair(ellipse(lx - 1, top - 6, 3.6, 8 + grow, -0.28))
-    if (!pen.back) pen.pair(ellipse(lx - 1, top - 5, 1.5, 5 + grow, -0.28), 'accent', true)
+    // Short on a baby, upright when half grown, spread in a wide V at the end.
+    const [dx, dy, length, tilt] = grow === 1 ? [1, 4, 6.5, -0.45] : grow === 2 ? [0, 7, 10, -0.16] : [6, 5, 11.5, -0.85]
+    pen.pair(ellipse(lx - dx, top - dy, 3.6, length, tilt))
+    if (!pen.back) pen.pair(ellipse(lx - dx, top - dy + 1, 1.5, length - 3, tilt), 'accent', true)
   } else if (kind === 'round') {
     pen.pair(ellipse(lx - 2, top, 5.5, 5.5))
     if (!pen.back) pen.pair(ellipse(lx - 2, top, 2.6, 2.6), 'belly', true)
@@ -97,23 +101,21 @@ const has = (form: Form, part: Part) => form.parts.includes(part)
 export function behind(pen: Pen, form: Form, a: Anchors) {
   const [hx, hy] = a.head
   const top = hy - a.ry
-  if (has(form, 'mane') && pen.stage > 1) {
+  if (has(form, 'mane') && pen.stage === 2) {
     pen.part(polygon([hx - a.rx - 4, hy + 2], [hx - a.rx + 1, hy + 4], [hx - a.rx - 2, hy + 10], [hx - 4, hy + 8], [hx, hy + 15], [hx + 4, hy + 8], [hx + a.rx + 2, hy + 10], [hx + a.rx - 1, hy + 4], [hx + a.rx + 4, hy + 2]), 'belly')
   }
-  if (has(form, 'ramHorns')) {
+  if (has(form, 'ramHorns') && pen.stage < 3) {
     const s = 0.55 + pen.stage * 0.2
     pen.pair(curve([hx - a.rx * 0.6, top + 3], [hx - a.rx - 12 * s, top - 4], [hx - a.rx - 5 * s, hy + 6 * s], 3.2 * s + 0.6, 1.4), 'hard')
   }
-  if (has(form, 'antlers')) {
+  if (has(form, 'antlers') && pen.stage < 3) {
     const s = pen.stage
     pen.pair(curve([hx - 5, top + 3], [hx - 9, top - 5], [hx - 9 - s * 2, top - 6 - s * 2], 1.6, 1.1), 'hard', true)
     pen.pair(curve([hx - 8, top - 3], [hx - 13, top - 3], [hx - 13 - s, top - 8], 1.2, 0.9), 'hard', true)
     if (s === 3) pen.pair(curve([hx - 10, top - 7], [hx - 8, top - 10], [hx - 7, top - 12], 1.2, 0.9), 'hard', true)
   }
-  if (has(form, 'rockPlates') && pen.stage > 1) {
-    const s = pen.stage - 1
-    pen.pair(polygon([hx - a.rx - 2, hy + 8], [hx - a.rx - 6 - s, hy - 2 - s * 2], [hx - a.rx + 3, hy + 1]), 'hard')
-    if (pen.stage === 3) pen.part(polygon([hx - 6, top + 3], [hx - 3, top - 7], [hx, top], [hx + 4, top - 9], [hx + 7, top + 3]), 'hard')
+  if (has(form, 'rockPlates') && pen.stage === 2) {
+    pen.pair(polygon([hx - a.rx - 2, hy + 8], [hx - a.rx - 7, hy - 4], [hx - a.rx + 3, hy + 1]), 'hard')
   }
   if (has(form, 'spikes') && form.plans[0] !== 'cactus') {
     const s = 2 + pen.stage
@@ -179,7 +181,7 @@ export function details(pen: Pen, form: Form, a: Anchors) {
   if (has(form, 'claws') && !pen.back) {
     for (const side of [-1, 1]) {
       for (const dx of [-2, 0, 2]) {
-        const [x, y] = pen.place([24 + side * 8 + dx, 44])
+        const [x, y] = pen.place([24 + side * a.feet + dx, 44])
         pen.dot(x, y, 0xfff6e0)
       }
     }
