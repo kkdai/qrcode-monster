@@ -1,4 +1,4 @@
-import type Phaser from 'phaser'
+import Phaser from 'phaser'
 import { BaseScene, HEIGHT, WIDTH } from './base.ts'
 
 /**
@@ -11,6 +11,14 @@ export function installTestHooks(game: Phaser.Game) {
   Object.assign(window, {
     qrm: {
       scene: () => active().map((scene) => scene.scene.key).join(','),
+      texts: () => {
+        const shown = (object: Phaser.GameObjects.GameObject): string[] => {
+          if ('visible' in object && !object.visible) return []
+          if (object instanceof Phaser.GameObjects.Container) return object.list.flatMap(shown)
+          return object instanceof Phaser.GameObjects.Text && object.text ? [object.text] : []
+        }
+        return game.scene.getScenes(true).flatMap((scene) => scene.children.list.flatMap(shown))
+      },
       targets: () => {
         const canvas = game.canvas.getBoundingClientRect()
         const sx = canvas.width / WIDTH

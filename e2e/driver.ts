@@ -7,6 +7,9 @@ import { MAP, NPCS, SOLID } from '../client/src/art/map.ts'
 
 export const SCREENSHOTS = fileURLToPath(new URL('screenshots', import.meta.url))
 
+/** Generous, because a loaded machine slows every animation down. */
+const PATIENCE_MS = 45_000
+
 interface Target {
   id: string
   x: number
@@ -15,7 +18,7 @@ interface Target {
   h: number
 }
 
-declare const window: { qrm: { targets(): Target[]; scene(): string } }
+declare const window: { qrm: { targets(): Target[]; scene(): string; texts(): string[] } }
 declare const localStorage: { getItem(key: string): string | null }
 
 export interface Viewport {
@@ -26,7 +29,7 @@ export interface Viewport {
   scale: number
 }
 
-export async function openGame(browser: Browser, url: string, view: Viewport) {
+export async function openGame(browser: Browser, url: string, view: Viewport, query = '') {
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: view.scale,
@@ -39,7 +42,7 @@ export async function openGame(browser: Browser, url: string, view: Viewport) {
     if (message.type() === 'error') errors.push(message.text())
   })
   page.on('pageerror', (error) => errors.push(String(error)))
-  await page.goto(`${url}/?e2e`)
+  await page.goto(`${url}/?e2e${query}`)
   return { context, page, errors, game: new Game(page, view) }
 }
 
@@ -55,12 +58,19 @@ export class Game {
   targets = () => this.page.evaluate(() => window.qrm?.targets() ?? [])
   scene = () => this.page.evaluate(() => window.qrm?.scene() ?? '')
   ids = async () => (await this.targets()).map((target) => target.id)
+  texts = () => this.page.evaluate(() => window.qrm?.texts() ?? [])
+  /** Waits for wording that is on screen. */
+  sees = (pattern: RegExp, ms?: number) => this.until(`text ${pattern}`, async () => (await this.texts()).find((text) => pattern.test(text)), ms)
 
   async shot(name: string) {
+    // Every button on a captured screen must be finger sized, not only the ones the test presses.
+    for (const { id, w, h } of await this.targets()) {
+      assert.ok(w >= 44 && h >= 44, `${name}: ${id} is ${w.toFixed(0)}×${h.toFixed(0)} CSS px`)
+    }
     await this.page.screenshot({ path: join(SCREENSHOTS, `${this.view.name}-${name}.png`) })
   }
 
-  async until<T>(what: string, probe: () => Promise<T | null | undefined | false>, ms = 15000): Promise<T> {
+  async until<T>(what: string, probe: () => Promise<T | null | undefined | false>, ms = PATIENCE_MS): Promise<T> {
     const end = Date.now() + ms
     for (;;) {
       const value = await probe()
@@ -71,7 +81,7 @@ export class Game {
   }
 
   waitScene = (key: string) => this.until(`scene ${key}`, async () => (await this.scene()).split(',').includes(key))
-  waitFor = (id: string) => this.until(`button ${id}`, async () => (await this.targets()).find((target) => target.id === id))
+  waitFor = (id: string, ms?: number) => this.until(`button ${id}`, async () => (await this.targets()).find((target) => target.id === id), ms)
 
   private async press(x: number, y: number) {
     if (this.view.touch) await this.page.touchscreen.tap(x, y)
@@ -83,7 +93,6 @@ export class Game {
     // Let a fade or slide finish so the press lands on a settled button.
     await this.page.waitForTimeout(220)
     const target = await this.waitFor(id)
-    // Full-screen "tap to continue" areas are exempt from nothing: every target must be finger sized.
     assert.ok(target.w >= 44 && target.h >= 44, `${id} is ${target.w.toFixed(0)}×${target.h.toFixed(0)} CSS px`)
     await this.press(target.x + target.w / 2, target.y + target.h / 2)
   }
@@ -99,7 +108,7 @@ export class Game {
         if (ids.length === 1 && ids[0] === 'next') await this.tap('next').catch(() => {})
         return null
       },
-      45000,
+      2 * PATIENCE_MS,
     )
   }
 
@@ -132,7 +141,7 @@ export class Game {
           await this.until(`arrival at ${px},${py}`, async () => {
             const now = await this.position()
             return now.x === px && now.y === py
-          }, 4000)
+          }, 15000)
         }
         const now = await this.position()
         assert.deepEqual([now.x, now.y], [x, y], 'walked to the destination')

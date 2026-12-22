@@ -1,17 +1,18 @@
-import { moveOf, monsterName, type Action, type BattleEvent, type BattleView, type Element, type Side } from '@qrm/shared'
+import { moveOf, type Action, type BattleEvent, type BattleView, type Element, type Side } from '@qrm/shared'
 import { app, type BattleMessage } from '../app.ts'
 import { sound } from '../audio.ts'
-import { errorText, getLanguage, t, trainerName } from '../i18n.ts'
+import { errorText, t, trainerName } from '../i18n.ts'
 import { BaseScene, SAFE } from '../ui/base.ts'
 import { say, toast } from '../ui/dialog.ts'
 import { burst, impact, popNumber, qrTexture } from '../ui/fx.ts'
 import { moveName } from '../ui/monster-info.ts'
 import { fadeIn, goTo, loading } from '../ui/screen.ts'
 import { COLORS, drawPanel, label, wait } from '../ui/widgets.ts'
-import { Actor, DROP, LAYOUTS } from './battle-actor.ts'
+import { Actor, DROP, LAYOUTS, type ActorInfo } from './battle-actor.ts'
 import { arena } from './battle-arena.ts'
 import { BattleMenu } from './battle-menu.ts'
-import { showResults } from './battle-results.ts'
+import { PvpHud } from './battle-pvp.ts'
+import { showMatchResults, showResults } from './battle-results.ts'
 
 const ownInfo = (fighter: BattleView['you']['party'][number]) => ({
   ...fighter,
@@ -28,7 +29,11 @@ export class BattleScene extends BaseScene {
   private dots!: Phaser.GameObjects.Graphics
   private view: BattleView | null = null
   private moveElement: Element | 'none' = 'none'
-  private alive = true
+  /** Bumped when the scene starts or stops, so a pump left from an earlier battle gives up. */
+  private run = 0
+  private pvp: PvpHud | null = null
+  /** Which choice the menu is showing, so an unrelated update leaves it where the player put it. */
+  private offered: string | null = null
   private stopLoading: (() => void) | null = null
 
   constructor() {
@@ -38,14 +43,17 @@ export class BattleScene extends BaseScene {
   create() {
     fadeIn(this)
     sound.music('battle')
-    this.alive = true
     this.view = null
-    this.onShutdown(() => {
-      this.alive = false
-      app.inBattle = false
-    })
+    this.pvp = null
+    this.offered = null
+    const run = ++this.run
+    this.onShutdown(() => this.run++)
     this.stopLoading = loading(this)
-    void this.pump()
+    void this.pump(run)
+  }
+
+  update() {
+    this.pvp?.tick()
   }
 
   private build(view: BattleView) {
@@ -61,12 +69,13 @@ export class BattleScene extends BaseScene {
       (action) => this.choose(action),
       (text) => this.message.setText(text),
     )
+    if (view.kind === 'pvp') this.pvp = new PvpHud(this, view.foe.name)
   }
 
-  private async pump() {
-    while (this.alive) {
+  private async pump(run: number) {
+    while (run === this.run) {
       const message = await app.battle.next()
-      if (!this.alive) return
+      if (run !== this.run) return
       await this.handle(message)
     }
   }
@@ -74,29 +83,38 @@ export class BattleScene extends BaseScene {
   private async handle(message: BattleMessage) {
     switch (message.type) {
       case 'battle.state':
-        if (!this.view) await this.open(message.view)
-        else this.apply(message.view)
+        this.pvp?.sync(message.view, message.at)
+        if (!this.view) await this.open(message.view, message.at)
+        else await this.apply(message.view)
         return this.offer()
       case 'battle.turn':
-        if (!this.view) await this.open(message.view)
-        this.menu.clear()
+        this.pvp?.sync(message.view, message.at)
+        if (!this.view) await this.open(message.view, message.at)
+        this.hideMenu()
         for (const event of message.events) {
-          if (!this.alive) return
+          // A slow or backgrounded device skips to the present once a newer turn has arrived.
+          if (app.battle.some((next) => next.type === 'battle.turn')) break
           await this.play(event)
         }
-        this.apply(message.view)
+        await this.apply(message.view)
         return this.offer()
-      case 'battle.end':
-        this.menu?.clear()
+      case 'battle.end': {
+        const kind = this.view?.kind
+        if (this.view) this.hideMenu()
+        this.stopLoading?.()
+        this.pvp?.stop()
+        if (kind === 'pvp') return showMatchResults(this, message.result, message.rewards, message.player)
         await showResults(this, message.result, message.rewards, message.player, (text) => this.tell(text))
         // A lost party wakes up at the clinic.
         if (message.rewards.whiteout !== null) localStorage.removeItem('qrm.position')
         return goTo(this, 'town')
+      }
       case 'rejected':
         toast(this, errorText(message.code))
+        this.offered = null
         return this.offer()
       case 'abort':
-        this.menu?.clear()
+        if (this.view) this.hideMenu()
         this.stopLoading?.()
         app.notice = message.notice
         await app.refresh().catch(() => {})
@@ -104,11 +122,12 @@ export class BattleScene extends BaseScene {
     }
   }
 
-  private async open(view: BattleView) {
+  private async open(view: BattleView, at: number) {
     this.stopLoading?.()
     this.stopLoading = null
     this.build(view)
     this.view = view
+    this.pvp?.sync(view, at)
     const you = view.you.party[view.you.active]!
     await this.foe.enter(view.foe.active)
     this.drawDots(view)
@@ -116,15 +135,30 @@ export class BattleScene extends BaseScene {
     const intro =
       view.kind === 'wild'
         ? t(view.captureBlock === 'already_caught' ? 'knownAppears' : 'wildAppears', { name })
-        : t('trainerSends', { trainer: view.kind === 'trainer' ? trainerName(view.foe.name) : view.foe.name, name })
+        : t('trainerSends', { trainer: this.foeName(), name })
     await this.narrate(intro, 800)
     await this.you.enter(ownInfo(you))
+    // Reopened while a replacement is pending: the fallen one is not standing there.
+    if (you.hp <= 0) this.you.sprite.setVisible(false)
+    if (view.foe.active.hp <= 0) this.foe.sprite.setVisible(false)
   }
 
-  private apply(view: BattleView) {
+  /** A player's name is shown as typed; a trainer's is looked up. */
+  private foeName() {
+    const { kind, foe } = this.view!
+    return kind === 'trainer' ? trainerName(foe.name) : foe.name
+  }
+
+  private async apply(view: BattleView) {
     this.view = view
-    this.you.sync(ownInfo(view.you.party[view.you.active]!))
-    this.foe.sync(view.foe.active)
+    // Turns missed while disconnected arrive only as a new view, possibly with another monster out.
+    const settle = async (actor: Actor, info: ActorInfo) => {
+      const changed = actor.info.genome !== info.genome || actor.info.level !== info.level || (!actor.sprite.visible && info.hp > 0)
+      if (changed && info.hp > 0) await actor.enter(info)
+      else actor.sync(info)
+    }
+    await settle(this.you, ownInfo(view.you.party[view.you.active]!))
+    await settle(this.foe, view.foe.active)
     this.drawDots(view)
   }
 
@@ -138,19 +172,31 @@ export class BattleScene extends BaseScene {
     }
   }
 
+  private hideMenu() {
+    this.menu.clear()
+    this.offered = null
+  }
+
   private offer() {
     const view = this.view!
     if (view.phase === 'over') return
+    const key = `${view.turn}|${view.phase}|${view.submitted}`
+    if (key === this.offered) return
+    this.offered = key
     if (view.submitted || view.actions.length === 0) {
-      this.menu.clear()
-      this.message.setText(t('waiting'))
+      this.message.setText(this.waitingText())
+      this.menu.showWaiting(view)
     } else this.menu.show(view)
+  }
+
+  private waitingText() {
+    return t(this.view!.kind === 'pvp' ? 'waitingFoe' : 'waiting')
   }
 
   private choose(action: Action) {
     const view = this.view!
-    this.menu.clear()
-    this.message.setText(t('waiting'))
+    this.hideMenu()
+    this.message.setText(this.waitingText())
     if (!app.send({ type: 'battle.action', battleId: view.battleId, turn: view.turn, action })) {
       // The socket is down; the state sent after reconnecting restores the menu.
       this.message.setText(t('connecting'))
@@ -180,7 +226,7 @@ export class BattleScene extends BaseScene {
         await actor.enter({ genome: event.genome, level: event.level, ...(event.nickname ? { nickname: event.nickname } : {}), hp: event.hp, ailment: null, buff: null })
         const entered = actor.displayName
         return this.narrate(
-          actor === this.you ? t('go', { name: entered }) : t('trainerSends', { trainer: trainerName(this.view!.foe.name), name: event.nickname ?? monsterName(event.genome, event.level, getLanguage()) }),
+          actor === this.you ? t('go', { name: entered }) : t('trainerSends', { trainer: this.foeName(), name: entered }),
         )
       }
       case 'move':

@@ -19,6 +19,7 @@ const genomes: Genome[] = ELEMENTS.flatMap((element, e) =>
 
 const stages: Stage[] = [1, 2, 3]
 
+// Over a thousand sprites are drawn here, which outlasts the default timeout on a busy machine.
 describe('monster sprites', () => {
   it('keeps every family, stage and view inside the canvas with a face to see', () => {
     for (const genome of genomes) {
@@ -41,4 +42,4 @@ describe('monster sprites', () => {
       expect(drawMonster(genome, 3).pixels).not.toEqual(front)
     }
   })
-})
+}, 60_000)

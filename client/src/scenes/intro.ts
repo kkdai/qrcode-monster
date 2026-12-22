@@ -74,7 +74,7 @@ export class IntroScene extends BaseScene {
     const stop = loading(this)
     try {
       await app.register(name, starter)
-      goTo(this, 'town')
+      goTo(this, app.invite ? 'lobby' : 'town')
     } catch (error) {
       stop()
       close()

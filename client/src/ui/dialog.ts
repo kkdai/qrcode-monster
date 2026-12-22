@@ -107,6 +107,6 @@ export const confirm = (scene: BaseScene, question: string) =>
 export function toast(scene: BaseScene, text: string) {
   const y = SAFE.top + 84
   const body = label(scene, WIDTH / 2, y, text, { size: 14, color: 0xffffff, align: 'center', wrap: WIDTH - 60 }).setDepth(201)
-  const back = scene.add.rectangle(WIDTH / 2, y + body.height / 2, Math.min(WIDTH - 24, body.width + 24), body.height + 12, 0x1b1630, 0.92).setDepth(200).setStrokeStyle(2, 0xf5c542)
+  const back = scene.add.rectangle(WIDTH / 2, y + body.height / 2, Math.min(WIDTH - 24, Math.max(200, body.width + 24)), body.height + 12, 0x1b1630).setDepth(200).setStrokeStyle(2, 0xf5c542)
   scene.tweens.add({ targets: [body, back], alpha: 0, delay: 2600, duration: 500, onComplete: () => [body, back].forEach((o) => o.destroy()) })
 }

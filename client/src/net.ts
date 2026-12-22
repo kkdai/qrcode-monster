@@ -34,6 +34,7 @@ export class Link {
   private socket: WebSocket | null = null
   private delay = 500
   private retry: number | undefined
+  private replaced = false
   private readonly token: string
   private readonly onMessage: (message: ServerMessage) => void
   private readonly onState: (state: LinkState) => void
@@ -42,6 +43,26 @@ export class Link {
     this.token = token
     this.onMessage = onMessage
     this.onState = onState
+    // A dead network leaves the socket looking open for minutes, so follow the browser's own signal.
+    window.addEventListener('offline', this.drop)
+    window.addEventListener('online', this.resume)
+    this.open()
+  }
+
+  private readonly drop = () => {
+    const socket = this.socket
+    if (!socket || this.replaced) return
+    this.socket = null
+    window.clearTimeout(this.retry)
+    socket.onmessage = null
+    socket.close()
+    this.onState('offline')
+  }
+
+  private readonly resume = () => {
+    if (this.replaced || this.socket?.readyState === WebSocket.OPEN) return
+    window.clearTimeout(this.retry)
+    this.delay = 500
     this.open()
   }
 
@@ -61,7 +82,10 @@ export class Link {
     }
     socket.onclose = (event) => {
       if (this.socket !== socket) return
-      if (event.code === 4000) return this.onState('replaced')
+      if (event.code === 4000) {
+        this.replaced = true
+        return this.onState('replaced')
+      }
       this.onState('offline')
       this.retry = window.setTimeout(() => this.open(), this.delay)
       this.delay = Math.min(this.delay * 2, 5000)
@@ -76,6 +100,8 @@ export class Link {
   }
 
   close() {
+    window.removeEventListener('offline', this.drop)
+    window.removeEventListener('online', this.resume)
     window.clearTimeout(this.retry)
     const socket = this.socket
     this.socket = null

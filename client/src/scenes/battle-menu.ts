@@ -5,7 +5,7 @@ import { DROP } from './battle-actor.ts'
 import { ELEMENT_COLORS, moveName } from '../ui/monster-info.ts'
 import { COLORS, button, label, type Button } from '../ui/widgets.ts'
 
-export type MenuPage = 'root' | 'moves' | 'bag' | 'swap'
+export type MenuPage = 'root' | 'moves' | 'bag' | 'swap' | 'forfeit'
 
 const DY = DROP.you
 
@@ -47,7 +47,23 @@ export class BattleMenu {
     if (page === 'moves') this.movesPage(view)
     else if (page === 'bag') this.bagPage(view)
     else if (page === 'swap') this.swapPage(view, true)
+    else if (page === 'forfeit') this.forfeitPage(() => this.show(view))
     else this.rootPage(view)
+  }
+
+  /** Nothing left to choose this turn, though a PvP player may still give up. */
+  showWaiting(view: BattleView) {
+    this.clear()
+    this.view = view
+    if (view.kind !== 'pvp' || view.phase !== 'choose') return
+    this.add(button(this.scene, { id: 'forfeit', x: 8, y: SLOTS[2][1], w: 344, h: 58, text: t('forfeit'), onPress: () => this.forfeitPage(() => this.showWaiting(view)) }))
+  }
+
+  private forfeitPage(back: () => void) {
+    this.clear()
+    this.prompt(t('forfeitAsk'))
+    this.add(button(this.scene, { id: 'yes', x: 8, y: SLOTS[0][1], w: 344, h: 58, text: t('forfeitYes'), fill: COLORS.red, color: 0xffffff, onPress: () => this.send({ type: 'forfeit' }) }))
+    this.add(button(this.scene, { id: 'back', x: 8, y: SLOTS[2][1], w: 344, h: 58, text: t('back'), sfx: 'cancel', onPress: back }))
   }
 
   private add(made: Button) {
@@ -76,11 +92,14 @@ export class BattleMenu {
     const entries = [
       { id: 'fight', text: t('fight'), fill: 0xffd8c8, enabled: can('move'), go: () => this.show(view, 'moves') },
       { id: 'swap', text: t('swap'), fill: 0xcfe8ff, enabled: can('switch'), go: () => this.show(view, 'swap') },
-      { id: 'bag', text: t('bag'), fill: 0xd8f0c8, enabled: view.kind !== 'pvp', go: () => this.show(view, 'bag') },
+      { id: 'bag', text: t('bag'), fill: 0xd8f0c8, enabled: true, go: () => this.show(view, 'bag') },
       { id: 'run', text: t('run'), fill: 0xe8e0f4, enabled: can('run'), go: () => this.send({ type: 'run' }) },
     ]
+    if (view.kind === 'pvp') {
+      entries.splice(2, 2, { id: 'forfeit', text: t('forfeit'), fill: 0xe8e0f4, enabled: can('forfeit'), go: () => this.show(view, 'forfeit') })
+    }
     entries.forEach((entry, i) => {
-      this.add(button(this.scene, { id: entry.id, x: SLOTS[i]![0], y: SLOTS[i]![1], w: 168, h: 58, size: 18, text: entry.text, fill: entry.fill, enabled: entry.enabled, onPress: entry.go }))
+      this.add(button(this.scene, { id: entry.id, x: SLOTS[i]![0], y: SLOTS[i]![1], w: view.kind === 'pvp' && i === 2 ? 344 : 168, h: 58, size: 18, text: entry.text, fill: entry.fill, enabled: entry.enabled, onPress: entry.go }))
     })
   }
 
