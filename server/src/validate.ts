@@ -109,6 +109,7 @@ export function parseClientMessage(raw: string): ClientMessage {
     case 'pvp.create':
     case 'pvp.quick':
     case 'pvp.cancel':
+    case 'pvp.rematch':
       return { type: message.type }
     case 'pvp.join':
       return { type: 'pvp.join', code: text(message.code, 5).toUpperCase() }

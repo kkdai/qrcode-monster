@@ -40,7 +40,7 @@ export class BattleRoom {
   private pending: [Action | null, Action | null] = [null, null]
   private turnTimer: NodeJS.Timeout | undefined
   private deadline: number | null = null
-  private readonly away = new Map<Side, NodeJS.Timeout>()
+  private readonly away = new Map<Side, { timer: NodeJS.Timeout; until: number }>()
   private ended = false
 
   constructor(options: RoomOptions) {
@@ -61,7 +61,8 @@ export class BattleRoom {
     const side = this.sideOf(playerId)
     if (side === null || this.ended) return 'not_in_battle'
     if (turn !== this.state.turn) return 'stale_turn'
-    if (this.pending[side]) return 'already_submitted'
+    // Giving up stays possible while waiting for a slow opponent.
+    if (this.pending[side] && action.type !== 'forfeit') return 'already_submitted'
     if (!legalActions(this.state, side).some((legal) => sameAction(legal, action))) {
       return action.type === 'capsule' && this.state.captureBlock === 'storage_full' ? 'storage_full' : 'illegal_action'
     }
@@ -92,21 +93,24 @@ export class BattleRoom {
       this.broadcast([])
       void this.finish()
     }
-    this.away.set(side, setTimeout(expire, this.options.disconnectMs))
+    const { disconnectMs } = this.options
+    this.away.set(side, { timer: setTimeout(expire, disconnectMs), until: Date.now() + disconnectMs })
+    this.tellOpponent(side)
   }
 
   reconnect(playerId: string) {
     const side = this.sideOf(playerId)
     if (side === null) return
-    clearTimeout(this.away.get(side))
-    this.away.delete(side)
+    clearTimeout(this.away.get(side)?.timer)
+    const wasAway = this.away.delete(side)
     this.sendState(side)
+    if (wasAway) this.tellOpponent(side)
   }
 
   dispose() {
     this.ended = true
     clearTimeout(this.turnTimer)
-    for (const timer of this.away.values()) clearTimeout(timer)
+    for (const { timer } of this.away.values()) clearTimeout(timer)
     this.away.clear()
   }
 
@@ -117,6 +121,10 @@ export class BattleRoom {
 
   private humans(): Side[] {
     return this.options.players[1] === null ? [0] : [0, 1]
+  }
+
+  private tellOpponent(side: Side) {
+    if (this.options.players[1] !== null) this.sendState(side === 0 ? 1 : 0)
   }
 
   private armTurnTimer() {
@@ -175,6 +183,7 @@ export class BattleRoom {
     const foe = this.state.teams[side === 0 ? 1 : 0]
     const withMax = (fighter: Fighter) => ({ ...fighter, maxHp: statsOf(fighter.genome, fighter.level).hp })
     const { genome, level, nickname, hp, ailment, buff } = activeOf(foe)
+    const gone = this.away.get(side === 0 ? 1 : 0)
     return {
       battleId: this.id,
       kind: this.state.kind,
@@ -192,6 +201,7 @@ export class BattleRoom {
       captureBlock: this.state.captureBlock,
       submitted: this.pending[side] !== null,
       timeLeft: this.deadline === null ? null : Math.max(0, this.deadline - Date.now()),
+      foeAway: gone && this.options.players[1] !== null ? Math.max(0, gone.until - Date.now()) : null,
     }
   }
 }
