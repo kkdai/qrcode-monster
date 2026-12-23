@@ -160,6 +160,9 @@ export const seahorse: Template = {
         pen.part(curve(from, [(from[0] + to[0]) / 2, to[1] - 1], to, r, r * 0.75))
         pen.part(ellipse(to[0], to[1], r * 0.8, r * 1.15), 'accent')
       }
+      const tube = (from: Point, to: Point, r: number) => {
+        pen.part(curve(from, [(from[0] + to[0]) / 2, to[1]], to, r, r * 0.85))
+      }
       if (pen.stage === 1) {
         pen.part(polygon([32, 27], [44, 24], [41, 30], [45, 35], [33, 37]), 'accent')
         pen.part(curve([28, 36], [33, 49], [20, 44], 4.6, 2.4))
@@ -169,7 +172,7 @@ export const seahorse: Template = {
         chest([31, 35], 25, 4.5)
         for (const x of [23, 29, 35]) pen.part(ellipse(x, 9 + Math.abs(x - 29) / 3, 2.6, 2.6), 'accent')
         pen.part(ellipse(27, 20, 12.5, 11))
-        snout([19, 24], [8, 27], 4.2)
+        tube([19, 23.5], [11, 25], 2.4)
         return
       }
       if (pen.stage === 2) {
@@ -183,7 +186,7 @@ export const seahorse: Template = {
         chest([26, 30, 34], 24, 4)
         pen.part(polygon([20, 9], [19, 1], [24, 6], [28, 0], [30, 6], [37, 3], [33, 12]), 'accent')
         pen.part(ellipse(26, 15, 10.5, 9.5))
-        snout([19, 18], [6, 23], 3.6)
+        tube([19, 18], [11, 20], 2.1)
         if (pen.back) pen.part(fin, 'accent')
         return
       }
@@ -225,9 +228,9 @@ export const seahorse: Template = {
   face(pen, a) {
     const [x, y] = a.head
     pen.faceAt(x + 0.5, () => pen.eyes(y - 1, byStage(pen.stage, 5.5, 4.8, 4.6)))
-    pen.faceAt(byStage(pen.stage, 20, 20, 20), () => {
-      pen.mouth(y + byStage(pen.stage, 6, 6, 5), 4)
-    })
+    // The young ones pucker at the end of the tube.
+    const [mx, my] = byStage<Point>(pen.stage, [10.5, 25], [10.5, 20], [20, y + 5])
+    pen.faceAt(mx, () => pen.mouth(my, 4))
   },
 }
 
@@ -411,13 +414,12 @@ export const shark: Template = {
       if (pen.back) pen.part(polygon([19, 30], [22, 13], [34, 6], [29, 19], [30, 31]), 'accent')
       return
     }
-    // The general: two pectoral fins swung wide like sabres, a collar of rank and a tail planted wide.
+    // The general: two broad pectoral blades, a collar of rank and a tail planted wide.
     pen.part(curve([28, 37], [37, 48], [42, 38], 6, 2.8))
     pen.part(polygon([40, 40], [47, 23], [44, 37], [48, 44], [42, 43]))
     pen.part(polygon([16, 11], [23, 2], [39, -1], [33, 6], [35, 16]))
-    const sabre = polygon([17, 26], [8, 30], [1, 26], [0, 6], [6, 18], [12, 23], [18, 24])
-    pen.pair(sabre)
-    pen.pair(polygon([0, 6], [1, 26], [8, 30], [3, 23]), 'belly')
+    pen.pair(polygon([17, 20], [9, 24], [0, 40], [10, 36], [18, 35]))
+    pen.pair(polygon([17, 20], [9, 24], [0, 40], [8, 29], [16, 23]), 'belly')
     pen.pair(ellipse(19, 43, 4.6, 3))
     pen.part(union(polygon([24, 5], [33, 12], [35, 22], [40, 26], [31, 40], [24, 43], [17, 40], [8, 26], [13, 22], [15, 12]), ellipse(24, 19, 10.5, 11)))
     pen.front(union(ellipse(24, 33, 8, 9), ellipse(24, 26, 10.5, 4.5)))
@@ -439,7 +441,7 @@ export const heron: Template = {
   anchors: [
     anchors([23, 21], 11, 10.5, [34, 34], [26, 33], 6),
     anchors([22, 13], 8.5, 8, [32, 30], [26, 29], 6),
-    anchors([22, 14], 8, 7.5, [30, 32], [25, 29], 6),
+    anchors([22, 11], 8, 7.5, [30, 32], [25, 31], 6),
   ],
   body(pen) {
     const draw = () => {
@@ -481,29 +483,26 @@ export const heron: Template = {
         if (!pen.back) beak(16, [2, 25])
         return
       }
-      // The mirror-lake immortal: wings opened flat, plumes hanging like a stole.
-      const wing = polygon([21, 25], [13, 12], [0, 0], [2, 9], [0, 13], [3, 17], [0, 22], [5, 24], [3, 30], [9, 30], [9, 36], [15, 33], [22, 32])
+      // The mirror-lake immortal: broad wings of four great feathers around a clear neck and long legs.
+      const wing = polygon([21, 24], [12, 10], [1, 2], [2, 9], [8, 15], [0, 14], [0, 19], [8, 23], [1, 25], [2, 30], [10, 30], [5, 36], [8, 39], [16, 34], [22, 33])
       const wings = () => {
-        pen.pair(wing, 'belly')
-        pen.pair(polygon([0, 0], [11, 10], [6, 12]), 'main')
-        for (const [a, b] of [[[20, 25], [4, 12]], [[20, 28], [4, 21]], [[20, 30], [6, 29]]] as const) {
-          pen.mark(curve(a, [(a[0] + b[0]) / 2, b[1]], b, 0.6), 'main')
-          pen.mark(curve([48 - a[0], a[1]], [48 - (a[0] + b[0]) / 2, b[1]], [48 - b[0], b[1]], 0.6), 'main')
+        pen.pair(wing)
+        for (const [from, to] of [[[19, 25], [8, 15]], [[19, 28], [8, 23]], [[19, 30], [10, 30]]] as const) {
+          pen.mark(curve(from, [(from[0] + to[0]) / 2, to[1]], to, 0.7), 'belly')
+          pen.mark(curve([48 - from[0], from[1]], [48 - (from[0] + to[0]) / 2, to[1]], [48 - to[0], to[1]], 0.7), 'belly')
         }
       }
       if (!pen.back) wings()
-      leg(19, 36, [17, 40])
-      leg(30, 36, [32, 40])
-      for (const [x, y] of [[17, 43], [24, 45], [31, 43]] as const) pen.part(curve([24, 34], [(24 + x) / 2, 36], [x, y], 3, 1.2), 'main')
-      pen.part(ellipse(25, 30, 8.5, 9), 'belly')
-      pen.part(curve([24, 29], [35, 21], [23, 16], 4, 3), 'belly')
+      leg(21, 35, [19, 40])
+      leg(29, 35, [31, 40])
+      pen.part(ellipse(25, 31, 8, 6.5), 'belly')
+      pen.part(curve([24, 29], [37, 22], [23, 15], 3.4, 2.8), 'belly')
       if (pen.back) wings()
-      plumes([27, 9], [44, -4], [41, 17], [38, 10], [36, 20], 2.2)
-      pen.pair(curve([19, 26], [3, 33], [5, 45], 1.8, 0.8), 'accent')
-      pen.part(polygon([17, 9], [15, 0.5], [20, 5], [23, 0], [25, 6], [28, 8]), 'accent')
-      pen.part(ellipse(22, 14, 8.5, 8), 'belly')
-      if (!pen.back) beak(17, [4, 27])
-      pen.part(ellipse(25, 28, 2.6, 2.6), 'glow')
+      plumes([27, 7], [40, 0], [44, 12], [38, 8], [41, 20], 1.8)
+      pen.part(polygon([17, 7], [16, 0], [20, 4], [23, 0], [25, 4], [28, 6]), 'accent')
+      pen.part(ellipse(22, 11, 8.5, 8), 'belly')
+      if (!pen.back) beak(14, [3, 23])
+      pen.part(ellipse(25, 30, 2.4, 2.4), 'glow')
     }
     // From behind the profile is reversed.
     if (pen.back) pen.mirrored(draw)
@@ -527,16 +526,15 @@ export const boba: Template = {
   body(pen) {
     const cup = (top: number, bottom: number, wide: number, narrow: number) => {
       const shell = union(polygon([24 - wide, top], [24 + wide, top], [24 + narrow, bottom - 2], [24 - narrow, bottom - 2]), ellipse(24, bottom - 2.5, narrow, 2.8))
-      pen.part(shell, 'belly')
-      // The milk tea inside, with a wavy surface.
-      const tea = both(shell, minus(below(top + 3.5), union(...[-2, 0, 2].map((k) => ellipse(24 + k * wide * 0.45, top + 3, wide * 0.3, 1.8)))))
-      pen.mark(tea, 'main')
-      pen.mark(both(tea, ellipse(24 - wide, (top + bottom) / 2, 3.4, (bottom - top) * 0.6)), 'main', 'light')
+      pen.part(shell)
+      // Milk tea inside the cup wall, with a wavy surface.
+      const inside = polygon([24 - wide + 2.5, top], [24 + wide - 2.5, top], [24 + narrow - 1.5, bottom - 2], [24 - narrow + 1.5, bottom - 2])
+      pen.mark(both(inside, minus(below(top + 4), union(...[-1, 1].map((k) => ellipse(24 + k * wide * 0.4, top + 3.5, wide * 0.3, 1.8))))), 'belly')
     }
     const pearls = (list: ReadonlyArray<Point>, r: number) => {
       for (const [x, y] of list) {
         pen.mark(ellipse(x, y, r, r), 'hard', 'line')
-        pen.mark(ellipse(x - r * 0.35, y - r * 0.35, 0.8, 0.8), 'hard', 'light')
+        pen.mark(ellipse(x - r * 0.35, y - r * 0.35, r * 0.3, r * 0.3), 'hard', 'light')
       }
     }
     const lid = (y: number, w: number, h: number) => {
@@ -556,7 +554,7 @@ export const boba: Template = {
       straw([27, 16], [33, 1], 3)
       cup(19, 44, 15, 11.5)
       lid(17, 17, 9)
-      pearls([[16, 40], [21, 41.5], [27, 41.5], [32, 40], [24, 39], [18.5, 37], [29.5, 37]], 2.1)
+      pearls([[17, 40], [24, 41.5], [31, 40], [31.5, 33.5]], 2.8)
       return
     }
     if (pen.stage === 2) {
@@ -567,36 +565,31 @@ export const boba: Template = {
       pen.pair(ellipse(5, 14, 3.2, 3.2), 'hard')
       straw([22, 12], [29, 4], 2.8)
       straw([29, 4], [40, 2], 2.8)
-      cup(14, 42, 13, 8.5)
+      cup(14, 43, 13, 10)
       lid(12, 15.5, 7)
-      pearls([[19, 37], [24, 38.5], [29, 37], [21.5, 34], [26.5, 34]], 2.1)
+      pearls([[18.5, 39], [25.5, 40], [31, 35], [17, 32.5]], 2.6)
       pen.pair(curve([3, 34], [1, 37], [3, 40], 0.9), 'glow', true)
       return
     }
-    // The boba overlord: a king-size cup, straw held as a sceptre and pearls in orbit.
+    // The boba overlord: a cup far broader than before, a crown, a straw for a sceptre and three great pearls in orbit.
     const orb = (x: number, y: number, r: number) => {
       pen.part(ellipse(x, y, r, r), 'hard')
-      pen.mark(ellipse(x - 1, y - 1, 1, 1), 'glow')
+      pen.mark(ellipse(x - 1, y - 1, 1.2, 1.2), 'glow')
     }
-    pen.part(polygon([15, 30], [33, 30], [39, 45], [31, 42], [24, 46], [17, 42], [9, 45]), 'accent')
-    pen.pair(ellipse(18, 44, 5, 2.6), 'hard')
-    straw([29, 9], [39, -0.5], 3)
-    cup(13, 43, 12, 7.5)
-    lid(11, 14.5, 6)
-    pen.part(polygon([14, 7], [12, -0.5], [18, 3], [23, -0.5], [27, 3], [33, 0], [31, 7]), 'hard')
-    dots(pen, [[18, 5, 1.2], [23, 4, 1.4], [28, 5, 1.2]], 'glow')
-    pearls([[19.5, 39], [24.5, 40.5], [29, 39], [21.5, 35.5], [27, 35.5]], 2.3)
-    // Sceptre: a straw taller than the cup, topped with one great pearl.
-    straw([5, 44], [5, 11], 2.2)
-    orb(5.5, 7, 5.2)
-    pen.part(curve([15, 29], [10, 33], [6, 31], 1.8), 'hard')
-    pen.part(curve([33, 29], [38, 33], [42, 31], 1.8), 'hard')
-    pen.part(ellipse(5.5, 31, 3.4, 3.4), 'hard')
-    pen.part(ellipse(42.5, 31, 3.2, 3.2), 'hard')
-    // Pearls in orbit.
-    orb(44, 9, 3.4)
-    orb(44.5, 20, 2.6)
-    orb(43.5, 41, 3.8)
+    pen.pair(ellipse(16, 44, 5.4, 2.8), 'hard')
+    straw([30, 9], [39, -0.5], 3.2)
+    cup(12, 44, 17, 13)
+    lid(10, 19, 6)
+    pen.part(polygon([13, 6], [11, -0.5], [18, 2.5], [23, -0.5], [28, 2.5], [33, 0], [32, 6]), 'hard')
+    dots(pen, [[17, 4, 1.2], [23, 3, 1.4], [29, 4, 1.2]], 'glow')
+    pearls([[16.5, 39], [24, 40.5], [31.5, 39], [32.5, 31.5]], 3.1)
+    // Sceptre at the very edge: a tall straw topped with one great pearl.
+    straw([4, 45], [4, 12], 2)
+    orb(5.5, 7.5, 4.2)
+    pen.part(ellipse(5.5, 30, 3.6, 3.6), 'hard')
+    pen.part(ellipse(42.5, 30, 3.4, 3.4), 'hard')
+    orb(43.5, 8, 3.6)
+    orb(43.5, 41, 3.6)
   },
   face(pen, a) {
     const y = a.head[1]
