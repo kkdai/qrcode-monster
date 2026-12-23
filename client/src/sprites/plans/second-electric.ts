@@ -1,4 +1,4 @@
-import { below, both, curve, ellipse, mirror, polygon, union, type Point, type Shape } from '../raster.ts'
+import { above, below, both, curve, ellipse, mirror, polygon, union, type Point, type Shape } from '../raster.ts'
 import type { Material, Pen } from '../pen.ts'
 import { anchors, byStage, type Template } from './kit.ts'
 
@@ -121,7 +121,7 @@ export const eel: Template = {
   anchors: [
     anchors([19, 29], 11, 10.5, [34, 40], [33, 40]),
     anchors([19, 14], 10.5, 9, [36, 40], [27, 33]),
-    anchors([15, 11], 10.5, 9, [40, 38], [24, 36]),
+    anchors([14.5, 15], 11, 9, [40, 38], [24, 40]),
   ],
   floats: true,
   body(pen) {
@@ -160,25 +160,26 @@ export const eel: Template = {
       pen.faceAt(19, () => whiskers(19, 9))
       return
     }
-    // The abyss dragon: a body that strikes downwards like forked lightning.
-    for (const [x, y, tx, ty] of [[30, 7, 34, -1], [40, 13, 48, 10], [11, 29, 1, 25], [13, 42, 4, 47]] as const) {
-      pen.part(polygon([x - 3, y + 2], [tx, ty], [x + 3, y + 2]), 'accent')
-    }
-    fin([20, 8], [52, 4], [34, 22], 5.5, 5)
-    fin([34, 22], [-4, 29], [11, 40], 5, 4.5)
-    fin([11, 40], [24, 52], [47, 30], 4.5, 1)
-    pen.part(curve([19, 11], [48, 8], [33, 23], 4.5, 4))
-    pen.part(curve([33, 23], [-1, 32], [13, 40], 4, 4))
-    pen.part(curve([13, 40], [26, 49], [45, 31], 4, 1.4))
-    spots([[39, 12], [23, 28], [10, 36], [23, 43], [35, 40]], 1.8)
-    pen.part(orb(44, 29, 3.4), 'glow')
-    // Fin frill, jaw and a lantern lure.
-    pen.part(polygon([9, 13], [0.5, 4], [9, 11], [0.5, 16], [10, 21]), 'accent')
-    pen.part(curve([14, 6], [13, -2], [22, 0], 1), 'hard', true)
-    pen.part(orb(23, 1, 3), 'glow')
-    pen.part(union(ellipse(15, 12, 11.5, 9.5), ellipse(15, 18, 9.5, 6.5)))
-    pen.front(ellipse(15, 20, 8.5, 4))
-    pen.faceAt(15, () => whiskers(17, 9))
+    // The abyss dragon: antlers high on one side, a sail-backed tail high on the other,
+    // daylight between them and a thick coil along the floor.
+    pen.part(polygon([38, 34], [48, 34], [42, 27], [48, 22], [40, 19], [47, 13], [39, 13], [34, 22]), 'accent')
+    pen.part(polygon([36, 13], [31, 1], [38, 5], [41, -2], [43, 6], [48, 4], [42, 14]), 'accent')
+    pen.pair(polygon([9, 39], [0.5, 34], [6, 42], [0.5, 47], [12, 45]), 'accent')
+    pen.part(curve([17, 23], [30, 38], [13, 37], 7, 6.5))
+    pen.part(curve([13, 37], [0, 46], [24, 43], 6.5, 6))
+    pen.part(curve([24, 43], [47, 45], [39, 28], 6, 5))
+    pen.part(curve([39, 28], [30, 14], [39, 11], 5, 2))
+    pen.front(curve([18, 25], [27, 35], [15, 37], 2.2))
+    pen.front(curve([13, 43], [28, 47], [40, 39], 2))
+    spots([[21, 32], [10, 39], [23, 43], [35, 41], [37, 23]], 1.9)
+    // Antlers, then the head in front of their roots.
+    const antler = (shape: Shape) => pen.part(shape, 'hard')
+    antler(union(curve([9, 11], [3, 8], [3, -2], 2, 1.1), curve([5, 6], [2, 7], [0.8, 3], 1.4, 0.9)))
+    antler(union(curve([19, 10], [24, 5], [21, -3], 2, 1.1), curve([22, 4], [26, 3], [27, -1], 1.4, 0.9)))
+    pen.part(polygon([6, 16], [0.5, 15], [5, 21], [1, 27], [10, 25]), 'accent')
+    pen.part(union(ellipse(14.5, 15, 11.5, 9.5), ellipse(14.5, 21, 10, 6.5)))
+    pen.front(ellipse(14.5, 23, 9, 4.5))
+    pen.faceAt(14.5, () => whiskers(20, 8))
   },
   face(pen, a) {
     const [x, y] = a.head
@@ -381,72 +382,66 @@ const quills = (cx: number, cy: number, rx: number, ry: number, n: number, depth
 
 export const hedgehog: Template = {
   anchors: [
-    anchors([24, 34], 11, 9, [36, 40], [24, 24], 7),
-    anchors([24, 24], 11, 10, [36, 40], [24, 36], 8),
-    anchors([24, 28], 11, 10, [38, 40], [24, 18], 11),
+    anchors([17, 35], 9, 8, [40, 40], [30, 34], 8),
+    anchors([17, 34], 10, 9, [42, 40], [31, 32], 10),
+    anchors([17, 34], 11, 10, [42, 40], [31, 30], 12),
   ],
   body(pen) {
-    const paws = (x: number, rx: number) => pen.pair(ellipse(x, 44, rx, 2.4), 'belly')
-    /** A pale heart of a face with a long nose that juts out. */
-    const snout = (y: number, w: number) => {
-      pen.pair(orb(24 - w * 0.85, y - w * 0.6, w * 0.34), 'main')
-      pen.part(union(ellipse(24, y, w, w * 0.8), ellipse(24, y + w * 0.35, w * 0.8, w * 0.65)))
-      pen.front(union(orb(24 - w * 0.4, y - 1, w * 0.52), orb(24 + w * 0.4, y - 1, w * 0.52), ellipse(24, y + w * 0.45, w * 0.7, w * 0.52)))
-      if (pen.back) return
-      // The long nose: a cone from between the eyes, ending in a black button.
-      pen.part(polygon([23, y - 1], [25, y - 1], [24 + w * 0.42, y + w * 0.55], [24 - w * 0.42, y + w * 0.55]), 'belly')
-      pen.part(ellipse(24, y + w * 0.22, 1.9, 1.5), 'accent', true)
+    const [hx, hy] = hedgehog.anchors[pen.stage - 1]!.head
+    const w = byStage(pen.stage, 10, 11, 12)
+    const feet = (xs: number[]) => {
+      for (const x of xs) pen.part(ellipse(x, 44, 3.6, 2.2), 'belly')
     }
-    const rows = (list: ReadonlyArray<Point>) => {
-      if (!pen.back) return
-      for (const [x, y] of list) pen.part(polygon([x - 3, y - 2], [x, y + 5], [x + 3, y - 2]), 'hard')
+    /** Cones standing out of the dome, each outlined so that it reads as one quill. */
+    const cones = (cx: number, cy: number, rx: number, ry: number, degrees: number[], half: number, material: Material, from = 0.55) => {
+      const at = (deg: number, k: number): Point => [cx + Math.cos((deg * Math.PI) / 180) * rx * k, cy + Math.sin((deg * Math.PI) / 180) * ry * k]
+      for (const d of degrees) pen.part(polygon(at(d - half, from), at(d, 1), at(d + half, from)), material)
+    }
+    /** Forehead, a nose that runs out to a point on the left, and a black button on the end of it. */
+    const head = () => {
+      if (pen.back) return
+      const tip: Point = [hx - w * 1.35, hy + w * 0.45]
+      pen.part(orb(hx + w * 0.62, hy - w * 0.55, w * 0.3), 'belly')
+      pen.part(union(ellipse(hx, hy, w, w * 0.85), polygon([hx - w * 0.6, hy - w * 0.45], tip, [hx - w * 0.2, hy + w * 0.85])))
+      pen.front(union(ellipse(hx - 1, hy + w * 0.15, w * 0.8, w * 0.65), polygon([hx - w * 0.6, hy - w * 0.1], tip, [hx - w * 0.2, hy + w * 0.8])))
+      pen.part(orb(tip[0], tip[1], 2.1), 'accent', true)
     }
     if (pen.stage === 1) {
-      paws(17, 4.5)
-      pen.part(quills(24, 32, 21, 21, 9, 0.66, 150, 390), 'hard')
-      pen.part(ellipse(24, 33, 14, 11.5), pen.back ? 'hard' : 'main')
-      if (!pen.back) snout(34, 11.5)
-      rows([[24, 22], [17, 28], [31, 28], [24, 34]])
+      feet([15, 25, 36])
+      pen.part(both(quills(27, 35, 19, 19, 9, 0.7, 160, 395), above(43)), 'hard')
+      pen.part(both(ellipse(27, 35, 13, 12), above(43)), pen.back ? 'hard' : 'accent')
+      if (pen.back) cones(27, 36, 14, 14, [200, 250, 290, 340], 16, 'accent', 0.3)
+      head()
       return
     }
     if (pen.stage === 2) {
-      paws(16, 5)
-      pen.part(quills(24, 25, 23, 24, 11, 0.66, 145, 395), 'accent')
-      pen.part(quills(24, 27, 18, 18, 9, 0.72, 150, 390), 'hard')
-      pen.part(ellipse(24, 35, 10.5, 10), pen.back ? 'hard' : 'main')
-      pen.front(ellipse(24, 37, 6.5, 7.5))
-      pen.pair(curve([16, 33], [11, 34], [11, 39], 2.6, 2.4))
-      if (!pen.back) snout(24, 11.5)
-      else {
-        pen.part(orb(24, 24, 11), 'hard')
-        rows([[24, 14], [16, 21], [32, 21], [24, 26], [17, 34], [31, 34]])
-      }
+      feet([15, 26, 39])
+      pen.part(both(quills(27, 34, 21, 26, 11, 0.64, 165, 400), above(43)), 'accent')
+      pen.part(both(quills(27, 35, 17, 19, 9, 0.68, 165, 395), above(43)), 'hard')
+      if (pen.back) cones(27, 36, 15, 18, [190, 232, 270, 308, 350], 14, 'accent', 0.35)
+      head()
       return
     }
-    // Each great quill is itself a bolt of lightning.
-    pen.pair(zap(3, 0.7, [15, 25], [7, 20], [9, 14], [1, 7]), 'glow')
-    pen.pair(zap(3, 0.7, [13, 33], [6, 29], [7, 25], [0.5, 23]), 'glow')
-    pen.pair(zap(3, 0.7, [13, 40], [6, 37], [7, 43], [0.5, 42]), 'glow')
-    pen.part(zap(3.4, 0.7, [23, 17], [28, 9], [20, 8], [25, -2]), 'glow')
-    paws(14, 6)
-    pen.part(quills(24, 29, 16, 18, 11, 0.7, 140, 400), 'accent')
-    pen.part(quills(24, 31, 14, 14, 9, 0.72, 150, 390), 'hard')
-    pen.part(ellipse(24, 37, 13, 9), pen.back ? 'hard' : 'main')
-    pen.front(ellipse(24, 40, 7.5, 5))
-    pen.pair(curve([15, 35], [10, 37], [11, 42], 3.4, 3))
-    if (!pen.back) {
-      pen.part(polygon([13, 23], [12, 13], [18, 18], [24, 10], [30, 18], [36, 13], [35, 23]), 'hard')
-      snout(28, 12)
-    } else {
-      pen.part(orb(24, 27, 12), 'hard')
-      rows([[24, 17], [16, 23], [32, 23], [24, 29], [15, 34], [33, 34], [24, 39]])
-    }
+    for (const bolt of [
+      zap(2.6, 0.7, [12, 18], [4, 14], [8, 9], [1, 3]),
+      zap(2.6, 0.7, [25, 12], [30, 7], [23, 5], [27, -1]),
+      zap(2.6, 0.7, [40, 16], [40, 7], [45, 9], [47, 0]),
+    ])
+      pen.part(bolt, 'glow')
+    feet([14, 27, 40])
+    cones(26, 38, 22, 33, [208, 244, 280, 316, 350, 18], 15, 'hard', 0.45)
+    pen.part(both(ellipse(27, 36, 16, 19), above(43)), 'accent')
+    cones(27, 37, 17, 22, [194, 226, 258, 290, 322, 354], 14, 'hard', 0.45)
+    if (pen.back) cones(27, 39, 12, 15, [210, 270, 330], 20, 'accent', 0.2)
+    head()
   },
   face(pen, a) {
-    const y = a.head[1]
-    pen.eyes(y - 2, 5.5)
-    pen.mouth(y + 8)
-    pen.blush(y + 3, a.rx * 0.72)
+    const [x, y] = a.head
+    pen.faceAt(x - 1, () => {
+      pen.eyes(y - 1, 3.8)
+      pen.mouth(y + 6.5)
+    })
+    pen.faceAt(x + 1, () => pen.blush(y + 3, a.rx * 0.6))
   },
 }
 
@@ -454,27 +449,27 @@ export const hedgehog: Template = {
 
 export const cloud: Template = {
   anchors: [
-    anchors([24, 20], 14, 11, [36, 34], [24, 26]),
-    anchors([24, 24], 12, 11, [37, 33], [24, 32]),
+    anchors([24, 22], 12, 11, [36, 34], [24, 28]),
+    anchors([24, 21], 12, 11, [37, 33], [24, 30]),
     anchors([24, 17], 12, 10, [36, 32], [24, 32]),
   ],
   floats: true,
   body(pen) {
     const puffs = (list: ReadonlyArray<readonly [number, number, number]>, material: Material) =>
       pen.part(union(...list.map(([x, y, r]) => orb(x, y, r))), material)
+    /** Each puff is outlined on its own, so the cloud reads as a heap of round balls. */
+    const heap = (base: number, list: ReadonlyArray<readonly [number, number, number, Material?]>) => {
+      for (const [x, y, r, material] of list) pen.part(both(orb(x, y, r), above(base)), material ?? 'belly')
+    }
     if (pen.stage === 1) {
-      pen.part(bolt(25, 29, 9, 17), 'glow')
-      puffs([[13, 22, 8], [35, 22, 8], [18, 15, 8.5], [29, 13, 9.5], [24, 22, 10]], 'belly')
-      puffs([[14, 29, 3.5], [33, 29, 3.5]], 'accent')
+      pen.part(bolt(24, 29, 8, 16), 'glow')
+      heap(32, [[9, 26, 7], [39, 26, 7], [15, 14, 7.5], [32, 12, 8.5], [24, 23, 11]])
       return
     }
     if (pen.stage === 2) {
-      // A thunderhead: a dark anvil on top, a storm base and two fists of its own.
-      pen.pair(bolt(14, 33, 7, 14), 'glow')
-      puffs([[8, 10, 5], [15, 8, 6.5], [27, 6, 6], [37, 9, 6], [24, 12, 9]], 'accent')
-      puffs([[14, 19, 8], [34, 19, 8], [24, 16, 10], [14, 27, 7], [34, 27, 7], [24, 27, 11]], 'belly')
-      puffs([[15, 34, 4], [21, 35, 4.5], [28, 35, 4.5], [33, 34, 4]], 'accent')
-      pen.pair(union(orb(5, 24, 4.5), orb(8, 28, 3)), 'belly')
+      // A thunderhead: the same balls heaped taller, the crown of it turned stormy.
+      pen.part(bolt(24, 31, 9, 15), 'glow')
+      heap(34, [[24, 6, 8, 'accent'], [10, 14, 7.5, 'accent'], [38, 14, 7.5, 'accent'], [7.5, 28, 7], [40.5, 28, 7], [24, 22, 12.5]])
       return
     }
     // The storm god: crowned head, muscled cloud arms gripping two pillars of lightning.
@@ -495,8 +490,10 @@ export const cloud: Template = {
   face(pen, a) {
     const y = a.head[1]
     pen.eyes(y + byStage(pen.stage, 0, 0, 2), a.rx * 0.42)
-    pen.mouth(y + byStage(pen.stage, 7, 7, 7))
     pen.blush(y + 5, a.rx * 0.65)
+    if (pen.back) return
+    const [px, py] = pen.place([24, y + 7])
+    for (const [dx, dy] of [[-3, -1], [-2, 0], [-1, 1], [0, 1], [1, 0], [2, -1]] as const) pen.dot(px + dx, py + dy, pen.palette.main.line)
   },
 }
 
@@ -583,7 +580,7 @@ export const dog: Template = {
   anchors: [
     anchors([24, 27], 13, 11, [31, 39], [24, 40], 6),
     anchors([22, 18], 11, 10, [29, 36], [23, 34], 8),
-    anchors([24, 26], 11, 10, [35, 28], [24, 38], 13),
+    anchors([24, 31], 12.5, 10.5, [37, 30], [24, 40], 15),
   ],
   body(pen) {
     const curl = (x: number, y: number, r: number) => {
@@ -637,29 +634,32 @@ export const dog: Template = {
       pen.part(orb(22, 31.5, 2.2), 'glow')
       return
     }
-    // Four square on the ground, with a lattice mast riding on its back.
+    // Four square on the ground, as wide as the canvas, with a mast strapped to its back.
     const mast = () => {
-      pen.pair(curve([11, 36], [19, 18], [23, 0], 1.6), 'hard')
-      pen.pair(curve([17, 17], [23, 12], [27, 7], 0.8), 'hard', true)
-      for (const [y, w] of [[7, 4], [16, 8]] as const) pen.part(rect(24 - w, y, 24 + w, y + 1.8), 'hard', true)
-      pen.part(orb(24, -1, 3), 'glow')
-      for (const r of [8, 13]) pen.pair(curve([24 - r * 0.8, -4], [24 - r * 1.2, 0], [24 - r * 0.8, 4], 0.8), 'glow', true)
+      pen.pair(curve([3, 37], [10, 20], [22.5, 2], 1.8), 'hard')
+      pen.pair(curve([8, 24], [11, 26], [14, 28], 1.3), 'hard')
+      pen.pair(curve([5, 32], [8, 33], [11, 35], 1.3), 'hard')
+      for (const [y, half] of [[7, 5], [15, 10]] as const) pen.part(rect(24 - half, y, 24 + half, y + 1.6), 'hard', true)
+      thread(pen, [20, 8], [30, 15], pen.palette.hard.light)
+      thread(pen, [28, 8], [18, 15], pen.palette.hard.light)
+      pen.part(orb(24, 1, 3), 'glow')
+      pen.pair(curve([15, -2], [12, 1], [15, 4], 0.8), 'glow', true)
     }
     if (!pen.back) mast()
-    curl(39, 29, 8)
-    pen.pair(curve([13, 33], [7, 37], [7, 43], 4.6, 3.4), 'main')
-    pen.pair(ellipse(7, 43.5, 4.8, 2.4), 'belly')
-    pen.part(ellipse(24, 33, 15, 9))
-    pen.pair(curve([18, 34], [16.5, 39], [16.5, 43], 4, 3.6))
-    pen.pair(ellipse(16.5, 43.8, 5, 2.4), 'belly')
-    pen.front(ellipse(24, 35, 8, 8))
-    head(24, 26, 11.5)
-    pen.part(curve([13, 34], [24, 41], [35, 34], 2.2), 'accent')
-    pen.part(orb(24, 40, 3), 'glow')
+    curl(40, 33, 7)
+    pen.pair(curve([10, 34], [4, 38], [5, 43], 5, 4))
+    pen.pair(ellipse(5.5, 43.5, 5, 2.6), 'belly')
+    pen.part(ellipse(24, 36, 19, 9))
+    pen.pair(curve([17, 37], [15, 40], [15, 43], 4.8, 4.4))
+    pen.pair(ellipse(15, 43.8, 5.8, 2.6), 'belly')
+    pen.front(ellipse(24, 39, 9, 7))
+    head(24, 31, 12.5)
+    pen.part(curve([12, 40], [24, 47], [36, 40], 2), 'accent')
+    pen.part(orb(24, 43.5, 2.8), 'glow')
     if (pen.back) {
-      pen.part(ellipse(24, 34, 11, 8))
+      pen.part(ellipse(24, 37, 14, 8))
       mast()
-      curl(24, 39, 7)
+      curl(24, 41, 6)
     }
   },
   face(pen, a) {
