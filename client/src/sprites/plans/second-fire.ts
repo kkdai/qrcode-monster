@@ -534,8 +534,8 @@ function ringTail(pen: Pen, from: Point, via: Point, to: Point, r0: number, r1: 
   }
 }
 
-/** A small head with leaf ears and a long snout that reaches out to one side. */
-function pangolinHead(pen: Pen, [x, y]: Point, rx: number, ry: number, tip: Point) {
+/** A small head with leaf ears and a pointed snout. */
+function pangolinHead(pen: Pen, [x, y]: Point, rx: number, ry: number) {
   pen.pair(ellipse(48 - x - rx, y - ry * 0.6, 2.8, 4, -0.6), 'hard')
   const ear = (side: number) => pen.part(ellipse(x + side * rx * 0.85, y - ry * 0.65, 2.8, 4, side * 0.6))
   ear(-1)
@@ -544,8 +544,11 @@ function pangolinHead(pen: Pen, [x, y]: Point, rx: number, ry: number, tip: Poin
   pen.part(both(ellipse(x, y - ry * 0.6, rx * 0.85, ry * 0.55), above(y - ry * 0.55)), 'hard')
   pen.front(ellipse(x + 0.5, y + ry * 0.2, rx * 0.8, ry * 0.68))
   if (!pen.back) {
-    pen.part(curve([x - 2, y + 6], [x - 8, y + ry + 3], tip, 3.6, 1.6), 'belly')
-    pen.part(ellipse(tip[0], tip[1], 2.2, 2), 'hard')
+    // A short cone, broad at the root, that stays inside the width of the face.
+    const [tx, ty]: Point = [x - 4.5, y + ry + 3]
+    pen.part(curve([x - 1, y + 5], [x - 2.5, y + ry], [tx, ty], 3.2, 0.7), 'belly')
+    const [px, py] = pen.place([tx, ty])
+    for (const dx of [-1, 0]) pen.dot(px + dx, py - 1, pen.palette.hard.line)
   }
 }
 
@@ -559,7 +562,7 @@ export const pangolin: Template = {
     const stage = pen.stage
     if (stage === 1) {
       ringTail(pen, [33, 41], [52, 47], [44, 22], 5.5, 2)
-      const head = () => pangolinHead(pen, [18, 29], 10, 9.5, [2, 39])
+      const head = () => pangolinHead(pen, [18, 29], 10, 9.5)
       if (pen.back) head()
       tiles(pen, ellipse(26, 32, 12, 12), [[22, [26]], [29, [19, 33]], [36, [15, 26, 37]], [41, [21, 32]]], 7.2)
       pen.pair(ellipse(17, 43.8, 4.4, 2.4), 'belly')
@@ -568,7 +571,7 @@ export const pangolin: Template = {
     }
     if (stage === 2) {
       ringTail(pen, [32, 38], [50, 49], [43, 13], 7, 2.6)
-      const head = () => pangolinHead(pen, [17, 18], 9.5, 9, [2, 30])
+      const head = () => pangolinHead(pen, [17, 18], 9.5, 9)
       if (pen.back) head()
       tiles(pen, ellipse(27, 28, 12.5, 14.5), [[16, [27]], [23, [20, 34]], [30, [15, 27, 39]], [37, [21, 33]]], 7.5)
       pen.pair(curve([20, 36], [15, 39], [16, 43], 4, 3))
@@ -587,7 +590,7 @@ export const pangolin: Template = {
     for (const [x, y, angle] of [[8, 25, 1.75], [11, 13, 2.35], [22, 8, 3.14], [33, 13, -2.3], [36, 25, -1.7]] as const) plate(x, y, angle)
     // Light spills from every seam between the plates.
     for (const [x, y] of [[8, 19], [16, 9], [28, 9], [36, 19]] as const) pen.mark(curve([(x + 22) / 2, (y + 25) / 2], [x, y], [x + (x - 22) * 0.4, y + (y - 25) * 0.4], 1.1), 'glow')
-    const head = () => pangolinHead(pen, [18, 21], 9.5, 9, [2, 34])
+    const head = () => pangolinHead(pen, [18, 21], 9.5, 9)
     if (pen.back) {
       head()
       tiles(pen, ellipse(25, 29, 11.5, 13), [[19, [25]], [26, [18, 32]], [33, [14, 25, 36]], [39, [20, 30]]], 7)
