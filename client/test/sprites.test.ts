@@ -1,18 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { ELEMENTS, FAMILY_NAMES, type Genome, type Stage } from '../../shared/src/index.ts'
+import { ELEMENTS, FAMILY_NAMES, withFamily, type Genome, type Stage } from '../../shared/src/index.ts'
 import { drawMonster } from '../src/sprites/monster.ts'
 import { SIZE } from '../src/sprites/raster.ts'
 
 const byte = (value: number) => value.toString(16).padStart(2, '0')
 
 /** Every family, with the other bytes varied by `variant`. */
-const genomes: Genome[] = ELEMENTS.flatMap((element, e) =>
+const genomes: Genome[] = ELEMENTS.flatMap((element) =>
   FAMILY_NAMES[element].flatMap((_, family) =>
     [1, 2, 3].map((variant) => {
       const rest = Array.from({ length: 32 }, (_, i) => byte((variant * 53 + i * 29 + family * 7) % 256))
-      rest[0] = byte(e)
-      rest[7] = byte(family)
-      return rest.join('')
+      return withFamily(rest.join(''), element, family)
     }),
   ),
 )

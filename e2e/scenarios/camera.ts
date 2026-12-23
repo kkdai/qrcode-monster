@@ -94,7 +94,7 @@ await scenario(async ({ url, step, work, server, open }) => {
 
     await page.goto(`${url}/gallery.html`)
     await page.locator('canvas').first().waitFor()
-    assert.equal(await page.locator('figure').count(), 64)
+    assert.equal(await page.locator('figure').count(), 128)
     await page.goto(`${url}/gallery.html?view=random`)
     await page.locator('canvas').first().waitFor()
     assert.equal(await page.locator('figure').count(), 60)

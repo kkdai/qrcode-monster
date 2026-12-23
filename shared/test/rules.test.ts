@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ELEMENTS,
   FAMILY_NAMES,
+  GENOME_PREFIX,
   LANGUAGES,
   MAX_LEVEL,
   STARTERS,
@@ -16,6 +17,7 @@ import {
   randomGenome,
   resolve,
   speciesOf,
+  withFamily,
   statsOf,
   type Action,
   type BattleState,
@@ -41,6 +43,32 @@ describe('genome', () => {
         expect(new Set(names).size).toBe(names.length)
         expect(names.every(Boolean)).toBe(true)
       }
+    }
+  })
+
+  it('keeps the family of starters and published QR codes as new families arrive', async () => {
+    const names = (genome: string) => monsterName(genome, 1, 'zh-TW')
+    expect(Object.values(STARTERS).map(names)).toEqual(['火苗仔', '水珠寶', '嫩芽仔'])
+    const hash = async (text: string) =>
+      Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(GENOME_PREFIX + text))).toString('hex')
+    const inGame = await Promise.all([1, 2, 3].map((i) => hash(`https://example.com/qr-code-monster/${i}`)))
+    expect(inGame.map(names)).toEqual(['藤小蛇', '火苗仔', '靜電球'])
+  })
+
+  it('meets every family about equally often, and moves a genome to any of them', () => {
+    const rng = createRng(11)
+    const seen = new Map<string, number>()
+    for (let i = 0; i < 12800; i++) {
+      const name = monsterName(randomGenome(rng), 1, 'en')
+      seen.set(name, (seen.get(name) ?? 0) + 1)
+    }
+    expect(seen.size).toBe(64)
+    expect(Math.min(...seen.values())).toBeGreaterThan(140)
+    expect(Math.max(...seen.values())).toBeLessThan(260)
+    for (const element of ELEMENTS) {
+      FAMILY_NAMES[element].forEach((family, index) => {
+        expect(speciesOf(withFamily(randomGenome(rng), element, index)).names).toBe(family.names)
+      })
     }
   })
 

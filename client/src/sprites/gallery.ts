@@ -1,4 +1,4 @@
-import { FAMILY_NAMES, ELEMENTS, createRng, randomGenome, speciesOf, type Element, type Genome, type Stage } from '@qrm/shared'
+import { FAMILY_NAMES, ELEMENTS, createRng, randomGenome, speciesOf, withFamily, type Genome, type Stage } from '@qrm/shared'
 import { SIZE } from './raster.ts'
 import { drawMonster, toImageData } from './monster.ts'
 
@@ -22,14 +22,6 @@ function card(genome: Genome) {
   return figure
 }
 
-/** A genome of a chosen element and family; the remaining bytes stay random. */
-function familyMember(element: Element, family: number, seed: number): Genome {
-  const genome = randomGenome(createRng(seed))
-  const byte = (value: number) => value.toString(16).padStart(2, '0')
-  const elementByte = byte(ELEMENTS.indexOf(element))
-  return elementByte + genome.slice(2, 14) + byte(family) + genome.slice(16)
-}
-
 const params = new URLSearchParams(location.search)
 const byFamily = params.get('view') !== 'random'
 const root = document.getElementById('gallery')!
@@ -41,7 +33,8 @@ if (byFamily) {
     heading.textContent = element
     root.append(heading)
     FAMILY_NAMES[element].forEach((_, family) => {
-      const members = [1, 2].map((n) => familyMember(element, family, family * 31 + n + ELEMENTS.indexOf(element) * 997))
+      if (family < Number(params.get('from') ?? 0)) return
+      const members = [1, 2].map((n) => withFamily(randomGenome(createRng(family * 31 + n + ELEMENTS.indexOf(element) * 997)), element, family))
       for (const genome of members.slice(0, Number(params.get('each') ?? 2))) root.append(card(genome))
     })
   }

@@ -41,16 +41,39 @@ function rarityFor(roll: number): Rarity {
   return 'legendary'
 }
 
+/** Families per element in each generation. */
+const GENERATION = 8
+/**
+ * These bytes decide the generation. They were picked so that the starters, every published sample
+ * QR and the monsters players already had stayed in the first one when the second arrived.
+ */
+const GENERATION_BYTES = [15, 17, 18, 21, 25, 26, 29, 30]
+const GENERATION_BIT = 32
+
+function familyIndex(genome: Genome): number {
+  const mixed = GENERATION_BYTES.reduce((bits, index) => bits ^ genomeByte(genome, index), 0)
+  return (genomeByte(genome, 7) % GENERATION) + (mixed & GENERATION_BIT ? GENERATION : 0)
+}
+
+/** The same genome moved to a chosen element and family. For the gallery and tests. */
+export function withFamily(genome: Genome, element: Element, family: number): Genome {
+  const bytes = Array.from({ length: 32 }, (_, index) => genomeByte(genome, index))
+  bytes[0] = ELEMENTS.indexOf(element)
+  bytes[7] = family % GENERATION
+  const hex = () => bytes.map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  if (familyIndex(hex()) !== family) bytes[30]! ^= GENERATION_BIT
+  return hex()
+}
+
 export function speciesOf(genome: Genome): Species {
   const element = ELEMENTS[genomeByte(genome, 0) % ELEMENTS.length]!
   const rarity = rarityFor((genomeByte(genome, 1) * 256 + genomeByte(genome, 2)) / 65536)
   const stat = (index: number) => 40 + (genomeByte(genome, index) % 31) + RARITY_INFO[rarity].bonus
-  const families = FAMILY_NAMES[element]
   return {
     element,
     rarity,
     base: { hp: stat(3), atk: stat(4), def: stat(5), spd: stat(6) },
-    ...families[genomeByte(genome, 7) % families.length]!,
+    ...FAMILY_NAMES[element][familyIndex(genome)]!,
   }
 }
 
