@@ -23,6 +23,7 @@
       <div class="wrap">
         <h1>QR Code <br />Monster</h1>
         <p class="lead">掃描生活中的 QR Code，<br />遇見藏在裡面的怪獸。</p>
+        <p class="count">64 個家族、192 種外型</p>
         <p><a class="button" href="/">立即開始</a></p>
         <p><a class="secondary" href="#try">看範例 QR Code</a></p>
         <p class="small">手機瀏覽器打開就能玩・免費・免註冊</p>
@@ -30,6 +31,8 @@
           <canvas class="sprite" data-starter="fire"></canvas>
           <canvas class="sprite" data-starter="water"></canvas>
           <canvas class="sprite" data-starter="wood"></canvas>
+          <canvas class="sprite" data-extra="boba"></canvas>
+          <canvas class="sprite" data-extra="radiopup"></canvas>
         </div>
       </div>
     </header>
@@ -44,6 +47,15 @@
           <input id="dna-input" type="text" value="早安" maxlength="2000" autocomplete="off" />
           <div id="dna-result" class="result" aria-live="polite"></div>
           <p class="small">這裡打的字也不會送出。在遊戲裡按「手動輸入」打同樣的字，會遇到同一隻。</p>
+        </div>
+      </section>
+
+      <section aria-labelledby="new">
+        <h2 id="new">新夥伴登場</h2>
+        <p>32 個新家族加入了。點一隻，看牠怎麼進化。</p>
+        <div>
+          <div id="newcomers"></div>
+          <ul id="evolution" class="panel evolution" aria-live="polite" aria-label="三個進化階段"></ul>
         </div>
       </section>
 

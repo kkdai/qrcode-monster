@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { monsterName, speciesOf } from '../../shared/src/index.ts'
 import { genomeOf } from '../../client/src/about/genome.ts'
 import { SAMPLES, sampleText } from '../../client/src/about/samples.ts'
+import { BOBA, PEPPINCH, RADIOPUP, YAMOLE, showcaseGenome } from '../../client/src/about/showcase.ts'
 
 // jsqr ships CommonJS types, which NodeNext reads as a namespace; at run time the default import is the function.
 const jsQR = jsqr as unknown as typeof jsqr.default
@@ -20,6 +21,10 @@ const EXPECTED = {
   star: ['仙人球', 'wood', 'rare'],
   library: ['泡泡魚', 'water', 'epic'],
   bubbletea: ['插頭貓', 'electric', 'legendary'],
+  'hotpot-57': ['椒殼蟹', 'fire', 'epic'],
+  'boba-129': ['珍奶杯', 'water', 'epic'],
+  'wifi-208': ['電波犬', 'electric', 'rare'],
+  'yam-6': ['番薯鼠', 'wood', 'rare'],
 }
 
 describe('about page sample QR codes', () => {
@@ -38,5 +43,12 @@ describe('about page sample QR codes', () => {
     const genome = await genomeOf(decoded!)
     const { element, rarity } = speciesOf(genome)
     expect([monsterName(genome, 1, 'zh-TW'), element, rarity]).toEqual(EXPECTED[slug])
+  })
+})
+
+describe('about page showcase monsters', () => {
+  it.each([[PEPPINCH, '椒殼蟹'], [BOBA, '珍奶杯'], [RADIOPUP, '電波犬'], [YAMOLE, '番薯鼠']])('$element family $family is a common %s', ({ element, family }, name) => {
+    const genome = showcaseGenome(element, family)
+    expect([monsterName(genome, 1, 'zh-TW'), speciesOf(genome).rarity]).toEqual([name, 'common'])
   })
 })
