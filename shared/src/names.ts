@@ -1,21 +1,9 @@
 import {
   bear, beast, bird, butterfly, cactus, clam, deer, droplet, fish, fox, frog, golem, jelly, lantern, lizard,
-  magnet, moth, mushroom, otter, quad, rabbit, ram, serpent, snail, sprout, squirrel, turtle, weasel, type Form,
+  magnet, moth, mushroom, otter, quad, rabbit, ram, serpent, snail, sprout, squirrel, turtle, weasel,
 } from './forms.ts'
-
-export const LANGUAGES = ['zh-TW', 'en', 'ja'] as const
-export type Language = (typeof LANGUAGES)[number]
-export type Localized = Record<Language, string>
-export type StageNames = readonly [Localized, Localized, Localized]
-
-export interface Family {
-  form: Form
-  names: StageNames
-}
-
-const family = (form: Form, ...names: [Localized, Localized, Localized]): Family => ({ form, names })
-
-const n = (zh: string, en: string, ja: string): Localized => ({ 'zh-TW': zh, en, ja })
+import { family, n, type Family } from './family.ts'
+import { SECOND_GENERATION } from './second.ts'
 
 export const FAMILY_NAMES = {
   fire: [
@@ -27,6 +15,7 @@ export const FAMILY_NAMES = {
     family(squirrel, n('爆栗鼠', 'Popnut', 'ハゼリス'), n('爆炎鼠', 'Burstail', 'バクエンリス'), n('轟爆鼠將', 'Kaboomor', 'ゴウバクショウ')),
     family(lizard('flame'), n('溫泉蜥', 'Basklet', 'ヌクトカゲ'), n('灼鱗蜥', 'Scorchscale', 'ヤケウロコ'), n('炎獄龍蜥', 'Infernodon', 'エンゴクリュウ')),
     family(ram, n('煤角羔', 'Sootlamb', 'ススメエ'), n('火角羊', 'Cinderam', 'ヒヅノヒツジ'), n('烈陽角王', 'Sunhorn', 'ヒヅノオウ')),
+    ...SECOND_GENERATION.fire,
   ],
   water: [
     family(droplet, n('水珠寶', 'Dripple', 'シズクン'), n('漣波獸', 'Ripplor', 'ナミオドリ'), n('滄海之主', 'Tidarch', 'ワダツヌシ')),
@@ -37,6 +26,7 @@ export const FAMILY_NAMES = {
     family(jelly, n('軟波母', 'Jellop', 'プカリ'), n('流光水母', 'Glowmedusa', 'ホタルクラゲ'), n('深淵水母后', 'Abyssella', 'シンカイヒメ')),
     family(otter, n('獺小弟', 'Otterkin', 'コツメン'), n('激流獺', 'Rapidotter', 'ハヤセウソ'), n('江河獺帥', 'Riverlord', 'タイガショウ')),
     family(clam, n('珍珠蚌', 'Pearlit', 'タマガイ'), n('月華蚌', 'Moonclam', 'ツキハマグリ'), n('蜃樓貝君', 'Miragius', 'シンキロウ')),
+    ...SECOND_GENERATION.water,
   ],
   electric: [
     family(beast, n('靜電球', 'Staticub', 'パチダマ'), n('電弧獸', 'Arcbeast', 'アークジュウ'), n('雷霆巨獸', 'Voltitan', 'ライテイジュウ')),
@@ -47,6 +37,7 @@ export const FAMILY_NAMES = {
     family(quad('pointed', 'plug'), n('插頭貓', 'Plugcat', 'プラグニャ'), n('電紋豹', 'Voltpard', 'デンモンヒョウ'), n('雷紋虎皇', 'Raijaguar', 'ライモンコウ')),
     family(snail, n('燈泡蝸', 'Glimsnail', 'ランプツムリ'), n('蓄光蝸', 'Lumishell', 'ヒカリマイマイ'), n('極光蝸皇', 'Aurorcoil', 'テンコウマイマイ')),
     family(lizard('bolt'), n('火花蜥', 'Zaplet', 'ビリトカゲ'), n('導雷蜥', 'Conductail', 'ドウライトカゲ'), n('雷角龍', 'Teslagon', 'ライカクリュウ')),
+    ...SECOND_GENERATION.electric,
   ],
   wood: [
     family(sprout, n('嫩芽仔', 'Sproutle', 'メバエン'), n('枝葉獸', 'Leafhorn', 'エダハジュウ'), n('蒼林守主', 'Sylvarch', 'モリヌシ')),
@@ -57,5 +48,8 @@ export const FAMILY_NAMES = {
     family(deer, n('草耳鹿', 'Grassfawn', 'クサジカ'), n('青角鹿', 'Verdstag', 'アオヅノ'), n('森羅神鹿', 'Elderantler', 'シンラロク')),
     family(cactus, n('仙人球', 'Prickit', 'トゲボウ'), n('刺拳掌', 'Cactboxer', 'サボパンチ'), n('荒漠刺帝', 'Saguarex', 'サバクテイ')),
     family(turtle('garden'), n('種子龜', 'Seedurtle', 'タネガメ'), n('苔背龜', 'Mossback', 'コケガメ'), n('背森玄龜', 'Canopex', 'モリガメオウ')),
+    ...SECOND_GENERATION.wood,
   ],
 } as const satisfies Record<string, readonly Family[]>
+
+export { LANGUAGES, type Family, type Language, type Localized, type StageNames } from './family.ts'

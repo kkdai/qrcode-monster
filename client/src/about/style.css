@@ -37,8 +37,10 @@ a { color: var(--ink); }
     linear-gradient(#8fd3ff, #d9f3ff);
 }
 .lead { font-size: 24px; line-height: 1.6; }
-.starters { display: flex; justify-content: center; gap: 8px; }
+.count { font-size: 20px; }
+.starters { display: flex; justify-content: center; gap: 2px; }
 .sprite { width: 96px; height: 96px; image-rendering: pixelated; }
+.starters .sprite { min-width: 0; width: 20%; max-width: 144px; height: auto; aspect-ratio: 1; }
 
 .button {
   display: inline-block;
@@ -97,6 +99,24 @@ ol, ul { padding: 0; margin: 0 0 12px; list-style: none; }
 .steps h3::before { content: counter(step) '. '; color: var(--accent); }
 .steps p { margin: 0; font-size: 16px; line-height: 1.6; }
 
+.group h3 { margin: 12px 0 6px; font-size: 16px; }
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0; }
+.cell {
+  display: grid; justify-items: center; width: 100%; padding: 4px 0;
+  font: inherit; font-size: 16px; line-height: 1.4; color: var(--ink);
+  background: var(--cream); border: 3px solid var(--ink); border-radius: 8px; cursor: pointer;
+  /* Keeps a focused cell clear of the pinned panel. */
+  scroll-margin-bottom: 170px;
+}
+.cell .sprite { width: 64px; height: 64px; }
+.cell[aria-pressed='true'] { background: var(--ink); color: #fff; box-shadow: 0 0 0 3px #ffd84a; }
+.evolution { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 12px 0 0; padding: 8px; text-align: center; }
+/* Stays in view while the grid above it scrolls, so a tap shows its result. */
+.evolution.pinned { position: sticky; bottom: 8px; }
+.evolution p { margin: 0; font-size: 16px; }
+.evolution .sprite { width: 80px; height: 80px; }
+.new { display: inline-block; padding: 0 6px; font-size: 16px; color: #fff; background: var(--accent); border-radius: 6px; }
+
 .cycle { margin: 0; text-align: center; }
 .cycle ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
 .cycle .chip { font-size: 24px; margin-inline: 8px; }
@@ -118,6 +138,9 @@ details p { margin: 8px 0 0; }
   h1 br { display: none; }
   h2 { font-size: 36px; }
   .sprite { width: 144px; height: 144px; }
+  .starters { gap: 8px; }
+  .grid { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+  .evolution .sprite { width: 96px; height: 96px; }
   .steps { grid-template-columns: repeat(3, 1fr); gap: 20px; }
   .steps li { grid-template-columns: 1fr; justify-items: center; align-content: start; padding: 16px; text-align: left; }
   .steps img { width: min(100%, 260px); }

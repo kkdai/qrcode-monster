@@ -2,6 +2,10 @@
 export type Plan =
   | 'quad' | 'biped' | 'bird' | 'serpent' | 'turtle' | 'clam' | 'jelly' | 'blob' | 'fish' | 'frog'
   | 'lizard' | 'grub' | 'cocoon' | 'moth' | 'mushroom' | 'cactus' | 'lantern' | 'snail'
+  | 'crab' | 'loong' | 'bat' | 'teapot' | 'beetle' | 'lion' | 'monkey' | 'pangolin'
+  | 'octopus' | 'ray' | 'seahorse' | 'penguin' | 'whale' | 'shark' | 'heron' | 'boba'
+  | 'robot' | 'eel' | 'spider' | 'owl' | 'hedgehog' | 'cloud' | 'dragonfly' | 'dog'
+  | 'mantis' | 'flytrap' | 'pineapple' | 'panda' | 'boar' | 'pheasant' | 'mole' | 'scarecrow'
 
 export type Ears = 'none' | 'pointed' | 'long' | 'round' | 'floppy' | 'fin'
 export type Tail = 'none' | 'flame' | 'bushy' | 'tufts' | 'curl' | 'stub' | 'plug' | 'bolt' | 'leaf' | 'long' | 'paddle'
@@ -54,3 +58,5 @@ export const mushroom = form('mushroom', 'none', 'none', 'cap')
 export const cactus = form('cactus', 'none', 'none', 'spikes', 'petals')
 export const lantern = form('lantern', 'none', 'none', 'flameHead')
 export const snail = form('snail', 'none', 'none', 'shell')
+/** A family whose template draws everything itself, with no shared parts. */
+export const own = (plan: Plan) => form(plan, 'none', 'none')

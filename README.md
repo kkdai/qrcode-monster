@@ -4,7 +4,7 @@
 
 **立即試玩：<https://qrcode-monster-7kgjeae4ka-de.a.run.app>**（手機瀏覽器即可，免安裝、免註冊）
 
-宣傳與教學頁在同網址的 `/about/`，附範例 QR Code。完整規則與協定見 [`docs/SPEC.md`](docs/SPEC.md)。目前是可試玩的 POC。
+宣傳與教學頁在同網址的 `/about/`，附 12 張範例 QR Code 和新夥伴圖鑑。完整規則與協定見 [`docs/SPEC.md`](docs/SPEC.md)。目前是可試玩的 POC。
 
 ## 遊戲玩法
 
@@ -42,7 +42,7 @@ QR Code 是怪獸的 DNA。瀏覽器把 QR 文字換算成固定編碼（SHA-256
 
 ### 培養與對戰
 
-- 4 屬性（火剋木、木剋電、電剋水、水剋火）、32 個家族，各有 3 個進化階段。
+- 4 屬性（火剋木、木剋電、電剋水、水剋火）、64 個家族，各有 3 個進化階段，共 192 種外型。完整名單見規格的「家族」一節。
 - 等級上限 50。Lv.6、Lv.14 學新招，Lv.10、Lv.25 進化。
 - 隊伍最多 3 隻，總共可收藏 120 隻。
 - 線上對戰用房號或快速配對，雙方統一為 Lv.25。
@@ -87,6 +87,8 @@ npm start -w server   # http://localhost:8080
 | `npm run smoke` | 啟動真實伺服器，機器人跑完整流程與 PvP |
 | `npm run e2e` | 建置後用真實瀏覽器跑完整情境，截圖在 `e2e/screenshots` |
 | `npm run sim` | 平衡模擬 |
+| `npm run about:qr` | 依 `client/src/about/samples.ts` 重新產生宣傳頁的範例 QR |
+| `npm run about:og` | 重新產生社群分享預覽圖 |
 
 ## 架構
 
@@ -101,7 +103,7 @@ npm start -w server   # http://localhost:8080
 
 常用環境變數：`PORT`（8080）、`DATA_DIR`（`data/`）、`FIRESTORE_DATABASE`（設定後改用 Firestore）、`NODE_ENV=production`（提供 `client/dist`，並信任前一層代理的來源 IP）。
 
-新增怪獸家族前請先讀這一點：家族由編碼對「該屬性的家族總數」取餘數決定，所以增減家族會讓許多既有 QR 和玩家手上的怪獸變成別的種類。
+怪獸家族分成兩個世代，每個屬性每世代 8 個。世代由編碼中另外幾個位元決定，挑選時確保初始怪獸、已公開的範例 QR 和玩家當時持有的怪獸都不變。之後要再加家族，請新增世代並用同樣的方式挑選位元；**不要改動既有家族的順序或數量**，否則既有 QR 和玩家手上的怪獸會變成別的種類。看全部外觀：`node e2e/gallery-shot.ts <fire|water|electric|wood> 0 out.png`，或開 `/gallery.html`。
 
 ## 部署
 

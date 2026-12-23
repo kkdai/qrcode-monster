@@ -18,6 +18,7 @@
     "smoke": "node scripts/smoke.ts",
     "sim": "node scripts/sim.ts",
     "about:qr": "node scripts/about-qr.ts",
+    "about:og": "node scripts/about-og.ts",
     "e2e": "npm run build && node e2e/run.ts"
   },
   "devDependencies": {
