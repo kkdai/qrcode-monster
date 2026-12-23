@@ -428,11 +428,11 @@ export const hedgehog: Template = {
       zap(2.6, 0.7, [40, 16], [40, 7], [45, 9], [47, 0]),
     ])
       pen.part(bolt, 'glow')
-    feet([14, 27, 40])
-    cones(26, 38, 22, 33, [208, 244, 280, 316, 350, 18], 15, 'hard', 0.45)
-    pen.part(both(ellipse(27, 36, 16, 19), above(43)), 'accent')
-    cones(27, 37, 17, 22, [194, 226, 258, 290, 322, 354], 14, 'hard', 0.45)
-    if (pen.back) cones(27, 39, 12, 15, [210, 270, 330], 20, 'accent', 0.2)
+    feet([15, 27, 39])
+    cones(27, 31, 22, 27, [190, 222, 254, 286, 318, 350, 22], 15, 'hard', 0.45)
+    pen.part(both(ellipse(27, 30, 18, 15.5), above(43)), 'accent')
+    cones(27, 32, 18, 21, [206, 238, 270, 302, 334, 6], 14, 'hard', 0.4)
+    if (pen.back) cones(27, 33, 12, 13, [210, 270, 330], 20, 'accent', 0.2)
     head()
   },
   face(pen, a) {
@@ -457,19 +457,26 @@ export const cloud: Template = {
   body(pen) {
     const puffs = (list: ReadonlyArray<readonly [number, number, number]>, material: Material) =>
       pen.part(union(...list.map(([x, y, r]) => orb(x, y, r))), material)
-    /** Each puff is outlined on its own, so the cloud reads as a heap of round balls. */
-    const heap = (base: number, list: ReadonlyArray<readonly [number, number, number, Material?]>) => {
-      for (const [x, y, r, material] of list) pen.part(both(orb(x, y, r), above(base)), material ?? 'belly')
-    }
+    /** All the balls are one shape, so the outline billows and nothing divides the inside. */
+    const heap = (base: number, list: ReadonlyArray<readonly [number, number, number]>) =>
+      pen.part(both(union(...list.map(([x, y, r]) => orb(x, y, r))), above(base)), 'belly')
+    /** A soft crease along the underside of one billow. */
+    const crease = (x: number, y: number, r: number) =>
+      pen.mark(curve([x - r * 0.75, y + r * 0.45], [x, y + r * 1.15], [x + r * 0.75, y + r * 0.45], 0.7), 'belly', 'dark')
     if (pen.stage === 1) {
       pen.part(bolt(24, 29, 8, 16), 'glow')
       heap(32, [[9, 26, 7], [39, 26, 7], [15, 14, 7.5], [32, 12, 8.5], [24, 23, 11]])
+      for (const [x, y, r] of [[15, 14, 6], [32, 12, 7]] as const) crease(x, y, r)
       return
     }
     if (pen.stage === 2) {
-      // A thunderhead: the same balls heaped taller, the crown of it turned stormy.
+      // A thunderhead: the same billows heaped taller, the crown of it one dark storm.
       pen.part(bolt(24, 31, 9, 15), 'glow')
-      heap(34, [[24, 6, 8, 'accent'], [10, 14, 7.5, 'accent'], [38, 14, 7.5, 'accent'], [7.5, 28, 7], [40.5, 28, 7], [24, 22, 12.5]])
+      const storm: ReadonlyArray<readonly [number, number, number]> = [[24, 6, 8], [10, 14, 7.5], [38, 14, 7.5]]
+      heap(34, [...storm, [7.5, 28, 7], [40.5, 28, 7], [24, 22, 12.5]])
+      pen.mark(union(...storm.map(([x, y, r]) => orb(x, y, r)), ellipse(24, 11, 14, 5)), 'accent')
+      for (const [x, y, r] of storm) pen.mark(curve([x - r * 0.6, y - r * 0.35], [x, y - r * 0.95], [x + r * 0.6, y - r * 0.35], 0.7), 'accent', 'light')
+      for (const [x, y, r] of [[9, 25, 6], [39, 25, 6]] as const) crease(x, y, r)
       return
     }
     // The storm god: crowned head, muscled cloud arms gripping two pillars of lightning.
