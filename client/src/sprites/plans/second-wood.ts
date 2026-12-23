@@ -33,7 +33,7 @@ export const mantis: Template = {
   anchors: [
     anchors([24, 25], 12, 11, [30, 40], [24, 39], 8),
     anchors([24, 17], 10, 9, [30, 36], [24, 32], 9),
-    anchors([24, 19], 9.5, 8.5, [30, 36], [24, 33], 12),
+    anchors([24, 14], 8.5, 7.5, [30, 36], [24, 32], 12),
   ],
   body(pen) {
     const veins = (x: number, y: number) => {
@@ -60,37 +60,39 @@ export const mantis: Template = {
       pen.mirrored(arm)
       return
     }
+    // Two serrated leaf wings from the shoulders, rising well over the head.
     const wing = () => {
-      for (const [x, y, w] of [[1, 13, 6], [1, 39, 5]] as const) {
-        const mid: Point = [(22 + x) / 2, (31 + y) / 2]
-        pen.part(polygon([22, 29], [mid[0] + 1, mid[1] - w], [x, y], [mid[0] - 1, mid[1] + w], [22, 35]), 'accent')
-        pen.mark(curve([22, 32], mid, [x, y], 0.6), 'accent', 'light')
-      }
+      pen.part(polygon([22, 24], [15, 11], [8, 4], [0, 0], [2, 8], [0, 11], [4, 15], [1, 20], [6, 23], [4, 28], [11, 28], [12, 32], [22, 32]), 'accent')
+      pen.part(polygon([21, 30], [10, 32], [1, 40], [8, 40], [9, 45], [16, 39], [22, 36]), 'accent')
+      pen.mark(curve([21, 29], [12, 14], [1, 1], 0.8), 'accent', 'light')
+      for (const [x, y, tx, ty] of [[16, 19, 4, 17], [15, 25, 7, 26], [13, 14, 10, 7]] as const) pen.mark(curve([x, y], [(x + tx) / 2, (y + ty) / 2], [tx, ty], 0.55), 'accent', 'dark')
+      pen.mark(curve([20, 33], [12, 35], [4, 40], 0.6), 'accent', 'light')
     }
-    if (!pen.back) {
+    const wings = () => {
       wing()
       pen.mirrored(wing)
     }
-    pen.pair(curve([20, 37], [10, 34], [8, 45], 2.4, 1.8), 'main')
-    pen.part(union(ellipse(24, 37, 8, 7), polygon([17, 39], [31, 39], [24, 48])))
-    pen.front(ellipse(24, 39, 4.5, 6))
-    for (const y of [36, 40]) pen.mark(curve([19, y], [24, y + 2], [29, y], 0.5), 'main', 'dark')
-    pen.part(curve([24, 35], [24, 30], [24, 24], 4.6, 3.6))
+    if (!pen.back) wings()
+    // Long legs lift the body and a long neck lifts the head.
+    pen.pair(curve([20, 36], [10, 29], [10, 45], 2.2, 1.6), 'main')
+    pen.part(union(ellipse(24, 34, 6.5, 7), polygon([18, 36], [30, 36], [24, 47])))
+    pen.front(ellipse(24, 36, 3.6, 6))
+    for (const y of [33, 37]) pen.mark(curve([20, y], [24, y + 2], [28, y], 0.5), 'main', 'dark')
+    pen.part(curve([24, 32], [24, 25], [24, 18], 3.8, 3))
     if (pen.back) {
-      wing()
-      pen.mirrored(wing)
-      veins(14, 36)
+      wings()
+      for (const side of [-1, 1]) pen.mark(curve([24, 22], [24 + side * 3, 31], [24 + side * 2, 40], 0.6), 'main', 'light')
     }
-    const arm = () => sickle(pen, [20, 30], [7, 24], [-4, 2], [18, 2], 4.8)
+    const arm = () => sickle(pen, [21, 26], [9, 30], [-2, 14], [14, 9], 4.4)
     arm()
     pen.mirrored(arm)
-    mantisHead(pen, 19, 9.5)
+    mantisHead(pen, 14, 8.5)
   },
   face(pen, a) {
     if (pen.back) return
     const [, y] = a.head
     pen.eyes(y - 1, a.rx * 0.52)
-    pen.mouth(y + byStage(pen.stage, 7, 6, 5.5))
+    pen.mouth(y + byStage(pen.stage, 7, 6, 5))
     if (pen.stage === 1) pen.blush(y + 4, 8)
   },
 }
@@ -222,23 +224,21 @@ export const pineapple: Template = {
       pen.part(ellipse(sx, 34, 2, 2.4), 'hard')
       return
     }
-    const cape = polygon([13, 18], [35, 18], [46, 44], [38, 41], [33, 46], [24, 42], [15, 46], [10, 41], [2, 44])
+    // A short cape that starts at the waist, so the skin shows from behind.
+    const cape = polygon([12, 37], [36, 37], [44, 45], [35, 43], [30, 46], [24, 43], [18, 46], [13, 43], [4, 45])
     if (!pen.back) pen.part(cape, 'accent')
-    pen.pair(curve([19, 37], [15, 40], [15, 43], 4, 3.6), 'hard')
+    pen.pair(curve([19, 39], [15, 41], [15, 43], 4, 3.6), 'hard')
     pen.pair(ellipse(13, 44, 6, 2.6), 'hard')
-    crown(pen, 24, 15, [[-21, -1], [-17, -10], [-9, -15], [0, -15], [9, -15], [17, -10], [21, -1]], 3.6)
-    fruit(pen, 24, 27, 12.5, 14)
+    crown(pen, 24, 13, [[-21, 0], [-17, -9], [-9, -12], [0, -13], [9, -12], [17, -9], [21, 0]], 3.6)
+    fruit(pen, 24, 27, 15, 16)
     clear(25, 8)
-    pen.pair(curve([13, 29], [4, 29], [5, 37], 3, 3), 'glow')
+    pen.pair(curve([11, 30], [4, 31], [5, 37], 3, 3), 'glow')
     pen.pair(ellipse(5, 39, 4.4, 4), 'hard')
-    pen.pair(ellipse(9, 29, 5, 4), 'hard')
-    pen.part(polygon([12, 34], [18, 36], [24, 34], [30, 36], [36, 34], [35, 39], [24, 42], [13, 39]), 'hard')
-    pen.part(polygon([24, 33], [28, 37], [24, 41], [20, 37]), 'accent')
-    pen.part(polygon([14, 17], [14, 11], [19, 14], [24, 9], [29, 14], [34, 11], [34, 17]), 'hard')
-    if (pen.back) {
-      pen.part(cape, 'accent')
-      pen.mark(curve([24, 20], [24, 30], [24, 41], 0.8), 'accent', 'dark')
-    }
+    pen.pair(ellipse(10, 27, 5, 3.6), 'hard')
+    pen.part(polygon([11, 37], [18, 38], [24, 37], [30, 38], [37, 37], [35, 41], [24, 42], [13, 41]), 'hard')
+    pen.part(polygon([24, 36], [27, 39], [24, 42], [21, 39]), 'accent')
+    pen.part(polygon([15, 14], [15, 8], [19, 11], [24, 6], [29, 11], [33, 8], [33, 14]), 'hard')
+    if (pen.back) pen.part(cape, 'accent')
   },
   face(pen, a) {
     const [, y] = a.head
@@ -313,18 +313,17 @@ export const panda: Template = {
       leaf(pen, [42, 5], [47, 1], 2)
     }
     // Three fringed tiers of straw, the lower ones laid first.
-    const tier = (top: number, bottom: number, half: number) => {
+    const tier = (top: number, bottom: number, half: number, material: 'accent' | 'belly') => {
       const fringe: Point[] = []
       for (let i = 6; i >= 0; i--) fringe.push([24 - half + (i * half) / 3, i % 2 ? bottom - 3 : bottom + 1])
-      pen.part(polygon([24 - half * 0.6, top], [24 + half * 0.6, top], ...fringe), 'hard')
-      for (const k of [-0.6, -0.2, 0.2, 0.6]) pen.mark(curve([24 + half * k * 0.8, top + 2], [24 + half * k, (top + bottom) / 2], [24 + half * k, bottom - 2], 0.5), 'glow', 'dark')
+      pen.part(polygon([24 - half * 0.6, top], [24 + half * 0.6, top], ...fringe), material)
+      for (const k of [-0.6, -0.2, 0.2, 0.6]) pen.mark(curve([24 + half * k * 0.8, top + 2], [24 + half * k, (top + bottom) / 2], [24 + half * k, bottom - 2], 0.5), material, 'dark')
     }
     pen.pair(ellipse(15, 43.5, 6, 2.8), 'hard')
     pen.part(ellipse(24, 34, 10, 10), 'belly')
-    tier(32, 44, 19)
-    tier(26, 37, 17)
-    tier(20, 30, 14)
-    if (!pen.back) pen.part(polygon([21, 25], [27, 25], [28, 42], [20, 42]), 'belly')
+    tier(32, 44, 19, 'accent')
+    tier(26, 37, 17, 'belly')
+    tier(20, 30, 14, 'accent')
     pandaHead(pen, 16, 11, 9.5)
     pen.pair(curve([19, 11], [12, 10], [9, 20], 1.5, 0.6), 'glow', true)
     staff()
