@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { join, sep } from 'node:path'
+import compression from 'compression'
 import express, { type ErrorRequestHandler, type Request } from 'express'
 import type { CreatePlayerResponse, ErrorCode, PlayerResponse, PlayerSave } from '@qrm/shared'
 import { authenticate, issueCredentials } from './auth.ts'
@@ -123,7 +124,8 @@ export function createHttp(config: Config, store: Store, hub: Hub) {
     throw new GameError('not_found')
   })
 
-  if (config.clientDir) app.use(serveClient(config.clientDir))
+  // Cloud Run does not compress responses itself. Only the public client files need it.
+  if (config.clientDir) app.use(compression(), serveClient(config.clientDir))
 
   const onError: ErrorRequestHandler = (error, _req, res, _next) => {
     // body-parser errors carry a 4xx status and may quote the request body, so they are not logged.

@@ -139,7 +139,8 @@ gcloud run deploy qrcode-monster --region asia-east1 \
 
 - 沒有使用任何 API key 或付費的第三方服務，費用只來自 Google Cloud：Cloud Run、Firestore、網路流量、映像檔和 log。
 - 沒有連線時服務會縮到 0。有人開著遊戲就會維持連線並計費，最多一個執行個體。
-- 流量和 Firestore 用量沒有上限，公開宣傳前請先在 GCP 設定預算警示。
+- 流量和 Firestore 用量沒有上限。預算警示 `qrcode-monster` 設為每月 NT$300（約 10 美元），達到 50%、90%、100% 時寄信給帳單管理員。它只會通知，**不會停止服務**。
+- 警示只計算有 `app=qrcode-monster` 標籤的費用，也就是 Cloud Run 運算和流量（`scripts/deploy.sh` 會加標籤）。Firestore 等其他費用不在內。
 - repo 是私有的，但前端程式一定會下載到玩家的瀏覽器，不能當成秘密。防作弊靠伺服器：戰鬥、獎勵、捕捉和每日上限都由伺服器裁定。
 - 玩家可以自製 QR 來尋找傳說怪，目前只用每日上限減緩。
 - 訪客進度綁在瀏覽器，清除網站資料就會遺失。
