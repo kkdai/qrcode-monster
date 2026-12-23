@@ -1,6 +1,6 @@
 import { flame } from '../parts.ts'
 import type { Material, Pen } from '../pen.ts'
-import { above, below, both, curve, ellipse, minus, polygon, union, type Point } from '../raster.ts'
+import { above, below, both, curve, ellipse, minus, polygon, union, type Point, type Shape } from '../raster.ts'
 import { anchors, byStage, type Template } from './kit.ts'
 
 /** Steam rising in two loose puffs. */
@@ -83,7 +83,7 @@ export const loong: Template = {
   anchors: [
     anchors([18, 24], 11, 10, [34, 38], [28, 40]),
     anchors([15, 16], 11, 9, [34, 38], [28, 42]),
-    anchors([17, 17], 11, 10, [38, 38], [28, 42]),
+    anchors([15, 15], 10, 9, [38, 38], [24, 43]),
   ],
   floats: true,
   body(pen) {
@@ -93,19 +93,19 @@ export const loong: Template = {
       stage,
       [[40, 30], [38, 39], [29, 42], [20, 38], [21, 30]],
       [[42, 29], [39, 40], [28, 43], [17, 38], [19, 29], [31, 27], [32, 18], [22, 17]],
-      [[42, 33], [37, 42], [25, 43], [13, 42], [7, 35], [16, 30], [30, 30], [40, 25], [41, 15], [31, 11], [22, 18]],
+      [[41, 38], [31, 43], [19, 43], [9, 39], [11, 31], [24, 30], [36, 28], [42, 20], [35, 12], [22, 13]],
     )
     const r = byStage(stage, 4, 4, 4.2)
     const [tx, ty] = path[0]!
-    const fuse: Point = byStage(stage, [42, 22], [43, 19], [44, 24])
+    const fuse: Point = byStage(stage, [42, 22], [43, 19], [45, 30])
     pen.part(curve([tx, ty], [tx + 4, ty - 4], fuse, 1.1), 'hard')
     for (let i = 0; i + 1 < path.length; i++) cracker(pen, path[i]!, path[i + 1]!, r)
     flame(pen, fuse[0], fuse[1], byStage(stage, 2.8, 3.2, 3.6))
     if (stage === 3) {
       for (const x of [13, 32]) pen.part(polygon([x - 4, 46], [x - 2, 42], [x + 2, 42], [x + 4, 46], [x + 1, 44], [x, 46], [x - 1, 44]), 'hard')
     }
-    const [x, y] = byStage(stage, [18, 24] as const, [15, 16] as const, [17, 17] as const)
-    const s = byStage(stage, 0.9, 1, 1.12)
+    const [x, y] = byStage(stage, [18, 24] as const, [15, 16] as const, [15, 15] as const)
+    const s = byStage(stage, 0.9, 1, 1.05)
     const at = (dx: number, dy: number): Point => [x + dx * s, y + dy * s]
     // Deer antlers.
     for (const side of [-1, 1]) {
@@ -114,14 +114,14 @@ export const loong: Template = {
       pen.part(curve(at(side * 7, -10), at(side * 11, -10), at(side * 12, -9 - 4 * tall), 1.2, 0.9), 'hard')
     }
     if (stage === 3) {
-      const ruff = [[-6, -9], [-14, -6], [-10, -2], [-15, 3], [-9, 4], [-10, 10], [0, 8], [10, 10], [9, 4], [15, 3], [10, -2], [14, -6], [6, -9]]
+      const ruff = [[-6, -9], [-12, -6], [-9, -2], [-13, 3], [-8, 4], [-9, 9], [0, 8], [9, 9], [8, 4], [13, 3], [9, -2], [12, -6], [6, -9]]
       pen.part(polygon(...ruff.map(([dx, dy]) => at(dx!, dy!))), 'accent')
     }
     pen.part(ellipse(x, y, 10 * s, 8.5 * s))
     pen.front(union(ellipse(x, y + 4.5 * s, 7.5 * s, 4 * s), ellipse(x, y + 2 * s, 3 * s, 3 * s)))
     // Long whiskers that trail out and curl up.
     for (const side of [-1, 1]) {
-      const reach = byStage(stage, 13, 14, 16)
+      const reach = byStage(stage, 13, 14, 14)
       pen.part(curve(at(side * 6, 3), at(side * 12, 8), [x + side * reach, y - (stage === 1 ? 0 : 2)], 1, 0.8), 'belly', true)
     }
     if (pen.back) pen.part(polygon(at(-2.5, -8), at(0, -12), at(2.5, -8), at(2, 6), at(0, 9), at(-2, 6)), 'accent')
@@ -271,7 +271,7 @@ export const beetle: Template = {
   anchors: [
     anchors([24, 33], 12, 10, [33, 40], [24, 40]),
     anchors([24, 22], 10, 9, [31, 38], [24, 35]),
-    anchors([24, 26], 10, 9, [33, 38], [24, 38]),
+    anchors([24, 30], 9, 8, [33, 38], [24, 40]),
   ],
   body(pen) {
     const stage = pen.stage
@@ -317,31 +317,31 @@ export const beetle: Template = {
       pen.front(ellipse(24, 23, 8, 6))
       return
     }
-    leg([16, 34], [6, 31], [3, 41], 2.4)
-    leg([19, 39], [12, 39], [13, 44], 3.2)
+    leg([16, 37], [6, 36], [4, 43], 2.4)
+    leg([20, 40], [13, 40], [13, 44], 3)
     const wings = () => {
-      // Elytra held half open, with fire showing through the gap.
-      pen.pair(polygon([21, 24], [8, 20], [1, 28], [6, 28], [4, 34], [11, 31], [13, 36], [21, 33]), 'glow')
-      pen.pair(polygon([21, 24], [15, 15], [2, 6], [1, 15], [4, 23], [12, 26], [21, 29]))
+      // Elytra swung low and wide, with fire showing underneath.
+      pen.pair(polygon([21, 30], [6, 31], [2, 41], [8, 38], [10, 43], [15, 38], [21, 39]), 'glow')
+      pen.pair(ellipse(11, 29, 5, 11.5, 1.2))
     }
     if (!pen.back) wings()
-    pen.part(ellipse(24, 34, 11, 10))
-    pen.front(ellipse(24, 37, 7, 6.5))
-    if (!pen.back) for (const y of [36, 39.5]) pen.mark(curve([17, y], [24, y + 1.5], [31, y], 0.5), 'belly', 'dark')
+    pen.part(ellipse(24, 37, 9.5, 8))
+    pen.front(ellipse(24, 40, 6.5, 5))
+    if (!pen.back) pen.mark(curve([17, 40], [24, 41.5], [31, 40], 0.5), 'belly', 'dark')
     if (pen.back) {
       wings()
-      pen.part(ellipse(24, 34, 7, 10), 'glow')
-      pen.pair(ellipse(18, 33, 6, 12, 0.25))
+      pen.part(ellipse(24, 36, 6, 8), 'glow')
+      pen.pair(ellipse(18.5, 36, 5.5, 9.5, 0.25))
     }
-    horn(20, 14, 14, 3, 3.6)
-    pen.part(ellipse(24, 25, 10.5, 9))
-    pen.front(ellipse(24, 27, 8.5, 6.5))
+    horn(23, 15, 15, 2, 4.2)
+    pen.part(ellipse(24, 29, 9.5, 8.5))
+    pen.front(ellipse(24, 31, 7.8, 6.2))
   },
   face(pen, a) {
     const [, y] = a.head
-    const lift = byStage(pen.stage, -1, 0, 0)
+    const lift = byStage(pen.stage, -1, 0, 0.5)
     pen.eyes(y + lift, 4.5)
-    pen.mouth(y + lift + 6)
+    pen.mouth(y + lift + byStage(pen.stage, 6, 6, 5))
     pen.blush(y + lift + 4, 7)
   },
 }
@@ -409,11 +409,18 @@ export const lion: Template = {
       lionJaw(pen, 20, 1)
       return
     }
-    // A long mane of tassels down to the ground around two pillar legs.
-    const mane = [[13, 10], [1, 6], [8, 17], [0, 24], [9, 25], [1, 38], [11, 33], [9, 44], [19, 33], [29, 33], [39, 44], [37, 33], [47, 38], [39, 25], [48, 24], [40, 17], [47, 6], [35, 10]]
-    pen.part(polygon(...(mane as [number, number][])), 'accent')
-    for (const x of [8, 14]) pen.mark(curve([x + 4, 22], [x, 28], [x - 3, 34], 0.8), 'glow')
-    for (const x of [40, 34]) pen.mark(curve([x - 4, 22], [x, 28], [x + 3, 34], 0.8), 'glow')
+    // Three tiers of rounded tassels hang one over another, like a dancing lion's fur.
+    const tier = (top: number, drop: number, half: number, count: number, material: Material) => {
+      for (let n = 0; n < count; n++) {
+        const side = (n / (count - 1)) * 2 - 1
+        const x = 24 + side * half
+        const y = top + side * side * 5
+        pen.part(curve([24 + side * half * 0.55, y - 3], [x, y - 1], [x + side * 1.5, y + drop - Math.abs(side) * 2], 2, 3.2), material)
+      }
+    }
+    tier(29, 11, 18, 7, 'accent')
+    tier(20, 10, 19, 7, 'belly')
+    tier(11, 9, 16, 6, 'accent')
     pen.pair(curve([20, 30], [18, 36], [18, 43], 3.8, 3.4))
     pen.pair(ellipse(17.5, 43.3, 4.8, 2.6), 'belly')
     fringe(28, 37, 9, 3, 'belly')
@@ -506,97 +513,101 @@ export const monkey: Template = {
   },
 }
 
-/** A broad scale: flat on top, pointed below (or wherever `angle` turns it). */
-function scale(pen: Pen, x: number, y: number, r: number, angle = 0, material: Material = 'hard') {
-  const turn = (dx: number, dy: number): Point => [x + (dx * Math.cos(angle) - dy * Math.sin(angle)) * r, y + (dx * Math.sin(angle) + dy * Math.cos(angle)) * r]
-  pen.part(polygon(turn(-1, -0.6), turn(0, -1), turn(1, -0.6), turn(0.8, 0.3), turn(0, 1.4), turn(-0.8, 0.3)), material)
-  pen.mark(curve(turn(0, -0.4), turn(0, 0.2), turn(0, 0.9), 0.55), material, 'light')
+/** Big round tiles shingled over a smooth dome: the upper rows overlap the lower ones. */
+function tiles(pen: Pen, dome: Shape, rows: ReadonlyArray<readonly [y: number, xs: readonly number[]]>, r: number) {
+  pen.part(dome, 'hard')
+  for (const [y, xs] of [...rows].reverse()) {
+    for (const x of xs) {
+      pen.part(both(ellipse(x, y, r, r), dome), 'hard')
+      pen.mark(both(curve([x - r * 0.55, y + r * 0.3], [x, y + r * 0.85], [x + r * 0.55, y + r * 0.3], 0.6), dome), 'hard', 'light')
+    }
+  }
 }
 
-/** A heavy tail covered in overlapping scales, narrowing along its curve. */
-function scaledTail(pen: Pen, from: Point, via: Point, to: Point, r0: number, r1: number) {
-  pen.part(curve(from, via, to, r0, r1))
-  for (let i = 1; i <= 4; i++) {
-    const t = i / 4.4
+/** A thick tail built of overlapping round rings, narrowing to the tip. */
+function ringTail(pen: Pen, from: Point, via: Point, to: Point, r0: number, r1: number) {
+  pen.part(curve(from, via, to, r0, r1), 'hard')
+  for (let i = 5; i >= 1; i--) {
+    const t = i / 5.4
     const at = (k: 0 | 1) => (1 - t) ** 2 * from[k] + 2 * (1 - t) * t * via[k] + t ** 2 * to[k]
-    const way = (k: 0 | 1) => (1 - t) * (via[k] - from[k]) + t * (to[k] - via[k])
-    scale(pen, at(0), at(1), r0 + (r1 - r0) * t + 0.6, Math.atan2(way(1), way(0)) - Math.PI / 2)
+    pen.part(ellipse(at(0), at(1), r0 + (r1 - r0) * t, r0 + (r1 - r0) * t), 'hard')
   }
 }
 
-/** A rounded hump shingled with rows of scales, drawn from the lowest row up. */
-function shingles(pen: Pen, rows: ReadonlyArray<readonly [y: number, half: number, count: number]>, r: number) {
-  for (const [y, half, count] of [...rows].reverse()) {
-    for (let i = 0; i < count; i++) scale(pen, count === 1 ? 24 : 24 - half + (i * half * 2) / (count - 1), y, r)
-  }
-}
-
-/** Leaf ears, a low cap of three scales and a pale face that narrows into a long snout. */
-function pangolinHead(pen: Pen, y: number, rx: number, ry: number) {
-  pen.pair(ellipse(24 - rx - 0.5, y - ry * 0.35, 4, 2.6, 0.6), 'belly')
-  pen.part(ellipse(24, y, rx, ry))
-  pen.front(ellipse(24, y + 1.5, rx * 0.86, ry * 0.66))
+/** A small head with leaf ears and a long snout that reaches out to one side. */
+function pangolinHead(pen: Pen, [x, y]: Point, rx: number, ry: number, tip: Point) {
+  pen.pair(ellipse(48 - x - rx, y - ry * 0.6, 2.8, 4, -0.6), 'hard')
+  const ear = (side: number) => pen.part(ellipse(x + side * rx * 0.85, y - ry * 0.65, 2.8, 4, side * 0.6))
+  ear(-1)
+  ear(1)
+  pen.part(ellipse(x, y, rx, ry))
+  pen.part(both(ellipse(x, y - ry * 0.6, rx * 0.85, ry * 0.55), above(y - ry * 0.55)), 'hard')
+  pen.front(ellipse(x + 0.5, y + ry * 0.2, rx * 0.8, ry * 0.68))
   if (!pen.back) {
-    pen.part(polygon([19.5, y + 4], [28.5, y + 4], [26, y + ry + 4], [22, y + ry + 4]), 'belly')
-    pen.part(ellipse(24, y + ry + 4, 2.6, 2), 'hard')
+    pen.part(curve([x - 2, y + 6], [x - 8, y + ry + 3], tip, 3.6, 1.6), 'belly')
+    pen.part(ellipse(tip[0], tip[1], 2.2, 2), 'hard')
   }
-  for (const [dx, dy, r] of [[-5, -0.9, 3], [5, -0.9, 3], [0, -1.08, 3.6]] as const) scale(pen, 24 + dx, y + dy * ry, r)
-  if (pen.back) shingles(pen, [[y - 3, 4, 2], [y + 3, 5, 3]], 3.8)
 }
 
 export const pangolin: Template = {
   anchors: [
-    anchors([24, 30], 12, 10, [34, 40], [24, 41]),
-    anchors([22, 19], 10, 9, [31, 38], [23, 33]),
-    anchors([24, 21], 10, 9, [33, 38], [24, 36]),
+    anchors([18, 29], 10, 9.5, [34, 40], [30, 38]),
+    anchors([17, 18], 9.5, 9, [31, 38], [28, 33]),
+    anchors([18, 21], 9.5, 9, [33, 38], [28, 36]),
   ],
   body(pen) {
     const stage = pen.stage
     if (stage === 1) {
-      scaledTail(pen, [30, 41], [50, 47], [44, 24], 5, 1.6)
-      pen.part(ellipse(24, 33, 13, 11.5))
-      shingles(pen, [[20, 4, 2], [26, 10, 3], [34, 12, 3]], 4.6)
+      ringTail(pen, [33, 41], [52, 47], [44, 22], 5.5, 2)
+      const head = () => pangolinHead(pen, [18, 29], 10, 9.5, [2, 39])
+      if (pen.back) head()
+      tiles(pen, ellipse(26, 32, 12, 12), [[22, [26]], [29, [19, 33]], [36, [15, 26, 37]], [41, [21, 32]]], 7.2)
       pen.pair(ellipse(17, 43.8, 4.4, 2.4), 'belly')
-      pangolinHead(pen, 30, 11, 9.5)
+      if (!pen.back) head()
       return
     }
     if (stage === 2) {
-      scaledTail(pen, [28, 39], [49, 49], [43, 15], 6, 2)
-      pen.part(ellipse(24, 31, 11.5, 11.5))
-      shingles(pen, [[23, 8, 3], [29, 11, 4], [35, 10, 4]], 4.2)
+      ringTail(pen, [32, 38], [50, 49], [43, 13], 7, 2.6)
+      const head = () => pangolinHead(pen, [17, 18], 9.5, 9, [2, 30])
+      if (pen.back) head()
+      tiles(pen, ellipse(27, 28, 12.5, 14.5), [[16, [27]], [23, [20, 34]], [30, [15, 27, 39]], [37, [21, 33]]], 7.5)
       pen.pair(curve([20, 36], [15, 39], [16, 43], 4, 3))
       pen.pair(ellipse(15, 43.6, 4.8, 2.4), 'belly')
-      pen.front(ellipse(23, 34, 6.5, 7.5))
-      pen.pair(curve([17, 29], [10, 31], [13, 36], 2.8, 2.2))
-      pen.pair(ellipse(14, 37, 2.6, 2.6), 'hard')
-      pangolinHead(pen, 19, 10, 9)
+      if (!pen.back) {
+        pen.front(ellipse(22, 35, 6, 7.5))
+        pen.part(curve([17, 31], [11, 34], [14, 39], 2.8, 2.2))
+        head()
+      }
       return
     }
-    scaledTail(pen, [30, 40], [50, 46], [42, 8], 6.5, 2.4)
-    // Scales lifted like armour plates, with the fire inside showing between them.
-    pen.part(ellipse(24, 28, 16, 14), 'glow')
-    for (const [x, y, angle] of [[7, 36, 1.35], [6, 27, 1.75], [9, 18, 2.2], [15, 11, 2.65], [24, 9, Math.PI]] as const) {
-      scale(pen, x, y, 6, angle)
-      pen.mirrored(() => scale(pen, x, y, 6, angle))
+    ringTail(pen, [31, 40], [53, 49], [44, 13], 6.5, 2.4)
+    // Armour plates lift off the back and the fire inside shows between them.
+    pen.part(ellipse(22, 25, 14, 15), 'glow')
+    const plate = (x: number, y: number, angle: number) => pen.part(ellipse(x, y, 6.6, 5.4, angle), 'hard')
+    for (const [x, y, angle] of [[8, 25, 1.75], [11, 13, 2.35], [22, 8, 3.14], [33, 13, -2.3], [36, 25, -1.7]] as const) plate(x, y, angle)
+    // Light spills from every seam between the plates.
+    for (const [x, y] of [[8, 19], [16, 9], [28, 9], [36, 19]] as const) pen.mark(curve([(x + 22) / 2, (y + 25) / 2], [x, y], [x + (x - 22) * 0.4, y + (y - 25) * 0.4], 1.1), 'glow')
+    const head = () => pangolinHead(pen, [18, 21], 9.5, 9, [2, 34])
+    if (pen.back) {
+      head()
+      tiles(pen, ellipse(25, 29, 11.5, 13), [[19, [25]], [26, [18, 32]], [33, [14, 25, 36]], [39, [20, 30]]], 7)
     }
-    if (pen.back) shingles(pen, [[18, 6, 2], [26, 10, 3], [34, 9, 3]], 5.4)
     pen.pair(curve([19, 36], [11, 37], [13, 43], 5, 3.8))
-    pen.pair(ellipse(12, 43.3, 5.8, 2.6), 'hard')
+    pen.pair(ellipse(12, 43.3, 5.8, 2.6), 'belly')
+    if (pen.back) return
     pen.part(ellipse(24, 33, 10, 9.5))
-    if (pen.back) shingles(pen, [[30, 6, 2], [37, 5, 3]], 4.6)
     pen.front(ellipse(24, 35, 7, 8))
-    if (!pen.back) for (const y of [36, 40]) pen.mark(curve([18, y], [24, y + 1.5], [30, y], 0.5), 'belly', 'dark')
-    pen.pair(curve([16, 29], [5, 31], [8, 39], 3.6, 3))
-    pen.pair(polygon([4, 38], [11, 38], [10, 44], [8, 41], [6, 44]), 'belly')
-    pen.pair(ellipse(12, 27, 5, 4.4, -0.5), 'hard')
-    pangolinHead(pen, 21, 10, 9)
+    for (const y of [36, 40]) pen.mark(curve([18, y], [24, y + 1.5], [30, y], 0.5), 'belly', 'dark')
+    pen.part(curve([31, 30], [41, 32], [38, 39], 3.6, 3))
+    pen.part(curve([17, 31], [9, 36], [13, 40], 3.4, 2.8))
+    head()
   },
   face(pen, a) {
     const [x, y] = a.head
     pen.faceAt(x, () => {
-      pen.eyes(y, a.rx * 0.52)
-      pen.mouth(y + 6)
-      pen.blush(y + 4, a.rx * 0.7)
+      pen.eyes(y, a.rx * 0.5)
+      pen.blush(y + 4, a.rx * 0.72)
     })
+    pen.faceAt(x + 3, () => pen.mouth(y + 6))
   },
 }
