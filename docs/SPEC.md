@@ -1,0 +1,226 @@
+# QR Code Monster 規格 v2（可試玩 POC）
+
+本文件取代 v1 的所有設計與 Firebase 文件。舊內容可從 git 歷史取得。
+
+## 1. 目標
+
+玩家用手機掃描生活中的 QR Code，遇見由該 QR 決定的獨特怪獸，在像素風小鎮中捕捉、培養、進化，並和朋友連線對戰。
+
+POC 完成的條件：一位新玩家打開網址後，不需要說明就能依序完成以下流程，重新整理後進度仍在。
+
+1. 取名並選擇初始怪獸。
+2. 在小鎮走動，和 NPC 對話。
+3. 掃描 QR（相機、圖片或手動輸入），進入遭遇戰。
+4. 削弱並捕捉怪獸。
+5. 在草叢或訓練家對戰取得經驗，升級、學會招式、進化。
+6. 回治療所補血，在商店買道具，調整隊伍。
+7. 用房號和另一位玩家即時對戰。
+
+### 設計支柱
+
+- **QR 就是寶物**：同一個 QR 對所有人都是同一隻怪獸，玩家會互相分享「哪張 QR 有好怪」。
+- **三分鐘一輪**：遭遇、戰鬥、獎勵可在排隊時玩完。
+- **每一級都有感**：升級顯示能力變化，並固定有招式與進化里程碑。
+
+### 原創要求
+
+可以採用怪獸收集 RPG 的類型慣例。不可使用寶可夢的名稱、角色、圖像、音樂、球形捕捉道具或介面素材。捕捉演出使用本作自己的「QR 定位框」收縮封印。
+
+## 2. 技術架構
+
+```
+瀏覽器 Phaser 3 + TS ──REST──▶ Node 24 單一服務 ──▶ Store
+        │                        │                 ├ FileStore（本機）
+        └────WebSocket───────────┘                 └ FirestoreStore（雲端）
+               共用 shared/ 純 TypeScript 規則引擎
+```
+
+| 決策 | 選擇 | 理由 |
+|---|---|---|
+| 渲染 | Phaser 3、Vite、TypeScript | 地圖、動畫、輸入與場景管理齊備，手機瀏覽器可用 |
+| UI | 遊戲 UI 全在 Phaser。只有相機預覽、文字輸入、檔案選擇用 DOM overlay | 維持遊戲感，同時可用系統輸入法 |
+| 後端 | Express + `ws`，同一個 HTTP server | 一個部署單位，不需處理 CORS |
+| 戰鬥 | 伺服器權威。PvE 與 PvP 是同一種 `BattleRoom`，差別只在對手是 AI 或玩家 | 一條程式路徑 |
+| 存檔 | 每位玩家一份文件，更新都經過 `store.update(id, fn)` 交易 | 避免多文件不一致 |
+| 雲端 | Cloud Run `max-instances=1`、Firestore 專用 named database | 房間在記憶體中，POC 不需 Redis |
+
+正式擴充時，房間狀態移到 Redis 或改用依房號分配的遊戲伺服器。POC 不做。
+
+### 目錄（npm workspaces）
+
+```
+shared/src/   genome, species, stats, moves, battle, rng, protocol, i18n 名稱資料
+server/src/   index, app, config, auth, http, ws, validate, limit, hub（連線與配對）, rooms（BattleRoom）,
+              encounters, game（存檔規則）, store/{file,firestore}
+scripts/      smoke, sim
+client/src/   main, net, scenes/, sprites/, ui/, audio, i18n
+```
+
+伺服器不需編譯，由 Node 24 直接執行 TypeScript（型別剝除）。存檔預設寫入 `data/`；設定 `FIRESTORE_DATABASE` 時改用該 Firestore database。`NODE_ENV=production` 時提供 `client/dist`。
+
+`shared/` 不可依賴 DOM、Node API 或時間。亂數由呼叫端傳入有種子的 RNG。
+v1 的 React client 與 JS server 全部移除，不保留相容層，也不搬移舊資料。
+
+## 3. 核心資料
+
+只存無法推導的資料。種族、屬性、稀有度、外觀、能力值、招式、進化階段全由 `genome` 與 `level` 推導。
+
+```ts
+type Genome = string            // 64 個小寫 hex
+interface MonsterSave { id: string; genome: Genome; level: number; exp: number; hp: number; nickname?: string; caughtAt: number }
+interface PlayerSave {
+  id: string; tokenHash: string; name: string; coins: number
+  items: { potion: number; capsule: number }
+  party: string[]                         // 1 到 3 隻，首位先上場
+  monsters: Record<string, MonsterSave>   // 上限 120
+  scans: Record<Genome, { caught: boolean; lastDay: string }>
+  daily: { day: string; scans: number; pvp: number }   // pvp：今日已發獎勵場數
+  trainersBeaten: string[]
+  pvp: { wins: number; losses: number }
+  createdAt: number
+}
+```
+
+`genome = SHA-256("qrm1:" + QR 原文)`，**在瀏覽器計算**。伺服器只收 hash，因為 QR 可能含 Wi-Fi 密碼或個資。原文不可送出、儲存或寫入 log。
+
+## 4. 遊戲規則
+
+### 屬性與稀有度
+
+火剋木、木剋電、電剋水、水剋火。剋制 ×1.5，被剋 ×0.7，其他 ×1。
+
+| 稀有度 | 機率 | 種族值加成 | 捕捉基礎率 |
+|---|---|---|---|
+| common | 60% | 0 | 0.80 |
+| rare | 30% | +6 | 0.55 |
+| epic | 8% | +12 | 0.35 |
+| legendary | 2% | +20 | 0.20 |
+
+種族值 `hp/atk/def/spd` 各為 40 到 70（由 genome 決定）加上稀有度加成。每進化一階再加 10。
+
+### 等級
+
+- 等級 1 到 50。升到下一級需要 `10 + 6 × level^1.6`（取整）經驗。滿級不再累積。
+- `maxHp = floor(baseHp × level / 25) + level + 10`，其他能力 `floor(base × level / 25) + 5`。
+- 進化：Lv.10 第二階，Lv.25 第三階。外觀變大變複雜，名稱改變，保留原本的部件特徵與配色。
+- 招式：Lv.1 有撞擊與屬性基本招，Lv.6 與 Lv.14 各學一招，所以最多 4 招。每個屬性另有 3 個進階招式，由 genome 決定學其中哪 2 個與順序。
+- 擊敗對手得到 `floor(12 + 敵方等級 × 9 × 稀有度倍率 × 類型倍率)` 經驗。稀有度倍率 1/1.2/1.5/2，類型倍率野生 1、訓練家 1.5。
+- 出戰者得全額，隊伍其他存活成員得 50%。PvP 不給經驗，避免洗級。
+
+### 戰鬥
+
+- 回合制。雙方同時選擇行動，換怪與道具先結算，招式依速度排序，同速由 RNG 決定。
+- 行動：招式、換怪、藥水、封印框（只限野生）、逃跑（只限野生，必定成功）。PvP 不可用道具，可以認輸。
+- **能量**：上場時 2 點，每回合結束加 1，上限 5。招式消耗 0 到 4 點。撞擊消耗 0，因此永遠有可用行動。
+- 傷害：`floor(((2×lv/5+2) × power × atk/def / 50 + 2) × 屬性 × 本系1.2 × 爆擊1.5 × 亂數0.85~1)`，最少 1。爆擊率 1/16。
+- 狀態：灼燒（每回合損失 1/12）、麻痺（25% 無法行動）、護盾（下一次傷害減半）、再生（每回合回復 1/12）。每隻同時最多一種異常狀態與一種增益，3 回合後消失，換下場即清除。
+- 倒下後該方必須選擇替換。隊伍全倒即落敗。50 回合未分勝負時，比較剩餘 HP 百分比總和。
+- 每個屬性 4 種招式，沿用 v1 的 16 招名稱，加上無屬性「撞擊」。數值由 `shared/moves.ts` 的資料表定義（撞擊威力 35，屬性基本招 55）。
+- 認輸立即生效，不等對手出招。回合序號 `turn` 在每次結算（含倒下後的替換）加 1；50 回合上限不計替換。
+- 捕捉成功不給經驗與金幣。
+- 捕捉率：`基礎率 × (1 - 0.7 × hp/maxHp)`，有異常狀態再 ×1.3，上限 0.95。
+
+### 遭遇來源
+
+| 來源 | 規則 |
+|---|---|
+| QR 掃描 | 怪獸由 QR 決定。等級為隊伍最高等級 -2 到 +1，最低 2。每天最多 30 次新 QR。 |
+| 已掃過的 QR | 未捕捉可再挑戰。已捕捉則成為訓練對手，不可再捕捉。每個 QR 每天一次。 |
+| 草叢 | 每步 12% 遇敵，等級 2 到 6，隨機 genome，稀有度最高 rare，可捕捉。 |
+| 訓練家 | 3 位，分別有 1 隻 Lv.5、2 隻 Lv.10、3 隻 Lv.18。首勝另有獎金 100／250／600，可重複挑戰。 |
+| PvP | 房號或快速配對。雙方等級統一為 25，HP 全滿，戰後不影響存檔 HP。 |
+
+全隊倒下時送回治療所並補滿，損失 10% 金幣，不會失去怪獸。
+每日計數以 Asia/Taipei 日期計算，由伺服器判定。
+
+### 經濟
+
+新玩家：200 金幣、3 藥水、5 封印框、1 隻自選 Lv.5 初始怪獸（火、水、木各一，固定 genome）。
+藥水 50 金幣（回復 40% HP），封印框 80 金幣。治療免費。野生勝利 `20+5×等級`，訓練家為其 3 倍（取對方最高等級），PvP 勝 100、敗 30、平手雙方各 30 且不計勝敗（每天最多 10 場有獎勵）。
+
+## 5. 畫面
+
+邏輯解析度 360×640，等比縮放置中。整數縮放像素圖，關閉平滑處理。支援觸控與鍵盤（方向鍵或 WASD、Enter/Z 確認、Esc/X 取消）。
+
+| 場景 | 內容 |
+|---|---|
+| Title | 動態背景、標誌、開始或繼續、語言切換 |
+| Intro | 博士對話，取名，三選一初始怪獸並看得到能力與屬性 |
+| Town | 走動地圖：治療所、商店、對戰塔、草叢、3 位訓練家、NPC。有碰撞、轉向、走路動畫、鏡頭跟隨。左下虛擬方向鍵，右下 A 鍵，中央明顯的「掃描」鍵 |
+| Scan | 相機預覽加動態定位框、選擇圖片、手動輸入文字、範例 QR |
+| Battle | 敵右上、我左下、雙方血條、我方能量、訊息框、2×2 指令選單、招式選單顯示屬性、威力、能量與剋制提示 |
+| Party | 隊伍 3 格與倉庫，查看詳細、換位、命名、放生（要確認，至少保留 1 隻） |
+| Dex | 已遇見與捕捉的 QR 怪獸，未捕捉顯示剪影 |
+| Shop | 商品、持有數、金幣 |
+| Lobby | 建立房間（顯示 5 碼房號）、輸入房號、快速配對、等待動畫 |
+
+### 遊戲感最低標準
+
+- 遇敵有閃爍轉場，雙方滑入，怪獸待機會呼吸起伏。
+- 每個屬性有自己的粒子效果。命中有閃白、震動、頓幀，傷害數字彈出，血條平滑減少。
+- 捕捉：定位框飛出、收縮、晃動 1 到 3 次，成功時化為 QR 圖樣。
+- 升級顯示能力前後對照，進化有完整演出。
+- 音效與兩首 8-bit 風原創循環音樂（小鎮、戰鬥）由 WebAudio 合成，可靜音，設定會保存。
+- 對話逐字顯示，可點擊跳過。所有等待都有可見回饋，斷線有提示並自動重連。
+
+### 怪獸外觀產生器
+
+`sprites/` 以 genome 決定部件：身體（至少 6 種）、耳角、眼、嘴、尾、翅或背刺、花紋、配色。48×48 像素，有深色外框、三階明暗、正面與背面兩個視角。三個進化階段共用特徵。
+
+正面必須一眼看得出是有臉有肢體的生物，不能像隨機雜訊。legendary 有閃光。另提供 `/gallery.html` 顯示 60 隻供人工審查。
+
+## 6. 協定
+
+型別以 `shared/protocol.ts` 為準，伺服器在邊界驗證所有輸入。
+
+REST（除建立外需 `Authorization: Bearer <id>.<secret>`）：
+
+| 方法 | 路徑 | 用途 |
+|---|---|---|
+| GET | `/api/health` | 健康檢查 |
+| POST | `/api/players` `{name, starter}` | 建立訪客，回傳 token 與存檔 |
+| GET | `/api/me` | 讀取存檔 |
+| POST | `/api/heal`、`/api/shop` `{item, qty}`、`/api/party` `{ids}` | 小鎮操作 |
+| POST | `/api/monsters/:id/nickname`、`/api/monsters/:id/release` | 怪獸管理 |
+
+WebSocket `/ws`：
+
+- 客戶端：`auth`、`battle.start`（`scan{genome}`、`grass`、`trainer{id}`）、`pvp.create`、`pvp.join{code}`、`pvp.quick`、`pvp.cancel`、`battle.action{battleId, turn, action}`。
+- 伺服器：`ready`、`pvp.waiting{code}`、`battle.state{view}`、`battle.turn{events, view}`、`battle.end{result, rewards, player}`、`error{code}`。
+
+規則：
+- `view` 只包含玩家有權知道的資訊，不送對手未上場怪獸的細節與已選行動。
+- `turn` 不符的行動會被拒絕，重送不會重複結算。獎勵在結束時以一次 `store.update` 寫入。
+- 掃描紀錄與每日次數在戰鬥結束時寫入；作廢或因重啟消失的戰鬥不計。
+- 等待 PvP 對手時不能開始其他戰鬥，但可使用小鎮操作；斷線即取消等待。
+- 同一帳號在別處連線時，舊連線以 close code 4000 關閉，客戶端不應自動重連。
+- 一位玩家同時只有一場戰鬥。重連後以 `battle.state` 恢復。戰鬥中 REST 變更隊伍或物品回傳 409。
+- PvP 每回合 30 秒，逾時由系統選撞擊。斷線超過 30 秒判負。PvE 斷線 5 分鐘後作廢。
+- 伺服器重啟時戰鬥消失，存檔保持戰前狀態。客戶端返回小鎮並提示。
+
+token secret 為 32 bytes 亂數，伺服器只存 SHA-256。每 IP 限制建立玩家與請求頻率，WS 限制訊息大小與頻率。
+
+## 7. 語言
+
+保留 zh-TW（預設）、en、ja。文字以型別化 key 管理，缺漏翻譯在型別檢查時失敗。
+
+## 8. 驗收
+
+- `npm test`：規則、存檔、房間、協定的行為測試。
+- `npm run typecheck`、`npm run build`。
+- `npm run smoke`：啟動真實伺服器，機器人透過 REST/WS 完成建立、掃描、捕捉、升級、治療、購物，以及兩人 PvP 與重連。
+- `npm run e2e`：Playwright 以手機尺寸走過主要畫面並截圖，瀏覽器 console 不得有錯誤。
+- 平衡模擬：同等級同稀有度的隨機對戰，中位長度為 4 到 9 回合。初始怪獸對 Lv.2 到 Lv.6 草叢怪的勝率高於 75%。
+
+## 9. 里程碑
+
+1. **M1 規則與伺服器**：移除 v1、建立 workspaces、shared、server、測試、smoke。
+2. **M2 單人遊戲**：外觀產生器與 gallery、全部單人場景、音效、e2e。
+3. **M3 連線與打磨**：PvP 畫面、重連、三語言、手機操作、README、Dockerfile。
+4. **M4 部署**：Cloud Run 與 Firestore 專用 database，線上驗證。
+
+## 10. POC 不做
+
+帳號登入與跨裝置轉移、交易、排行榜、公會、付費、推播、多區域、水平擴充。
+
+已知限制：玩家能自行產生 QR 尋找傳說怪。POC 只用每日上限減緩，正式版可加入地點或活動簽章 QR。訪客 token 存在瀏覽器，清除網站資料就會失去進度。

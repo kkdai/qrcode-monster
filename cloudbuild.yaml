@@ -1,38 +1,17 @@
-# Google Cloud Build configuration
-# This file is used when deploying from GitHub to Cloud Run
+# Builds the image and pushes it. scripts/deploy.sh then deploys it with the caller's own permissions,
+# so the Cloud Build account never needs rights over Cloud Run.
+substitutions:
+  _REGION: asia-east1
+  _TAG: ${BUILD_ID}
+  _IMAGE: ${_REGION}-docker.pkg.dev/${PROJECT_ID}/qrcode-monster/server
 
 steps:
-  # Build the container image
-  - name: 'gcr.io/cloud-builders/docker'
-    args: ['build', '-t', 'gcr.io/$PROJECT_ID/qrcode-monster:$COMMIT_SHA', '.']
-
-  # Push the container image to Container Registry
-  - name: 'gcr.io/cloud-builders/docker'
-    args: ['push', 'gcr.io/$PROJECT_ID/qrcode-monster:$COMMIT_SHA']
-
-  # Deploy container image to Cloud Run
-  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
-    entrypoint: gcloud
-    args:
-      - 'run'
-      - 'deploy'
-      - 'qrcode-monster'
-      - '--image'
-      - 'gcr.io/$PROJECT_ID/qrcode-monster:$COMMIT_SHA'
-      - '--region'
-      - 'asia-east1'  # 台灣區域，可依需求更改
-      - '--platform'
-      - 'managed'
-      - '--allow-unauthenticated'  # 允許公開存取
-      - '--port'
-      - '8080'
-      - '--set-env-vars'
-      - 'NODE_ENV=production'
+  - name: gcr.io/cloud-builders/docker
+    args: [build, -t, '${_IMAGE}:${_TAG}', .]
 
 images:
-  - 'gcr.io/$PROJECT_ID/qrcode-monster:$COMMIT_SHA'
+  - ${_IMAGE}:${_TAG}
 
-# Build configuration
 options:
-  machineType: 'N1_HIGHCPU_8'
+  dynamicSubstitutions: true
   logging: CLOUD_LOGGING_ONLY

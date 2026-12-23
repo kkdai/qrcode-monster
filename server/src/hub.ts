@@ -1,0 +1,287 @@
+import { randomInt as cryptoInt, randomUUID } from 'node:crypto'
+import {
+  PVP_LEVEL,
+  createBattle,
+  createRng,
+  type Action,
+  type BattleSource,
+  type BattleState,
+  type ClientMessage,
+  type PlayerSave,
+  type Rng,
+  type ServerMessage,
+  type TeamInit,
+} from '@qrm/shared'
+import type { Config } from './config.ts'
+import { planEncounter, resultFor, settleEncounter, type Encounter } from './encounters.ts'
+import { GameError } from './errors.ts'
+import { partyOf, publicPlayer, settlePvp } from './game.ts'
+import { BattleRoom } from './rooms.ts'
+import type { Store } from './store/types.ts'
+
+export interface Connection {
+  send(message: ServerMessage): void
+  close(): void
+}
+
+/** What a waiting player will be matched with. */
+type Queue = { type: 'room'; code: string } | { type: 'quick' } | { type: 'rematch'; foeId: string }
+type Waiting = { playerId: string; queue: Queue }
+type BattleEnd = Extract<ServerMessage, { type: 'battle.end' }>
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const newCode = () => Array.from({ length: 5 }, () => CODE_ALPHABET[cryptoInt(CODE_ALPHABET.length)]).join('')
+
+function teamFor(player: PlayerSave, pvp: boolean): TeamInit {
+  return {
+    name: player.name,
+    ...(pvp ? {} : { items: player.items }),
+    members: partyOf(player).map(({ id, genome, level, nickname, hp }) => ({
+      id,
+      genome,
+      ...(nickname ? { nickname } : {}),
+      ...(pvp ? { level: PVP_LEVEL } : { level, hp }),
+    })),
+  }
+}
+
+/** Who is connected, who is waiting for an opponent, and who is in which battle. */
+export class Hub {
+  private readonly config: Config
+  private readonly store: Store
+  private readonly connections = new Map<string, Connection>()
+  private readonly rooms = new Map<string, BattleRoom>()
+  /** Players whose battle is being set up. Claimed synchronously so two starts cannot both pass. */
+  private readonly starting = new Set<string>()
+  private waiting: Waiting[] = []
+  /** Who each player just fought. A rematch needs the pairing to still hold both ways. */
+  private readonly lastFoe = new Map<string, string>()
+  /** PvP results that ended while their player was disconnected, delivered on the next connect. */
+  private readonly missed = new Map<string, BattleEnd>()
+  private readonly rng: () => Rng
+
+  constructor(config: Config, store: Store) {
+    this.config = config
+    this.store = store
+    const seeds = config.seed === null ? null : createRng(config.seed)
+    this.rng = () => createRng(seeds ? seeds() * 2 ** 32 : cryptoInt(2 ** 32))
+  }
+
+  inBattle(playerId: string) {
+    return this.rooms.has(playerId) || this.starting.has(playerId)
+  }
+
+  async attach(playerId: string, connection: Connection) {
+    const previous = this.connections.get(playerId)
+    this.connections.set(playerId, connection)
+    this.stopWaiting(playerId)
+    previous?.close()
+    const player = await this.store.get(playerId)
+    if (!player || this.connections.get(playerId) !== connection) return
+    const room = this.rooms.get(playerId)
+    // Ahead of `ready`, so a client still showing that battle reads the result and not its absence.
+    const result = this.missed.get(playerId)
+    if (result) {
+      this.missed.delete(playerId)
+      connection.send(result)
+    }
+    connection.send({ type: 'ready', player: publicPlayer(player), battleId: room?.id ?? null })
+    room?.reconnect(playerId)
+  }
+
+  detach(playerId: string, connection: Connection) {
+    if (this.connections.get(playerId) !== connection) return
+    this.connections.delete(playerId)
+    this.stopWaiting(playerId)
+    this.forgetFoe(playerId)
+    this.rooms.get(playerId)?.disconnect(playerId)
+  }
+
+  async handle(playerId: string, message: Exclude<ClientMessage, { type: 'auth' }>) {
+    switch (message.type) {
+      case 'battle.start':
+        return this.startEncounter(playerId, message.source)
+      case 'battle.action':
+        return this.act(playerId, message.battleId, message.turn, message.action)
+      case 'pvp.create':
+        return this.wait(playerId, { type: 'room', code: newCode() })
+      case 'pvp.join': {
+        const host = this.waiting.find(
+          (entry) => entry.queue.type === 'room' && entry.queue.code === message.code && entry.playerId !== playerId,
+        )
+        if (!host) throw new GameError('room_not_found')
+        return this.startPvp(host.playerId, playerId)
+      }
+      case 'pvp.quick': {
+        const other = this.waiting.find((entry) => entry.queue.type === 'quick' && entry.playerId !== playerId)
+        return other ? this.startPvp(other.playerId, playerId) : this.wait(playerId, { type: 'quick' })
+      }
+      case 'pvp.cancel':
+        this.stopWaiting(playerId)
+        this.forgetFoe(playerId)
+        return this.send(playerId, { type: 'pvp.cancelled' })
+      case 'pvp.rematch':
+        return this.rematch(playerId)
+    }
+  }
+
+  close() {
+    for (const room of this.rooms.values()) room.dispose()
+    this.rooms.clear()
+    // Sockets are dropped by the WebSocket layer: closing them here would tell clients they were replaced.
+    this.connections.clear()
+  }
+
+  private send(playerId: string, message: ServerMessage) {
+    this.connections.get(playerId)?.send(message)
+  }
+
+  private stopWaiting(playerId: string) {
+    this.waiting = this.waiting.filter((entry) => entry.playerId !== playerId)
+  }
+
+  private wait(playerId: string, queue: Queue) {
+    if (this.inBattle(playerId)) throw new GameError('busy')
+    this.stopWaiting(playerId)
+    this.waiting.push({ playerId, queue })
+    this.send(playerId, { type: 'pvp.waiting', code: queue.type === 'room' ? queue.code : null })
+  }
+
+  private rematch(playerId: string) {
+    const foeId = this.lastFoe.get(playerId)
+    if (!foeId || this.lastFoe.get(foeId) !== playerId) throw new GameError('foe_left')
+    const asked = this.waiting.some(
+      (entry) => entry.playerId === foeId && entry.queue.type === 'rematch' && entry.queue.foeId === playerId,
+    )
+    if (asked) return this.startPvp(foeId, playerId)
+    this.wait(playerId, { type: 'rematch', foeId })
+    this.send(foeId, { type: 'pvp.offer' })
+  }
+
+  /** Leaving the result screen ends the chance of a rematch, and the other side hears about it. */
+  private forgetFoe(playerId: string) {
+    const foeId = this.lastFoe.get(playerId)
+    if (!foeId) return
+    this.lastFoe.delete(playerId)
+    if (this.lastFoe.get(foeId) !== playerId) return
+    this.lastFoe.delete(foeId)
+    if (this.waiting.some((entry) => entry.playerId === foeId && entry.queue.type === 'rematch')) this.stopWaiting(foeId)
+    this.send(foeId, { type: 'error', code: 'foe_left' })
+  }
+
+  private act(playerId: string, battleId: string, turn: number, action: Action) {
+    const room = this.rooms.get(playerId)
+    if (!room || room.id !== battleId) throw new GameError('not_in_battle')
+    const error = room.submit(playerId, turn, action)
+    if (error) throw new GameError(error)
+  }
+
+  /** A read ordered after every write already in flight. */
+  private snapshot(playerId: string) {
+    return this.store.update(playerId, (player) => structuredClone(player))
+  }
+
+  private async startEncounter(playerId: string, source: BattleSource) {
+    if (this.inBattle(playerId) || this.waiting.some((entry) => entry.playerId === playerId)) throw new GameError('busy')
+    this.starting.add(playerId)
+    try {
+      const player = await this.snapshot(playerId)
+      const rng = this.rng()
+      const encounter = planEncounter(player, source, this.config.now(), rng)
+      const team = teamFor(player, false)
+      if (team.members.every((member) => member.hp === 0)) throw new GameError('party_fainted')
+      const state = createBattle({
+        kind: encounter.kind,
+        captureBlock: encounter.captureBlock,
+        teams: [team, encounter.foe],
+      })
+      this.open([playerId, null], state, rng, (final) => this.settlePve(playerId, encounter, final))
+    } finally {
+      this.starting.delete(playerId)
+    }
+  }
+
+  private async startPvp(hostId: string, guestId: string) {
+    if (this.inBattle(guestId)) throw new GameError('busy')
+    const ids = [hostId, guestId] as const
+    this.stopWaiting(hostId)
+    this.stopWaiting(guestId)
+    for (const id of ids) {
+      this.starting.add(id)
+      this.lastFoe.delete(id)
+      this.missed.delete(id)
+    }
+    try {
+      const [host, guest] = await Promise.all([this.snapshot(hostId), this.snapshot(guestId)])
+      const state = createBattle({ kind: 'pvp', teams: [teamFor(host, true), teamFor(guest, true)] })
+      this.open([hostId, guestId], state, this.rng(), (final) => this.settleMatch(ids, final))
+    } catch (error) {
+      this.send(hostId, { type: 'error', code: 'server_error' })
+      throw error
+    } finally {
+      for (const id of ids) this.starting.delete(id)
+    }
+  }
+
+  private open(
+    players: [string, string | null],
+    state: BattleState,
+    rng: Rng,
+    settle: (state: BattleState) => Promise<void>,
+  ) {
+    const pvp = players[1] !== null
+    const seated = players.filter((id) => id !== null)
+    const room = new BattleRoom({
+      id: randomUUID(),
+      state,
+      players,
+      rng,
+      turnMs: pvp ? this.config.pvpTurnMs : null,
+      disconnectMs: pvp ? this.config.pvpDisconnectMs : this.config.pveDisconnectMs,
+      send: (playerId, message) => this.send(playerId, message),
+      settle,
+      closed: () => {
+        for (const id of seated) if (this.rooms.get(id) === room) this.rooms.delete(id)
+      },
+    })
+    for (const id of seated) this.rooms.set(id, room)
+    room.start()
+    for (const id of seated) if (!this.connections.has(id)) room.disconnect(id)
+  }
+
+  private async settlePve(playerId: string, encounter: Encounter, state: BattleState) {
+    const caughtId = randomUUID()
+    const { rewards, player } = await this.store.update(playerId, (draft) => ({
+      rewards: settleEncounter(draft, encounter, state, this.config.now(), caughtId),
+      player: publicPlayer(draft),
+    }))
+    this.release(playerId)
+    this.send(playerId, { type: 'battle.end', result: resultFor(state, 0), rewards, player })
+  }
+
+  private async settleMatch(ids: readonly [string, string], state: BattleState) {
+    // Recorded before either side hears the result, so an immediate rematch request finds it.
+    ids.forEach((id, index) => {
+      if (this.connections.has(id)) this.lastFoe.set(id, ids[index === 0 ? 1 : 0])
+    })
+    await Promise.all(
+      ids.map(async (playerId, index) => {
+        const result = resultFor(state, index === 0 ? 0 : 1) as 'win' | 'lose' | 'draw'
+        const { coins, player } = await this.store.update(playerId, (draft) => ({
+          coins: settlePvp(draft, result, this.config.now()),
+          player: publicPlayer(draft),
+        }))
+        this.release(playerId)
+        const rewards = { coins, whiteout: null, growth: [], caught: null, firstClear: false }
+        const end: BattleEnd = { type: 'battle.end', result, rewards, player }
+        if (this.connections.has(playerId)) this.send(playerId, end)
+        else this.missed.set(playerId, end)
+      }),
+    )
+  }
+
+  /** Frees the player before they hear the battle ended, so their next request is not rejected. */
+  private release(playerId: string) {
+    this.rooms.delete(playerId)
+  }
+}

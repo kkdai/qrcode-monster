@@ -1,0 +1,330 @@
+import { moveOf, type Action, type BattleEvent, type BattleView, type Element, type Side } from '@qrm/shared'
+import { app, type BattleMessage } from '../app.ts'
+import { sound } from '../audio.ts'
+import { errorText, t, trainerName } from '../i18n.ts'
+import { BaseScene, SAFE } from '../ui/base.ts'
+import { say, toast } from '../ui/dialog.ts'
+import { burst, impact, popNumber, qrTexture } from '../ui/fx.ts'
+import { moveName } from '../ui/monster-info.ts'
+import { fadeIn, goTo, loading } from '../ui/screen.ts'
+import { COLORS, drawPanel, label, wait } from '../ui/widgets.ts'
+import { Actor, DROP, LAYOUTS, type ActorInfo } from './battle-actor.ts'
+import { arena } from './battle-arena.ts'
+import { BattleMenu } from './battle-menu.ts'
+import { PvpHud } from './battle-pvp.ts'
+import { showMatchResults, showResults } from './battle-results.ts'
+
+const ownInfo = (fighter: BattleView['you']['party'][number]) => ({
+  ...fighter,
+  ailment: fighter.ailment?.kind ?? null,
+  buff: fighter.buff?.kind ?? null,
+})
+
+/** Plays back what the server reports. It never computes an outcome itself. */
+export class BattleScene extends BaseScene {
+  private you!: Actor
+  private foe!: Actor
+  private menu!: BattleMenu
+  private message!: Phaser.GameObjects.Text
+  private dots!: Phaser.GameObjects.Graphics
+  private view: BattleView | null = null
+  private moveElement: Element | 'none' = 'none'
+  /** Bumped when the scene starts or stops, so a pump left from an earlier battle gives up. */
+  private run = 0
+  private pvp: PvpHud | null = null
+  /** Which choice the menu is showing, so an unrelated update leaves it where the player put it. */
+  private offered: string | null = null
+  private stopLoading: (() => void) | null = null
+
+  constructor() {
+    super('battle')
+  }
+
+  create() {
+    fadeIn(this)
+    sound.music('battle')
+    this.view = null
+    this.pvp = null
+    this.offered = null
+    const run = ++this.run
+    this.onShutdown(() => this.run++)
+    this.stopLoading = loading(this)
+    void this.pump(run)
+  }
+
+  update() {
+    this.pvp?.tick()
+  }
+
+  private build(view: BattleView) {
+    arena(this, view.kind)
+    this.foe = new Actor(this, 'foe')
+    this.you = new Actor(this, 'you')
+    this.dots = this.add.graphics()
+    const box = this.add.graphics()
+    drawPanel(box, 8, SAFE.top + 10, 344, 54, COLORS.panel, COLORS.ink)
+    this.message = label(this, 20, SAFE.top + 18, '', { size: 14, wrap: 320 })
+    this.menu = new BattleMenu(
+      this,
+      (action) => this.choose(action),
+      (text) => this.message.setText(text),
+    )
+    if (view.kind === 'pvp') this.pvp = new PvpHud(this, view.foe.name)
+  }
+
+  private async pump(run: number) {
+    while (run === this.run) {
+      const message = await app.battle.next()
+      if (run !== this.run) return
+      await this.handle(message)
+    }
+  }
+
+  private async handle(message: BattleMessage) {
+    switch (message.type) {
+      case 'battle.state':
+        this.pvp?.sync(message.view, message.at)
+        if (!this.view) await this.open(message.view, message.at)
+        else await this.apply(message.view)
+        return this.offer()
+      case 'battle.turn':
+        this.pvp?.sync(message.view, message.at)
+        if (!this.view) await this.open(message.view, message.at)
+        this.hideMenu()
+        for (const event of message.events) {
+          // A slow or backgrounded device skips to the present once a newer turn has arrived.
+          if (app.battle.some((next) => next.type === 'battle.turn')) break
+          await this.play(event)
+        }
+        await this.apply(message.view)
+        return this.offer()
+      case 'battle.end': {
+        const kind = this.view?.kind
+        if (this.view) this.hideMenu()
+        this.stopLoading?.()
+        this.pvp?.stop()
+        if (kind === 'pvp') return showMatchResults(this, message.result, message.rewards, message.player)
+        await showResults(this, message.result, message.rewards, message.player, (text) => this.tell(text))
+        // A lost party wakes up at the clinic.
+        if (message.rewards.whiteout !== null) localStorage.removeItem('qrm.position')
+        return goTo(this, 'town')
+      }
+      case 'rejected':
+        toast(this, errorText(message.code))
+        this.offered = null
+        return this.offer()
+      case 'abort':
+        if (this.view) this.hideMenu()
+        this.stopLoading?.()
+        app.notice = message.notice
+        await app.refresh().catch(() => {})
+        return goTo(this, 'town')
+    }
+  }
+
+  private async open(view: BattleView, at: number) {
+    this.stopLoading?.()
+    this.stopLoading = null
+    this.build(view)
+    this.view = view
+    this.pvp?.sync(view, at)
+    const you = view.you.party[view.you.active]!
+    await this.foe.enter(view.foe.active)
+    this.drawDots(view)
+    const name = this.foe.displayName
+    const intro =
+      view.kind === 'wild'
+        ? t(view.captureBlock === 'already_caught' ? 'knownAppears' : 'wildAppears', { name })
+        : t('trainerSends', { trainer: this.foeName(), name })
+    await this.narrate(intro, 800)
+    await this.you.enter(ownInfo(you))
+    // Reopened while a replacement is pending: the fallen one is not standing there.
+    if (you.hp <= 0) this.you.sprite.setVisible(false)
+    if (view.foe.active.hp <= 0) this.foe.sprite.setVisible(false)
+  }
+
+  /** A player's name is shown as typed; a trainer's is looked up. */
+  private foeName() {
+    const { kind, foe } = this.view!
+    return kind === 'trainer' ? trainerName(foe.name) : foe.name
+  }
+
+  private async apply(view: BattleView) {
+    this.view = view
+    // Turns missed while disconnected arrive only as a new view, possibly with another monster out.
+    const settle = async (actor: Actor, info: ActorInfo) => {
+      const changed = actor.info.genome !== info.genome || actor.info.level !== info.level || (!actor.sprite.visible && info.hp > 0)
+      if (changed && info.hp > 0) await actor.enter(info)
+      else actor.sync(info)
+    }
+    await settle(this.you, ownInfo(view.you.party[view.you.active]!))
+    await settle(this.foe, view.foe.active)
+    this.drawDots(view)
+  }
+
+  /** Little markers under the foe card: how many of a trainer's monsters still stand. */
+  private drawDots(view: BattleView) {
+    this.dots.clear()
+    if (view.foe.size < 2) return
+    for (let i = 0; i < view.foe.size; i++) {
+      this.dots.fillStyle(COLORS.ink).fillCircle(20 + i * 18, SAFE.top + 144, 7)
+      this.dots.fillStyle(i < view.foe.standing ? COLORS.red : COLORS.grey).fillCircle(20 + i * 18, SAFE.top + 144, 5)
+    }
+  }
+
+  private hideMenu() {
+    this.menu.clear()
+    this.offered = null
+  }
+
+  private offer() {
+    const view = this.view!
+    if (view.phase === 'over') return
+    const key = `${view.turn}|${view.phase}|${view.submitted}`
+    if (key === this.offered) return
+    this.offered = key
+    if (view.submitted || view.actions.length === 0) {
+      this.message.setText(this.waitingText())
+      this.menu.showWaiting(view)
+    } else this.menu.show(view)
+  }
+
+  private waitingText() {
+    return t(this.view!.kind === 'pvp' ? 'waitingFoe' : 'waiting')
+  }
+
+  private choose(action: Action) {
+    const view = this.view!
+    this.hideMenu()
+    this.message.setText(this.waitingText())
+    if (!app.send({ type: 'battle.action', battleId: view.battleId, turn: view.turn, action })) {
+      // The socket is down; the state sent after reconnecting restores the menu.
+      this.message.setText(t('connecting'))
+    }
+  }
+
+  private async narrate(text: string, ms = 620) {
+    this.message.setText(text)
+    await wait(this, ms)
+  }
+
+  /** A message the player dismisses, used for results. */
+  private tell(text: string) {
+    return say(this, text)
+  }
+
+  private actor(side: Side) {
+    return side === this.view!.side ? this.you : this.foe
+  }
+
+  private async play(event: BattleEvent) {
+    if (event.type === 'capture') return this.capture(event.success, event.shakes)
+    const actor = this.actor(event.side)
+    const name = event.type === 'switch' ? '' : actor.displayName
+    switch (event.type) {
+      case 'switch': {
+        await actor.enter({ genome: event.genome, level: event.level, ...(event.nickname ? { nickname: event.nickname } : {}), hp: event.hp, ailment: null, buff: null })
+        const entered = actor.displayName
+        return this.narrate(
+          actor === this.you ? t('go', { name: entered }) : t('trainerSends', { trainer: this.foeName(), name: entered }),
+        )
+      }
+      case 'move':
+        this.moveElement = moveOf(event.move).element ?? 'none'
+        this.message.setText(t('used', { name, move: moveName(event.move) }))
+        if (moveOf(event.move).power > 0) await actor.lunge()
+        else burst(this, ...actor.centre, this.moveElement)
+        return wait(this, 260)
+      case 'damage': {
+        const strong = event.effectiveness > 1 || event.crit
+        burst(this, ...actor.centre, this.moveElement)
+        sound.play(strong ? 'super' : 'hit')
+        await impact(this, actor.sprite, strong)
+        popNumber(this, ...actor.centre, String(event.amount), strong ? 0xffd23c : 0xffffff)
+        actor.setHp(event.hp)
+        const notes = [event.crit ? t('crit') : '', event.effectiveness > 1 ? t('effStrong') : event.effectiveness < 1 ? t('effWeak') : '', event.shielded ? t('shielded') : ''].filter(Boolean)
+        if (event.shielded) actor.setStatus('shield', false)
+        if (notes.length) return this.narrate(notes.join(' '), 700)
+        return wait(this, 420)
+      }
+      case 'heal':
+        burst(this, ...actor.centre, 'heal')
+        sound.play('heal')
+        popNumber(this, ...actor.centre, `+${event.amount}`, 0x7cf09a)
+        actor.setHp(event.hp)
+        return this.narrate(t('healed', { name, n: event.amount }))
+      case 'burnDamage':
+        burst(this, ...actor.centre, 'fire')
+        sound.play('hit')
+        popNumber(this, ...actor.centre, String(event.amount), 0xff8a4a)
+        actor.setHp(event.hp)
+        return this.narrate(t('burnHurt', { name }))
+      case 'status':
+        actor.setStatus(event.kind, true)
+        burst(this, ...actor.centre, event.kind === 'burn' ? 'fire' : event.kind === 'paralyze' ? 'electric' : event.kind === 'regen' ? 'heal' : 'water')
+        return this.narrate(t(`st_${event.kind}`, { name }))
+      case 'expire':
+        actor.setStatus(event.kind, false)
+        return this.narrate(t('expired', { name, status: t(event.kind) }), 450)
+      case 'paralyzed':
+        burst(this, ...actor.centre, 'electric')
+        return this.narrate(t('paralyzed', { name }))
+      case 'faint':
+        sound.play('faint')
+        await actor.faint()
+        return this.narrate(t('fainted', { name }))
+      case 'run':
+        sound.play('cancel')
+        return this.narrate(t('ranAway'))
+      case 'forfeit':
+        return
+    }
+  }
+
+  /** The seal frame flies over, closes round the target and shakes before the verdict. */
+  private async capture(success: boolean, shakes: number) {
+    const [x, y] = this.foe.centre
+    this.message.setText(t('throwCapsule'))
+    const frame = this.add.container(70, DROP.you + 420).setDepth(25)
+    const g = this.add.graphics()
+    for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1]] as const) {
+      g.fillStyle(COLORS.ink).fillRect(dx * 22 - 11, dy * 22 - 11, 22, 22)
+      g.fillStyle(0xffe27a).fillRect(dx * 22 - 8, dy * 22 - 8, 16, 16)
+      g.fillStyle(COLORS.ink).fillRect(dx * 22 - 4, dy * 22 - 4, 8, 8)
+    }
+    g.lineStyle(3, 0xffe27a).strokeRect(-36, -36, 72, 72)
+    frame.add(g)
+    sound.play('throw')
+    const tween = (config: Omit<Phaser.Types.Tweens.TweenBuilderConfig, 'targets'>, targets: object = frame) =>
+      new Promise<void>((done) => this.tweens.add({ ...config, targets, onComplete: () => done() }))
+    await tween({ x, y, angle: 360, scale: 2.2, duration: 420, ease: 'Quad.out' })
+    this.foe.sprite.setTintFill(0xffe27a)
+    await Promise.all([
+      tween({ scale: 0.7, duration: 420, ease: 'Back.in' }),
+      tween({ scaleX: 0, scaleY: 0, alpha: 0.3, duration: 420, ease: 'Quad.in' }, this.foe.sprite),
+    ])
+    for (let i = 0; i < shakes; i++) {
+      await wait(this, 260)
+      sound.play('shake')
+      await tween({ angle: { from: -22, to: 22 }, duration: 90, yoyo: true, repeat: 1 })
+      frame.setAngle(0)
+    }
+    await wait(this, 300)
+    if (success) {
+      sound.play('catch')
+      const code = this.add.image(x, y, qrTexture(this)).setScale(1).setDepth(26)
+      burst(this, x, y, 'none', 27)
+      frame.destroy()
+      await tween({ scale: 5, duration: 260, ease: 'Back.out' }, code)
+      await this.narrate(t('captured', { name: this.foe.displayName }), 900)
+      await tween({ alpha: 0, scale: 7, duration: 250 }, code)
+      code.destroy()
+      return
+    }
+    frame.destroy()
+    burst(this, x, y, 'none', 27)
+    this.foe.sprite.clearTint()
+    await tween({ scaleX: LAYOUTS.foe.sprite.scale, scaleY: LAYOUTS.foe.sprite.scale, alpha: 1, duration: 220, ease: 'Back.out' }, this.foe.sprite)
+    await this.narrate(t('brokeFree', { name: this.foe.displayName }))
+  }
+}
