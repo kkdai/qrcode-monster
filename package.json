@@ -21,6 +21,7 @@
     "e2e": "npm run build && node e2e/run.ts"
   },
   "devDependencies": {
+    "@types/compression": "^1.8.1",
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.5",
     "@types/pngjs": "^6.0.5",

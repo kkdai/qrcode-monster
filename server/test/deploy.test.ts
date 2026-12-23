@@ -54,6 +54,18 @@ describe('response headers', () => {
     expect(await cache('/index.html')).toBe('no-cache')
     expect(await cache('/api/health')).toBe('no-store')
   })
+
+  it('compresses client files for browsers that accept it', async () => {
+    const get = await withClient()
+    const source = 'monster();'.repeat(1000)
+    await writeFile(join(temp!, 'assets', 'big-Ab12Cd34.js'), source)
+    const packed = await get('/assets/big-Ab12Cd34.js')
+    expect(packed.headers.get('content-encoding')).toMatch(/^(br|gzip)$/)
+    expect(packed.headers.get('vary')).toMatch(/accept-encoding/i)
+    expect(await packed.text()).toBe(source)
+    const plain = await fetch(`${server!.base}/assets/big-Ab12Cd34.js`, { headers: { 'accept-encoding': 'identity' } })
+    expect(plain.headers.get('content-encoding')).toBeNull()
+  })
 })
 
 describe('shutdown', () => {
