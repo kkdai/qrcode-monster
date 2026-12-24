@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,13 +9,17 @@ import {
   dayOf,
   familyGenome,
   statsOf,
+  type BackupResponse,
   type BattleView,
   type CreatePlayerResponse,
   type PlayerSave,
+  type PublicPlayer,
+  type RestoreResponse,
 } from '../../shared/src/index.ts'
 import { formatStatsTable, loadRecentStats, retentionText } from '../../scripts/stats.ts'
 import { startServer } from '../src/app.ts'
 import { loadConfig } from '../src/config.ts'
+import { publicPlayer } from '../src/game.ts'
 import { DailyStatsTracker } from '../src/stats.ts'
 import { FileStore } from '../src/store/file.ts'
 import { FirestoreStore } from '../src/store/firestore.ts'
@@ -326,5 +331,126 @@ describe('anonymous daily stats', () => {
     expect(table).toContain('50.0%')
     expect(table).toContain('2026-05-14')
     expect(table).toContain('Total')
+  })
+
+  it('still lets a player sign in when markSeen store.update fails', async () => {
+    let failUpdates = true
+    const wrap = (inner: Store): Store => ({
+      create: (p) => inner.create(p),
+      get: (id) => inner.get(id),
+      addStats: (day, delta) => inner.addStats(day, delta),
+      getStats: (day) => inner.getStats(day),
+      async update(id, change) {
+        if (failUpdates) throw new Error('firestore unavailable')
+        return inner.update(id, change)
+      },
+    })
+    server = await testServer({}, wrap)
+    const { token, player } = await server.createPlayer('Mei', 'fire')
+    const client = await server.connect(token)
+    const ready = await client.next('ready')
+    expect(ready.player).toEqual(player)
+    failUpdates = false
+    client.close()
+  })
+
+  it('keeps restore token protection when a restore races with markSeen in hub.attach', async () => {
+    let pauseFirstUpdate = true
+    let hitUpdate!: () => void
+    let releaseUpdate!: () => void
+    const paused = new Promise<void>((done) => (hitUpdate = done))
+    const released = new Promise<void>((done) => (releaseUpdate = done))
+    const wrap = (inner: Store): Store => ({
+      create: (p) => inner.create(p),
+      get: (id) => inner.get(id),
+      addStats: (day, delta) => inner.addStats(day, delta),
+      getStats: (day) => inner.getStats(day),
+      async update(id, change) {
+        if (pauseFirstUpdate) {
+          pauseFirstUpdate = false
+          hitUpdate()
+          await released
+        }
+        return inner.update(id, change)
+      },
+    })
+    server = await testServer({}, wrap)
+    const { token: oldToken } = await server.createPlayer('Mina', 'water')
+    pauseFirstUpdate = false
+    const { card } = (await server.call('POST', '/api/backup', oldToken)).body as BackupResponse
+    pauseFirstUpdate = true
+
+    const oldWs = await server.connect(oldToken)
+    const oldClosed = oldWs.closeCode
+    await paused
+
+    const { token: newToken } = (
+      await server.call('POST', '/api/restore', undefined, { card, secret: randomBytes(32).toString('base64url') })
+    ).body as RestoreResponse
+    const newWs = await server.connect(newToken)
+    await newWs.next('ready')
+
+    releaseUpdate()
+    expect(await oldClosed).toBe(4000)
+    expect(oldWs.log.some((m) => m.type === 'ready')).toBe(false)
+    newWs.send({ type: 'pvp.create' })
+    expect((await newWs.next('pvp.waiting')).code).toMatch(/^[A-Z0-9]{5}$/)
+  })
+
+  it('counts backups and restores only when the token actually rotates, and omits all internal fields from publicPlayer', async () => {
+    const clock = Date.UTC(2026, 4, 20, 4, 0, 0)
+    server = await testServer({ now: () => clock, statsFlushMs: 60_000 })
+    const { id, token, player: created } = await server.createPlayer('Sora', 'wood')
+
+    const checkNoPrivateFields = (p: PublicPlayer) => {
+      expect(p).not.toHaveProperty('tokenHash')
+      expect(p).not.toHaveProperty('backupHash')
+      expect(p).not.toHaveProperty('lastSeenDay')
+    }
+    checkNoPrivateFields(created)
+
+    const ws1 = await server.connect(token)
+    checkNoPrivateFields((await ws1.next('ready')).player)
+
+    // Create a backup: backups +1, raw save now has tokenHash, backupHash, and lastSeenDay.
+    const backup = await server.call('POST', '/api/backup', token)
+    expect(backup.status).toBe(200)
+    const { card, player: backed } = backup.body as BackupResponse
+    expect(backed.hasBackup).toBe(true)
+    checkNoPrivateFields(backed)
+
+    const raw = (await server.store.get(id))!
+    expect(raw.tokenHash).toBeTruthy()
+    expect(raw.backupHash).toBeTruthy()
+    expect(raw.lastSeenDay).toBe(dayOf(clock))
+    const sanitized = publicPlayer(raw)
+    expect(sanitized.hasBackup).toBe(true)
+    checkNoPrivateFields(sanitized)
+    checkNoPrivateFields((await server.call('GET', '/api/me', token)).body.player)
+
+    // Invalid restore does not increment restores.
+    const bad = await server.call('POST', '/api/restore', undefined, {
+      card: `${id}.${randomBytes(32).toString('base64url')}`,
+      secret: randomBytes(32).toString('base64url'),
+    })
+    expect(bad.status).toBe(400)
+
+    // First valid restore rotates token: restores +1.
+    const secret = randomBytes(32).toString('base64url')
+    const first = await server.call('POST', '/api/restore', undefined, { card, secret })
+    expect(first.status).toBe(200)
+    checkNoPrivateFields((first.body as RestoreResponse).player)
+
+    // Idempotent retry with the same secret succeeds but does NOT double-count restores.
+    const retry = await server.call('POST', '/api/restore', undefined, { card, secret })
+    expect(retry.status).toBe(200)
+
+    await server.stats.flush()
+    expect(await server.store.getStats(dayOf(clock))).toMatchObject({
+      newPlayers: 1,
+      activePlayers: 1,
+      backups: 1,
+      restores: 1,
+    })
   })
 })

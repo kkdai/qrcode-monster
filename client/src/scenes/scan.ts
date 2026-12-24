@@ -2,6 +2,7 @@ import jsQR from 'jsqr'
 import { GENOME_PREFIX, type Genome } from '@qrm/shared'
 import { app } from '../app.ts'
 import { sound } from '../audio.ts'
+import { parseBackupInput } from '../backup.ts'
 import { errorText, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
 import { BOTTOM, BaseScene, SAFE, WIDTH } from '../ui/base.ts'
@@ -9,6 +10,7 @@ import { overlay, removeOverlay } from '../ui/dom.ts'
 import { say } from '../ui/dialog.ts'
 import { encounterTransition } from '../ui/fx.ts'
 import { prompt } from '../ui/input.ts'
+import { runRestoreFlow } from '../ui/restore.ts'
 import { backdrop, fadeIn, goTo, header, loading } from '../ui/screen.ts'
 import { COLORS, button, label, panel } from '../ui/widgets.ts'
 
@@ -39,6 +41,7 @@ function decode(source: CanvasImageSource, width: number, height: number, canvas
 
 export class ScanScene extends BaseScene {
   private busy = false
+  private mode: 'battle' | 'restore' = 'battle'
   private video: HTMLVideoElement | null = null
   /** The last code the server turned down. The camera still sees it, so it must not retry by itself. */
   private refused: string | null = null
@@ -47,20 +50,23 @@ export class ScanScene extends BaseScene {
     super('scan')
   }
 
-  create() {
+  create(data?: { mode?: 'battle' | 'restore' }) {
     fadeIn(this)
     this.busy = false
+    this.mode = data?.mode === 'restore' ? 'restore' : 'battle'
     this.video = null
     this.refused = null
     backdrop(this)
-    header(this, t('scanTitle'), () => goTo(this, 'town'))
+    header(this, t(this.mode === 'restore' ? 'restoreTitle' : 'scanTitle'), () => goTo(this, this.mode === 'restore' ? 'title' : 'town'))
     this.frame()
     void this.startCamera()
     this.imagePicker()
     button(this, { id: 'type', x: 184, y: BUTTONS, w: 160, h: 56, text: t('typeText'), onPress: () => void this.typeText() })
-    SAMPLES.forEach((text, index) => {
-      button(this, { id: `sample-${index + 1}`, x: 16 + index * 112, y: SAMPLE_ROW, w: 104, h: 52, size: 12, text: t('sample', { n: index + 1 }), onPress: () => void this.submit(text) })
-    })
+    if (this.mode === 'battle') {
+      SAMPLES.forEach((text, index) => {
+        button(this, { id: `sample-${index + 1}`, x: 16 + index * 112, y: SAMPLE_ROW, w: 104, h: 52, size: 12, text: t('sample', { n: index + 1 }), onPress: () => void this.submit(text) })
+      })
+    }
   }
 
   private frame() {
@@ -78,7 +84,7 @@ export class ScanScene extends BaseScene {
       g.fillRect(Math.min(cx, cx + dx * 6), Math.min(cy, cy + dy * arm), 6, arm)
     }
     this.tweens.add({ targets: g, alpha: 0.45, yoyo: true, repeat: -1, duration: 600 })
-    label(this, WIDTH / 2, VIEW.y + VIEW.h + 18, t('scanHint'), { size: 12, color: 0xcfc6ff, align: 'center' })
+    label(this, WIDTH / 2, VIEW.y + VIEW.h + 18, t(this.mode === 'restore' ? 'restoreHint' : 'scanHint'), { size: 12, color: 0xcfc6ff, align: 'center' })
   }
 
   private async startCamera() {
@@ -165,6 +171,27 @@ export class ScanScene extends BaseScene {
 
   private async submit(text: string) {
     if (this.busy) return
+    const backup = parseBackupInput(text)
+    if (backup.kind === 'valid') {
+      this.busy = true
+      let restored = false
+      try {
+        restored = await this.withoutDom(() => runRestoreFlow(this, backup.card))
+        if (!restored) this.refused = text
+      } finally {
+        if (restored) {
+          if (this.video) removeOverlay(this.video)
+          for (const element of document.querySelectorAll('.picker')) removeOverlay(element as HTMLElement)
+        }
+        this.busy = false
+      }
+      return
+    }
+    if (backup.kind === 'broken' || this.mode === 'restore' || !app.player) {
+      this.refused = text
+      await this.withoutDom(() => say(this, t('backupBroken')))
+      return
+    }
     this.busy = true
     const close = this.openModal()
     const stop = loading(this, t('summoning'))

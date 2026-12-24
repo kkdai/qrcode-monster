@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { join, sep } from 'node:path'
 import compression from 'compression'
 import express, { type ErrorRequestHandler, type Request } from 'express'
-import type { CreatePlayerResponse, DexClaimResponse, ErrorCode, PlayerResponse, PlayerSave } from '@qrm/shared'
-import { authenticate, issueCredentials } from './auth.ts'
+import type { BackupResponse, CreatePlayerResponse, DexClaimResponse, ErrorCode, PlayerResponse, PlayerSave, RestoreResponse } from '@qrm/shared'
+import { authenticate, hashSecret, issueBackup, issueCredentials, sameHash } from './auth.ts'
 import type { Config } from './config.ts'
 import { GameError } from './errors.ts'
 import { buy, claimDexMilestones, heal, newPlayer, publicPlayer, release, rename, setParty } from './game.ts'
@@ -11,7 +11,7 @@ import type { Hub } from './hub.ts'
 import { createLimiter } from './limit.ts'
 import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
-import { parseCreatePlayer, parseNickname, parseParty, parsePurchase } from './validate.ts'
+import { parseCreatePlayer, parseNickname, parseParty, parsePurchase, parseRestore } from './validate.ts'
 
 const STATUS: Partial<Record<ErrorCode, number>> = {
   unauthorized: 401,
@@ -67,6 +67,7 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
 
   const requests = createLimiter(config.requestsPerMinute, 60_000, config.now)
   const creations = createLimiter(config.createPerHour, 3_600_000, config.now)
+  const restores = createLimiter(config.restorePerHour, 3_600_000, config.now)
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (!requests(req.ip ?? '')) throw new GameError('rate_limited')
@@ -104,6 +105,42 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
 
   app.get('/api/me', async (req, res) => {
     res.json({ player: publicPlayer(await signedIn(req)) })
+  })
+  app.post('/api/backup', async (req, res) => {
+    const { id } = await signedIn(req)
+    const { card, backupHash } = issueBackup(id)
+    const player = await store.update(id, (draft) => {
+      draft.backupHash = backupHash
+      return publicPlayer(draft)
+    })
+    stats.record({ backups: 1 }, config.now())
+    res.json({ card, player } satisfies BackupResponse)
+  })
+  app.post('/api/restore', async (req, res) => {
+    if (!restores(req.ip ?? '')) throw new GameError('rate_limited')
+    const { id, code, secret } = parseRestore(req.body)
+    const codeHash = hashSecret(code)
+    const secretHash = hashSecret(secret)
+    let result: { response: RestoreResponse; rotated: boolean }
+    try {
+      result = await store.update(id, (draft) => {
+        if (sameHash(draft.tokenHash, secretHash)) {
+          return { response: { token: `${id}.${secret}`, player: publicPlayer(draft) }, rotated: false }
+        }
+        if (!draft.backupHash || !sameHash(draft.backupHash, codeHash)) {
+          throw new GameError('backup_invalid')
+        }
+        draft.tokenHash = secretHash
+        delete draft.backupHash
+        return { response: { token: `${id}.${secret}`, player: publicPlayer(draft) }, rotated: true }
+      })
+    } catch (error) {
+      if (error instanceof GameError && error.code === 'not_found') throw new GameError('backup_invalid')
+      throw error
+    }
+    if (result.rotated) stats.record({ restores: 1 }, config.now())
+    hub.kick(id, secretHash)
+    res.json(result.response)
   })
   app.post('/api/heal', async (req, res) => {
     res.json(await townAction(req, heal))

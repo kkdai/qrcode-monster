@@ -57,8 +57,8 @@ export function newPlayer(init: {
   }
 }
 
-export function publicPlayer({ tokenHash: _secret, lastSeenDay: _seen, ...player }: PlayerSave): PublicPlayer {
-  return player
+export function publicPlayer({ tokenHash: _secret, backupHash, lastSeenDay: _seen, ...player }: PlayerSave): PublicPlayer {
+  return { ...player, hasBackup: Boolean(backupHash) }
 }
 
 export interface Activity {

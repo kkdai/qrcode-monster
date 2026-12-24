@@ -27,7 +27,7 @@ await scenario(async (context) => {
       await host.game.sees(/已取消等待/)
       await host.game.shot('wait-lost')
       await offline(host, false)
-      await host.page.waitForTimeout(1500)
+      await host.game.waitOnline()
     })
     context.step('dropped while waiting')
 
@@ -48,6 +48,7 @@ await scenario(async (context) => {
       await guest.game.tap('fight')
       await guest.game.tap('move-0')
       await offline(guest, false)
+      await guest.game.waitOnline()
       await host.game.until('the warning to clear', async () => !(await host.game.texts()).some((text) => /對手斷線/.test(text)))
       await guest.game.tap('fight')
       await guest.game.tap('move-0')
@@ -63,6 +64,7 @@ await scenario(async (context) => {
       await offline(guest, true)
       await host.game.waitFor('rematch')
       await offline(guest, false)
+      await guest.game.waitOnline()
       await guest.game.waitFor('rematch')
       await guest.game.sees(/你輸了/)
       await guest.game.shot('lost-while-away')
@@ -90,7 +92,10 @@ await scenario(async (context) => {
     await whileCutOff([host, guest], async () => {
       await context.server.stop()
       await host.game.sees(/已取消等待/)
+      await guest.game.until('guest offline', async () => (await guest.game.linkState()) !== 'online')
       await context.server.start()
+      await host.game.waitOnline()
+      await guest.game.waitOnline()
       await host.game.waitFor('create')
     })
     context.step('server restarted while waiting')
@@ -101,8 +106,10 @@ await scenario(async (context) => {
     await whileCutOff([host, guest], async () => {
       await context.server.stop()
       await host.game.sees(/重新連線/)
+      await guest.game.until('guest offline', async () => (await guest.game.linkState()) !== 'online')
       await context.server.start()
       for (const player of [host, guest]) {
+        await player.game.waitOnline()
         await player.game.waitScene('town')
         await player.game.sees(/戰鬥中斷/)
         await player.game.advance('scan')

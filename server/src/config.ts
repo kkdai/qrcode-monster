@@ -15,6 +15,7 @@ export interface Config {
   authMs: number
   pingMs: number
   createPerHour: number
+  restorePerHour: number
   requestsPerMinute: number
   wsMessagesPerSecond: number
   wsConnectionsPerIp: number
@@ -45,6 +46,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     authMs: number('AUTH_MS', 10_000),
     pingMs: number('PING_MS', 15_000),
     createPerHour: number('CREATE_PER_HOUR', 20),
+    restorePerHour: number('RESTORE_PER_HOUR', 30),
     requestsPerMinute: number('REQUESTS_PER_MINUTE', 300),
     wsMessagesPerSecond: number('WS_MESSAGES_PER_SECOND', 20),
     wsConnectionsPerIp: number('WS_CONNECTIONS_PER_IP', 50),

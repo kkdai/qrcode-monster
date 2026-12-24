@@ -17,6 +17,19 @@ export interface CreatePlayerResponse {
 export interface PlayerResponse {
   player: PublicPlayer
 }
+export interface BackupResponse {
+  /** `<playerId>.<43-char base64url secret>`, shown only once on creation. */
+  card: string
+  player: PublicPlayer
+}
+export interface RestoreRequest {
+  card: string
+  secret: string
+}
+export interface RestoreResponse {
+  token: string
+  player: PublicPlayer
+}
 export interface DexClaimResponse extends PlayerResponse {
   reward: { claimed: number; coins: number; capsules: number }
 }
@@ -106,4 +119,5 @@ export type ErrorCode =
   | 'not_enough_coins'
   | 'invalid_party'
   | 'last_monster'
+  | 'backup_invalid'
   | 'server_error'

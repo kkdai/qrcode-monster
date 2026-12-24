@@ -14,6 +14,7 @@ import {
   type TeamInit,
 } from '@qrm/shared'
 import type { Config } from './config.ts'
+import { sameHash } from './auth.ts'
 import { planEncounter, resultFor, settleEncounter, type Encounter } from './encounters.ts'
 import { GameError } from './errors.ts'
 import { markSeen, partyOf, publicPlayer, settlePvp } from './game.ts'
@@ -24,6 +25,7 @@ import type { Store } from './store/types.ts'
 export interface Connection {
   send(message: ServerMessage): void
   close(): void
+  open(): boolean
 }
 
 /** What a waiting player will be matched with. */
@@ -52,7 +54,9 @@ export class Hub {
   private readonly config: Config
   private readonly store: Store
   private readonly stats: Stats
-  private readonly connections = new Map<string, Connection>()
+  private readonly connections = new Map<string, { connection: Connection; tokenHash: string }>()
+  /** Bumped on every kick so an attach that read the save earlier re-checks before taking the slot. */
+  private readonly generations = new Map<string, number>()
   private readonly rooms = new Map<string, BattleRoom>()
   /** Players whose battle is being set up. Claimed synchronously so two starts cannot both pass. */
   private readonly starting = new Set<string>()
@@ -75,30 +79,64 @@ export class Hub {
     return this.rooms.has(playerId) || this.starting.has(playerId)
   }
 
-  async attach(playerId: string, connection: Connection) {
-    const previous = this.connections.get(playerId)
-    this.connections.set(playerId, connection)
-    this.stopWaiting(playerId)
-    previous?.close()
-    const existing = await this.store.get(playerId)
-    if (!existing) return
+  async attach(playerId: string, connection: Connection, tokenHash: string): Promise<boolean> {
+    let player: PlayerSave | null
+    let generation: number
+    for (;;) {
+      generation = this.generations.get(playerId) ?? 0
+      player = await this.store.get(playerId)
+      if ((this.generations.get(playerId) ?? 0) === generation) break
+    }
+    if (!player || !sameHash(player.tokenHash, tokenHash)) {
+      connection.close()
+      return false
+    }
+    if (!connection.open()) return false
+
     const now = this.config.now()
-    let player = publicPlayer(existing)
+    let readyPlayer = publicPlayer(player)
     // Only touch the save on the first activity of the Taipei day; concurrent logins serialize inside store.update.
-    if (existing.lastSeenDay !== dayOf(now)) {
+    if (player.lastSeenDay !== dayOf(now)) {
       try {
-        const updated = await this.store.update(playerId, (draft) => ({
-          activity: markSeen(draft, now),
-          player: publicPlayer(draft),
-        }))
-        player = updated.player
+        const updated = await this.store.update(playerId, (draft) => {
+          if (!sameHash(draft.tokenHash, tokenHash)) return { valid: false as const }
+          return { valid: true as const, activity: markSeen(draft, now), player: publicPlayer(draft) }
+        })
+        if (!updated.valid) {
+          connection.close()
+          return false
+        }
+        readyPlayer = updated.player
         this.stats.recordActivity(updated.activity, now)
       } catch (error) {
-        if (error instanceof GameError && error.code === 'not_found') return
-        throw error
+        if (error instanceof GameError && error.code === 'not_found') {
+          connection.close()
+          return false
+        }
+        // Stats must never prevent login: log and proceed with the save already read.
+        console.error('failed to mark player activity', error)
       }
+      // Re-verify after awaiting store.update in case a restore kicked this token or the socket dropped.
+      if ((this.generations.get(playerId) ?? 0) !== generation) {
+        let fresh: PlayerSave | null
+        for (;;) {
+          const nextGen = this.generations.get(playerId) ?? 0
+          fresh = await this.store.get(playerId)
+          if ((this.generations.get(playerId) ?? 0) === nextGen) break
+        }
+        if (!fresh || !sameHash(fresh.tokenHash, tokenHash)) {
+          connection.close()
+          return false
+        }
+        readyPlayer = publicPlayer(fresh)
+      }
+      if (!connection.open()) return false
     }
-    if (this.connections.get(playerId) !== connection) return
+
+    const previous = this.connections.get(playerId)
+    this.connections.set(playerId, { connection, tokenHash })
+    this.stopWaiting(playerId)
+    previous?.connection.close()
     const room = this.rooms.get(playerId)
     // Ahead of `ready`, so a client still showing that battle reads the result and not its absence.
     const result = this.missed.get(playerId)
@@ -106,12 +144,25 @@ export class Hub {
       this.missed.delete(playerId)
       connection.send(result)
     }
-    connection.send({ type: 'ready', player, battleId: room?.id ?? null })
+    connection.send({ type: 'ready', player: readyPlayer, battleId: room?.id ?? null })
     room?.reconnect(playerId)
+    return true
+  }
+
+  /** Evicts any active connection whose token does not match `keepTokenHash`. */
+  kick(playerId: string, keepTokenHash?: string) {
+    this.generations.set(playerId, (this.generations.get(playerId) ?? 0) + 1)
+    const current = this.connections.get(playerId)
+    if (!current || (keepTokenHash && sameHash(current.tokenHash, keepTokenHash))) return
+    this.connections.delete(playerId)
+    this.stopWaiting(playerId)
+    this.forgetFoe(playerId)
+    this.rooms.get(playerId)?.disconnect(playerId)
+    current.connection.close()
   }
 
   detach(playerId: string, connection: Connection) {
-    if (this.connections.get(playerId) !== connection) return
+    if (this.connections.get(playerId)?.connection !== connection) return
     this.connections.delete(playerId)
     this.stopWaiting(playerId)
     this.forgetFoe(playerId)
@@ -154,7 +205,7 @@ export class Hub {
   }
 
   private send(playerId: string, message: ServerMessage) {
-    this.connections.get(playerId)?.send(message)
+    this.connections.get(playerId)?.connection.send(message)
   }
 
   private stopWaiting(playerId: string) {

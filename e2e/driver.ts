@@ -18,7 +18,7 @@ interface Target {
   h: number
 }
 
-declare const window: { qrm: { targets(): Target[]; scene(): string; texts(): string[] } }
+declare const window: { qrm: { targets(): Target[]; scene(): string; texts(): string[]; linkState(): string } }
 declare const localStorage: { getItem(key: string): string | null }
 
 export interface Viewport {
@@ -57,10 +57,12 @@ export class Game {
 
   targets = () => this.page.evaluate(() => window.qrm?.targets() ?? [])
   scene = () => this.page.evaluate(() => window.qrm?.scene() ?? '')
+  linkState = () => this.page.evaluate(() => window.qrm?.linkState() ?? '')
   ids = async () => (await this.targets()).map((target) => target.id)
   texts = () => this.page.evaluate(() => window.qrm?.texts() ?? [])
   /** Waits for wording that is on screen. */
   sees = (pattern: RegExp, ms?: number) => this.until(`text ${pattern}`, async () => (await this.texts()).find((text) => pattern.test(text)), ms)
+  waitOnline = () => this.until('link online', async () => (await this.linkState()) === 'online')
 
   async shot(name: string) {
     // Every button on a captured screen must be finger sized, not only the ones the test presses.

@@ -12,13 +12,15 @@ import type {
 import { startServer } from '../src/app.ts'
 import { loadConfig, type Config } from '../src/config.ts'
 import { FileStore } from '../src/store/file.ts'
+import type { Store } from '../src/store/types.ts'
 
 export type Of<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>
 
-export async function testServer(overrides: Partial<Config> = {}) {
+export async function testServer(overrides: Partial<Config> = {}, wrapStore?: (store: Store) => Store) {
   const dataDir = await mkdtemp(join(tmpdir(), 'qrm-'))
   const config: Config = { ...loadConfig({}), port: 0, dataDir, seed: 1, createPerHour: 1000, ...overrides }
-  const store = new FileStore(dataDir)
+  const baseStore = new FileStore(dataDir)
+  const store = wrapStore ? wrapStore(baseStore) : baseStore
   const server = await startServer(config, store)
   const base = `http://localhost:${server.port}`
   const clients: Client[] = []

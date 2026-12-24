@@ -10,6 +10,7 @@
   "dependencies": {
     "@qrm/shared": "0.2.0",
     "jsqr": "^1.4.0",
-    "phaser": "^3.90.0"
+    "phaser": "^3.90.0",
+    "qrcode": "^1.5.4"
   }
 }

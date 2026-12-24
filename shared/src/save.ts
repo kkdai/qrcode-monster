@@ -42,6 +42,7 @@ export interface MonsterSave {
 export interface PlayerSave {
   id: string
   tokenHash: string
+  backupHash?: string
   name: string
   coins: number
   items: Record<ItemId, number>
@@ -59,7 +60,7 @@ export interface PlayerSave {
   createdAt: number
 }
 
-export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'lastSeenDay'>
+export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash' | 'lastSeenDay'> & { hasBackup: boolean }
 
 /** Records a family and its highest stage reached so far. */
 export function recordFamily(player: Pick<PlayerSave, 'families'>, genome: Genome, stage: Stage) {
