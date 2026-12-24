@@ -8,10 +8,11 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import QRCode from 'qrcode'
-import { EVENT_SLOT_MS, TAIPEI_OFFSET_MS, familyAt, type Element, type GameEvent } from '../shared/src/index.ts'
+import { EVENT_SLOT_MS, TAIPEI_OFFSET_MS, familyAt, type Element, type GameEvent, type GameRoute, type Localized } from '../shared/src/index.ts'
 import { openStore } from '../server/src/app.ts'
 import { loadConfig } from '../server/src/config.ts'
 import { assertValidEvent, generateEventKey, isKid, parseSigningKey, signEventToken, slotOf } from '../server/src/events.ts'
+import { assertValidRoute } from '../server/src/routes.ts'
 import { FirestoreStore } from '../server/src/store/firestore.ts'
 import type { Store } from '../server/src/store/types.ts'
 
@@ -21,6 +22,10 @@ const USAGE = `usage: node scripts/event.ts <command>
   list
   disable ID
   qr ID --origin https://example.com --out DIR      (a rotating event keeps refreshing until stopped)
+  route create --zh --en --ja --title-zh --title-en --title-ja --start TIME --end TIME
+               --stop "EVENT_ID|zh|en|ja" (5 to 10 times) --reward element:family
+  route list
+  route qr ROUTE_ID --origin https://example.com --out DIR
 Times are ISO 8601; without an offset they are read as Asia/Taipei.
 Add --project PROJECT [--database qrcode-monster] to work on Firestore instead of local files.`
 
@@ -41,6 +46,11 @@ const OPTIONS = {
   origin: { type: 'string' },
   project: { type: 'string' },
   database: { type: 'string', default: 'qrcode-monster' },
+  'title-zh': { type: 'string' },
+  'title-en': { type: 'string' },
+  'title-ja': { type: 'string' },
+  stop: { type: 'string', multiple: true },
+  reward: { type: 'string' },
 } as const
 
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>['values']
@@ -81,6 +91,23 @@ export function buildEvent(values: Values, now: number): GameEvent {
   return event
 }
 
+export function buildRoute(values: Values, now: number): GameRoute {
+  const [element, family] = required(values, 'reward').split(':')
+  return {
+    routeId: randomBytes(8).toString('hex'),
+    name: { 'zh-TW': required(values, 'zh'), en: required(values, 'en'), ja: required(values, 'ja') },
+    title: { 'zh-TW': required(values, 'title-zh'), en: required(values, 'title-en'), ja: required(values, 'title-ja') },
+    stops: (values.stop ?? []).map((entry) => {
+      const [eventId = '', zh = '', en = '', ja = ''] = entry.split('|')
+      return { eventId, name: { 'zh-TW': zh, en, ja } }
+    }),
+    startsAt: parseTime(required(values, 'start')),
+    endsAt: parseTime(required(values, 'end')),
+    reward: { element: element as Element, family: Number(family) },
+    createdAt: now,
+  }
+}
+
 export async function writeKey(out: string, kid: number): Promise<string> {
   if (!isKid(kid)) throw new Error('--kid must be 0 to 255')
   const file = resolve(out)
@@ -93,8 +120,8 @@ export async function writeKey(out: string, kid: number): Promise<string> {
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`)
 
-/** The QR with the event's names and dates under it, ready to print. */
-export async function posterSvg(event: GameEvent, url: string): Promise<string> {
+/** The QR with names and dates under it, ready to print. */
+export async function posterSvg(event: { name: Localized; startsAt: number; endsAt: number }, url: string): Promise<string> {
   const qr = await QRCode.toString(url, { type: 'svg', margin: 4, errorCorrectionLevel: 'M' })
   const names = Object.values(event.name)
   const lines = [...names, `${taipei(event.startsAt)} – ${taipei(event.endsAt)} (UTC+8)`]
@@ -146,6 +173,42 @@ export async function writeQr(event: GameEvent, origin: string, out: string, sig
   }
 }
 
+/** One printable QR per stop, named for the route and the stop. */
+export async function writeRouteQrs(store: Store, route: GameRoute, origin: string, out: string, signing: ReturnType<typeof parseSigningKey>) {
+  await mkdir(out, { recursive: true })
+  const events = []
+  for (const stop of route.stops) {
+    const event = await store.getEvent(stop.eventId)
+    if (!event) throw new Error(`no event ${stop.eventId}`)
+    if (event.rotating) throw new Error(`event ${stop.eventId} rotates and cannot be printed; show it with \`qr ${stop.eventId}\``)
+    events.push({ stop, event })
+  }
+  for (const [index, { stop, event }] of events.entries()) {
+    const name = {
+      'zh-TW': `${route.name['zh-TW']} ${index + 1}. ${stop.name['zh-TW']}`,
+      en: `${route.name.en} – ${stop.name.en}`,
+      ja: `${route.name.ja}・${stop.name.ja}`,
+    }
+    const svg = await posterSvg({ ...route, name }, `${new URL(origin).origin}/#event=${signEventToken(signing, event.eventId)}`)
+    const file = join(out, `${route.routeId}-${String(index + 1).padStart(2, '0')}`)
+    await writeFile(`${file}.svg`, svg)
+    await writePng(svg, `${file}.png`)
+  }
+  console.log(`wrote ${events.length} stops to ${out}`)
+}
+
+async function listRoutes(store: Store) {
+  const routes = (await store.listRoutes()).sort((a, b) => b.createdAt - a.createdAt)
+  for (const route of routes) {
+    const stats = await store.getRouteStats(route.routeId)
+    console.log(`${route.routeId} | ${taipei(route.startsAt)} – ${taipei(route.endsAt)} | ${route.name['zh-TW']} | completed ${stats.done ?? 0}`)
+    for (const [index, stop] of route.stops.entries()) {
+      console.log(`  ${index + 1}. ${stop.name['zh-TW']} (${stop.eventId}) stamps ${stats[stop.eventId] ?? 0}`)
+    }
+  }
+  if (routes.length === 0) console.log('no routes')
+}
+
 async function listEvents(store: Store) {
   const events = (await store.listEvents()).sort((a, b) => b.createdAt - a.createdAt)
   for (const event of events) {
@@ -170,14 +233,15 @@ async function listEvents(store: Store) {
 
 async function main() {
   const { values, positionals } = parseArgs({ args: process.argv.slice(2), options: OPTIONS, allowPositionals: true })
-  const [command, id] = positionals
+  const route = positionals[0] === 'route'
+  const [command, id] = route ? positionals.slice(1) : positionals
   if (command === 'keygen') {
     const publicKey = await writeKey(required(values, 'out'), Number(values.kid))
     console.log(`public key (add to EVENT_PUBLIC_KEYS): ${publicKey}`)
     console.log(`private key written to ${resolve(required(values, 'out'))}. Put it in Secret Manager, then delete the file.`)
     return
   }
-  if (command !== 'create' && command !== 'list' && command !== 'disable' && command !== 'qr') {
+  if (command !== 'create' && command !== 'list' && command !== 'qr' && (command !== 'disable' || route)) {
     console.error(USAGE)
     process.exitCode = 2
     return
@@ -185,6 +249,20 @@ async function main() {
   // FIRESTORE_DATABASE is ignored on purpose: a shell left pointing at production must not be enough.
   const config = { ...loadConfig(process.env), firestoreDatabase: null }
   const store = values.project ? FirestoreStore.open(values.database!, values.project) : openStore(config)
+  if (route) {
+    if (command === 'list') return listRoutes(store)
+    if (command === 'create') {
+      const created = buildRoute(values, Date.now())
+      await assertValidRoute(store, created)
+      await store.putRoute(created)
+      console.log(`created route ${created.routeId}`)
+      return
+    }
+    const found = id ? await store.getRoute(id) : null
+    if (!found) throw new Error(`no route ${id ?? ''}`)
+    const signing = parseSigningKey(process.env.EVENT_SIGNING_KEY ?? '')
+    return writeRouteQrs(store, found, required(values, 'origin'), required(values, 'out'), signing)
+  }
   if (command === 'create') {
     const event = buildEvent(values, Date.now())
     await store.putEvent(event)

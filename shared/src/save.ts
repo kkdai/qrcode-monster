@@ -1,4 +1,6 @@
 import { EVENT_ID_PATTERN, pruneEvents, type EventProgress } from './event.ts'
+import { MAX_ROUTE_STOPS, MAX_ROUTE_TITLES, pruneRoutes, type RouteProgress, type RouteTitle } from './route.ts'
+import type { SeasonSave } from './season.ts'
 import {
   MAX_BLOCKED_PLAYERS,
   emptyCardSave,
@@ -115,6 +117,10 @@ export interface PlayerSave {
   raid: PlayerRaidSave
   /** Progress in events still running, keyed by eventId. Internal only. */
   events: Record<string, EventProgress>
+  season: SeasonSave
+  /** Stamp routes in progress, keyed by routeId. */
+  routes: Record<string, RouteProgress>
+  titles: RouteTitle[]
   pvp: { wins: number; losses: number }
   createdAt: number
 }
@@ -325,6 +331,34 @@ export function upgradeSave(raw: unknown): PlayerSave {
     pruneEvents(events, 0)
   }
 
+  const rawSeason = (copy.season ?? {}) as unknown as Partial<Record<string, unknown>>
+  const season: SeasonSave = {
+    key: typeof rawSeason.key === 'string' ? rawSeason.key : '',
+    progress: [0, 1, 2].map((index) => nonNegInt(Array.isArray(rawSeason.progress) ? rawSeason.progress[index] : 0)),
+    misses: nonNegInt(rawSeason.misses),
+    claimed: rawSeason.claimed === true,
+  }
+
+  const routes: Record<string, RouteProgress> = {}
+  if (copy.routes && typeof copy.routes === 'object' && !Array.isArray(copy.routes)) {
+    for (const [id, value] of Object.entries(copy.routes as Record<string, unknown>)) {
+      if (!EVENT_ID_PATTERN.test(id) || !value || typeof value !== 'object') continue
+      const record = value as Record<string, unknown>
+      const stamps = Array.isArray(record.stamps) ? record.stamps : []
+      routes[id] = {
+        stamps: [...new Set(stamps.filter((stamp): stamp is string => typeof stamp === 'string' && EVENT_ID_PATTERN.test(stamp)))].slice(0, MAX_ROUTE_STOPS),
+        endsAt: nonNegInt(record.endsAt),
+        completed: record.completed === true,
+        misses: nonNegInt(record.misses),
+        claimed: record.claimed === true,
+      }
+    }
+    pruneRoutes(routes, 0)
+  }
+  const titles = (Array.isArray(copy.titles) ? copy.titles : [])
+    .filter((entry) => entry && typeof entry.routeId === 'string' && entry.title)
+    .slice(-MAX_ROUTE_TITLES)
+
   const rawFriends =
     copy.friends && typeof copy.friends === 'object' && !Array.isArray(copy.friends)
       ? (copy.friends as unknown as Record<string, unknown>)
@@ -411,6 +445,9 @@ export function upgradeSave(raw: unknown): PlayerSave {
     friends,
     raid,
     events,
+    season,
+    routes,
+    titles,
   }
 }
 

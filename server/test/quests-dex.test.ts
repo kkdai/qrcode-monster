@@ -240,6 +240,11 @@ describe('daily quests on server', () => {
       listEvents: () => baseStore.listEvents(),
       addEventStats: (id, d) => baseStore.addEventStats(id, d),
       getEventStats: (id) => baseStore.getEventStats(id),
+      getRoute: (id) => baseStore.getRoute(id),
+      putRoute: (r) => baseStore.putRoute(r),
+      listRoutes: () => baseStore.listRoutes(),
+      addRouteStats: (id, d) => baseStore.addRouteStats(id, d),
+      getRouteStats: (id) => baseStore.getRouteStats(id),
       getRaid: (w) => baseStore.getRaid(w),
       applyRaidBatch: (w, m, e, n) => baseStore.applyRaidBatch(w, m, e, n),
     }

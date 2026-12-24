@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
-import { ELEMENTS, MARK_REGIONS, QUEST_COUNT, RAID_TITLES, REGIONS, TOWER_FLOORS, TRAIT_LEVEL, dayOf, formatCardName, marksOf, questStatuses, regionOpen, towerFloorIndex, type BattleSource, type RegionId, type TrainerId } from '@qrm/shared'
+import { ELEMENTS, MARK_REGIONS, QUEST_COUNT, RAID_TITLES, REGIONS, TOWER_FLOORS, TRAIT_LEVEL, dayOf, formatCardName, marksOf, questStatuses, regionOpen, towerFloorIndex, type BattleSource, type RegionId, type TrainerId, type SeasonId } from '@qrm/shared'
 import { app } from '../app.ts'
+import { seasonDecor } from '../art/decor.ts'
 import { MAPS, SPAWN, arcadePower, isPassageOpen, isTileWalkable, operate, type Exit, type MapDef, type MapId, type Npc } from '../art/map.ts'
 import { personTexture, type Facing } from '../art/people.ts'
 import { TILE, buildMapAssets, paintGround, type MapAssets } from '../art/tiles.ts'
@@ -375,6 +376,27 @@ export class TownScene extends BaseScene {
     return isTileWalkable(this.map, x, y, this.worldProgress)
   }
 
+  /** Uses the last answer at once, then redresses if the server says the festival changed. */
+  private dressForSeason() {
+    const actors = this.actors
+    let worn: SeasonId | null = null
+    let decor: Phaser.GameObjects.Image[] = []
+    const wear = (season: SeasonId | null) => {
+      if (season === worn) return
+      for (const piece of decor) piece.destroy()
+      worn = season
+      decor = season ? seasonDecor(this, season, this.map.buildings, SCALE) : []
+      actors.add(decor)
+      this.sortActors()
+    }
+    wear(app.seasonId)
+    void app.getSeason().then(
+      // A rebuilt map has its own dressing under way.
+      (season) => void (this.scene.isActive() && this.actors === actors && wear(season?.id ?? null)),
+      () => {},
+    )
+  }
+
   private paintFloors() {
     paintGround(this, this.assets, this.map, 'ground', 0, this.worldProgress)
     paintGround(this, this.assets, this.map, 'ground2', 1, this.worldProgress)
@@ -395,6 +417,7 @@ export class TownScene extends BaseScene {
 
     this.actors = this.add.container(0, 0)
     this.world = this.add.container(0, 0, [this.floor, this.actors])
+    if (this.map.id === 'town') this.dressForSeason()
 
     this.map.grid.forEach((row, y) => {
       for (let x = 0; x < row.length; x++) {
@@ -582,7 +605,7 @@ export class TownScene extends BaseScene {
   private sortActors() {
     const depth = (object: Phaser.GameObjects.GameObject) => {
       const front = object.getData('front') as number | undefined
-      return front ? 1e6 + front : (object as Phaser.GameObjects.Image).y
+      return front ? 1e6 + front : ((object.getData('sortY') as number | undefined) ?? (object as Phaser.GameObjects.Image).y)
     }
     this.actors.list.sort((a, b) => depth(a) - depth(b))
   }

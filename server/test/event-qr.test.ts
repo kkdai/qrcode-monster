@@ -156,7 +156,7 @@ describe('event battles', () => {
     const caught = end.player.monsters[end.rewards.caught!]!
     expect(familyKeyOf(caught.genome)).toBe(`fire-${FAMILIES_PER_ELEMENT}`)
 
-    expect((await peek({ pass }, me.token)).body.error).toBe('event_used_up')
+    expect((await peek({ pass }, me.token)).body.remaining).toBe(0)
     me.client.send({ type: 'battle.start', source: { type: 'event', pass } })
     expect((await me.client.next('error')).code).toBe('event_used_up')
     expect(await store.getEventStats(gameEvent().eventId)).toEqual({ scans: 1, participants: 1, captures: 1 })

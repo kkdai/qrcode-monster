@@ -16,4 +16,10 @@ describe('event QR parsing', () => {
     expect(parseEventScan('WIFI:S:Home;P:secret;;', ORIGIN)).toEqual({ kind: 'none' })
     expect(parseEventHash('#backup=abc')).toBeNull()
   })
+
+  it('treats every listed address of the service as its own', () => {
+    const listed = [ORIGIN, 'https://qrm-second.example']
+    expect(parseEventScan(eventUrl(TOKEN, listed[1]!), listed)).toEqual({ kind: 'valid', token: TOKEN })
+    expect(parseEventScan(eventUrl(TOKEN, 'https://other.example'), listed)).toEqual({ kind: 'none' })
+  })
 })

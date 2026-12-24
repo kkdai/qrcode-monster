@@ -15,6 +15,7 @@ import {
   type Rng,
 } from '@qrm/shared'
 import { GameError } from './errors.ts'
+import { stampStop } from './routes.ts'
 import type { Store } from './store/types.ts'
 
 /** Signed together with the payload so a signature made for anything else never passes here. */
@@ -180,9 +181,10 @@ export class Events {
     const event = 'token' in request ? await this.eventOfToken(request.token) : await this.open(request.pass)
     // Only a fresh scan counts, not the same visitor coming back with a pass.
     if ('token' in request) await this.store.addEventStats(event.eventId, { scans: 1 })
+    // Stamped before the capture limit: a stop visited is a stop visited.
+    const stamps = player ? await stampStop(this.store, player.id, event.eventId, this.now()) : []
     const progress = player?.events[event.eventId]
-    const remaining = player ? event.limit - (progress?.captures ?? 0) : null
-    if (remaining !== null && remaining <= 0) throw new GameError('event_used_up')
+    const remaining = player ? Math.max(0, event.limit - (progress?.captures ?? 0)) : null
     return {
       pass: 'token' in request ? this.issuePass(event.eventId) : request.pass,
       name: event.name,
@@ -190,6 +192,8 @@ export class Events {
       limit: event.limit,
       remaining,
       sure: (progress?.misses ?? 0) >= EVENT_SURE_AFTER,
+      spawns: event.spawns.map(({ element, family }) => ({ element, family })),
+      stamps,
     }
   }
 }

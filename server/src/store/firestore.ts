@@ -1,5 +1,5 @@
 import { FieldValue, Firestore } from '@google-cloud/firestore'
-import { EVENT_ID_PATTERN, emptyEventStats, isCardId, upgradeSave, type EventStats, type GameEvent, type PlayerSave, type RaidDamageEntry, type RaidWeekRecord } from '@qrm/shared'
+import { EVENT_ID_PATTERN, emptyEventStats, isCardId, upgradeSave, type EventStats, type GameEvent, type GameRoute, type PlayerSave, type RaidDamageEntry, type RaidWeekRecord } from '@qrm/shared'
 import { GameError } from '../errors.ts'
 import {
   STAT_FIELDS,
@@ -128,6 +128,32 @@ export class FirestoreStore implements Store {
     if (!EVENT_ID_PATTERN.test(eventId)) return emptyEventStats()
     const data = (await this.db.collection('eventStats').doc(eventId).get()).data()
     return { ...emptyEventStats(), ...(data as Partial<EventStats> | undefined) }
+  }
+
+  async getRoute(routeId: string): Promise<GameRoute | null> {
+    if (!EVENT_ID_PATTERN.test(routeId)) return null
+    const data = (await this.db.collection('routes').doc(routeId).get()).data()
+    return data ? (data as GameRoute) : null
+  }
+
+  async putRoute(route: GameRoute): Promise<void> {
+    if (!EVENT_ID_PATTERN.test(route.routeId)) throw new GameError('bad_request')
+    await this.db.collection('routes').doc(route.routeId).set(route)
+  }
+
+  async listRoutes(): Promise<GameRoute[]> {
+    return (await this.db.collection('routes').get()).docs.map((doc) => doc.data() as GameRoute)
+  }
+
+  async addRouteStats(routeId: string, delta: Record<string, number>): Promise<void> {
+    if (!EVENT_ID_PATTERN.test(routeId)) throw new GameError('bad_request')
+    const patch = Object.fromEntries(Object.entries(delta).map(([field, value]) => [field, FieldValue.increment(value)]))
+    await this.db.collection('routeStats').doc(routeId).set(patch, { merge: true })
+  }
+
+  async getRouteStats(routeId: string): Promise<Record<string, number>> {
+    if (!EVENT_ID_PATTERN.test(routeId)) return {}
+    return ((await this.db.collection('routeStats').doc(routeId).get()).data() ?? {}) as Record<string, number>
   }
 
   async getRaid(weekId: string): Promise<RaidWeekRecord | null> {

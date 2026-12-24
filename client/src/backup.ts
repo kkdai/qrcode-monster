@@ -1,6 +1,7 @@
 import QRCode from 'qrcode'
 import { dayOf, monsterName, stageOf, type PublicPlayer } from '@qrm/shared'
 import { getLanguage, t } from './i18n.ts'
+import { officialOrigins, originsListed } from './origins.ts'
 import { drawMonster, toImageData } from './sprites/monster.ts'
 import { SIZE } from './sprites/raster.ts'
 import { wrapText } from './ui/wrap.ts'
@@ -15,9 +16,13 @@ export const isBackupSecret = (value: string) => SECRET_PATTERN.test(value)
 
 export const backupUrl = (card: string) => `${location.origin}/#backup=${card}`
 
-/** Classifies scanned or typed text so backup cards are never hashed as wild monsters. */
-export function parseBackupInput(raw: string): ParsedBackup {
+/**
+ * Classifies scanned or typed text so backup cards are never hashed as wild monsters.
+ * With `origins` given, a backup link from anywhere else is turned down.
+ */
+export function parseBackupInput(raw: string, origins: string[] | null = originsListed() ? officialOrigins() : null): ParsedBackup {
   const text = raw.trim()
+  if (origins && /^https?:/i.test(text) && /#backup=/i.test(text) && !origins.includes(URL.parse(text)?.origin ?? '')) return { kind: 'broken' }
   const hashMatch = /#backup=([^\s&]*)/i.exec(text)
   if (hashMatch) {
     const candidate = hashMatch[1]!

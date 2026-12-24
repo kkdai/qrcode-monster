@@ -6,6 +6,7 @@ import type {
   ApplyPresetResponse,
   BackupResponse,
   CardResponse,
+  ConfigResponse,
   CreatePlayerResponse,
   DexClaimResponse,
   ErrorCode,
@@ -19,6 +20,8 @@ import type {
   RaidResponse,
   ReleaseResponse,
   RestoreResponse,
+  RoutesResponse,
+  SeasonResponse,
 } from '@qrm/shared'
 import { authenticate, hashSecret, issueBackup, issueCredentials, sameHash } from './auth.ts'
 import { ackDefense, ensureCard, fileCardReport, lookupCard, rotateCard, setCardPaused, unblockAll } from './cards.ts'
@@ -46,6 +49,7 @@ import {
   setParty,
 } from './game.ts'
 import type { Hub } from './hub.ts'
+import { routesFor, seasonFor } from './routes.ts'
 import { createLimiter } from './limit.ts'
 import { RaidCoordinator } from './raid.ts'
 import { noopStats, type Stats } from './stats.ts'
@@ -391,6 +395,17 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
   app.post('/api/event/peek', async (req, res) => {
     const viewer = req.get('authorization') ? await signedIn(req) : null
     res.json((await eventPasses.peek(parseEventPeek(req.body), viewer)) satisfies EventPreview)
+  })
+  app.get('/api/config', (_req, res) => {
+    res.json({ origins: config.officialOrigins } satisfies ConfigResponse)
+  })
+  app.get('/api/routes', async (req, res) => {
+    const player = await signedIn(req)
+    res.json((await routesFor(store, player, config.now())) satisfies RoutesResponse)
+  })
+  app.get('/api/season', async (req, res) => {
+    const player = await signedIn(req)
+    res.json({ season: seasonFor(player, config.now()) } satisfies SeasonResponse)
   })
   app.use('/api', () => {
     throw new GameError('not_found')

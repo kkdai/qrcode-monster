@@ -1,4 +1,5 @@
 import type { Localized } from './family.ts'
+import type { Stamp } from './route.ts'
 import type { Element } from './species.ts'
 
 /** A signed event token: 74 bytes, or 78 with a rotation slot, as unpadded base64url. */
@@ -54,6 +55,10 @@ export interface EventPreview {
   /** Null when nobody is signed in. */
   remaining: number | null
   sure: boolean
+  /** What can show up, for silhouettes. */
+  spawns: Array<{ element: Element; family: number }>
+  /** Route stamps this scan added. */
+  stamps: Stamp[]
 }
 
 export function emptyEventStats(): EventStats {

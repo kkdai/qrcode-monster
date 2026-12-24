@@ -9,6 +9,7 @@ import {
   type PublicCard,
 } from '@qrm/shared'
 import { getLanguage, t } from './i18n.ts'
+import { officialOrigins } from './origins.ts'
 import { SHARE_HEIGHT, SHARE_WIDTH, shareDisplayUrl, spriteBounds } from './share-card.ts'
 import { drawMonster, toImageData } from './sprites/monster.ts'
 import { SIZE } from './sprites/raster.ts'
@@ -30,7 +31,7 @@ export function parseCardHash(hash: string): { kind: 'valid'; cardId: string } |
  * Recognizes a scanned QR as a trainer card ONLY when it matches this site's origin.
  * Identical `#card=...` QR codes from any other domain fall through as normal wild QR codes.
  */
-export function parseCardScan(raw: string, currentOrigin = location.origin): ParsedCard {
+export function parseCardScan(raw: string, origins: string | string[] = officialOrigins()): ParsedCard {
   const text = raw.trim()
   let parsed: URL
   try {
@@ -38,7 +39,7 @@ export function parseCardScan(raw: string, currentOrigin = location.origin): Par
   } catch {
     return { kind: 'none' }
   }
-  if (parsed.origin !== currentOrigin) return { kind: 'none' }
+  if (![origins].flat().includes(parsed.origin)) return { kind: 'none' }
   if (parsed.pathname !== '/' && parsed.pathname !== '' && parsed.pathname !== '/index.html') return { kind: 'none' }
   const hash = parseCardHash(parsed.hash)
   return hash ?? { kind: 'none' }

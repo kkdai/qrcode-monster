@@ -190,6 +190,11 @@ describe('weekly raid titan', () => {
       listEvents: () => fileStore.listEvents(),
       addEventStats: (id, d) => fileStore.addEventStats(id, d),
       getEventStats: (id) => fileStore.getEventStats(id),
+      getRoute: (id) => fileStore.getRoute(id),
+      putRoute: (r) => fileStore.putRoute(r),
+      listRoutes: () => fileStore.listRoutes(),
+      addRouteStats: (id, d) => fileStore.addRouteStats(id, d),
+      getRouteStats: (id) => fileStore.getRouteStats(id),
       getRaid: (w) => fileStore.getRaid(w),
       async applyRaidBatch(w, m, e, n) {
         if (failMode === 'before-write') throw new Error('disk unavailable')

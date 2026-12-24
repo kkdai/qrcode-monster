@@ -95,6 +95,30 @@ export class MenuScene extends BaseScene {
       onPress: () => goTo(this, 'friends'),
     })
 
+    button(this, {
+      id: 'routes',
+      x: 24,
+      y: top + 400 + extra,
+      w: (WIDTH - 54) / 2,
+      h: 48,
+      size: 14,
+      fill: 0xd8f0e0,
+      text: t('routesTitle'),
+      onPress: () => goTo(this, 'routes'),
+    })
+
+    button(this, {
+      id: 'season',
+      x: WIDTH / 2 + 3,
+      y: top + 400 + extra,
+      w: (WIDTH - 54) / 2,
+      h: 48,
+      size: 14,
+      fill: 0xffe0d0,
+      text: t('seasonTitle'),
+      onPress: () => goTo(this, 'season'),
+    })
+
     const backupButton = button(this, {
       id: 'backup',
       x: 24,

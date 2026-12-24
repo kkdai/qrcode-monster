@@ -1,3 +1,7 @@
+import type { Localized } from './family.ts'
+import type { QuestKind } from './quests.ts'
+import type { PublicRoute, RouteTitle } from './route.ts'
+import type { SeasonId } from './season.ts'
 import type { Action, BattleEvent, BattleKind, Fighter, Side } from './battle.ts'
 import type { PublicCard } from './card.ts'
 import type { EmoteId, FriendStatus, PublicFriend } from './friends.ts'
@@ -89,6 +93,8 @@ export type BattleSource =
   | { type: 'raid' }
   /** `pass` comes from POST /api/event/peek. */
   | { type: 'event'; pass: string }
+  /** The guaranteed encounter earned by the season ('season') or a finished route (its routeId). */
+  | { type: 'bonus'; bonus: string }
 
 export type ClientMessage =
   | { type: 'auth'; token: string }
@@ -216,6 +222,7 @@ export type ErrorCode =
   | 'event_ended'
   | 'event_disabled'
   | 'event_used_up'
+  | 'bonus_unavailable'
   | 'raid_limit'
   | 'raid_defeated'
   | 'raid_nothing_to_claim'
@@ -226,3 +233,30 @@ export type ErrorCode =
   | 'no_gear'
   | 'not_enough_shards'
   | 'server_error'
+
+/** Other official addresses of this service; empty when only the current one exists. */
+export interface ConfigResponse {
+  origins: string[]
+}
+
+export interface RoutesResponse {
+  routes: PublicRoute[]
+  titles: RouteTitle[]
+}
+
+export interface PublicSeason {
+  id: SeasonId
+  name: Localized
+  from: string
+  to: string
+  story: readonly Localized[]
+  quests: Array<{ kind: QuestKind; target: number; progress: number }>
+  featured: { element: Element; family: number }
+  unlocked: boolean
+  claimed: boolean
+  sure: boolean
+}
+
+export interface SeasonResponse {
+  season: PublicSeason | null
+}

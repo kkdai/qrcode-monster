@@ -6,6 +6,7 @@ import {
   type BackupResponse,
   type BattleSource,
   type CardResponse,
+  type ConfigResponse,
   type CreatePlayerResponse,
   type DexClaimResponse,
   type EmoteId,
@@ -26,6 +27,9 @@ import {
   type ReleaseResponse,
   type ReportReason,
   type RestoreResponse,
+  type RoutesResponse,
+  type SeasonId,
+  type SeasonResponse,
   type ServerMessage,
   type Side,
   type StarterId,
@@ -34,6 +38,7 @@ import { isBackupCard, isBackupSecret, parseBackupHash, randomSecret } from './b
 import { parseCardHash } from './card.ts'
 import { parseEventHash, type ParsedEvent } from './event.ts'
 import { setLanguage } from './i18n.ts'
+import { setOfficialOrigins } from './origins.ts'
 import { ApiError, Link, api, type LinkState } from './net.ts'
 
 const TOKEN_KEY = 'qrm.token'
@@ -126,6 +131,8 @@ class App {
   incomingBackup: { kind: 'valid'; card: string } | { kind: 'broken' } | null = null
   /** Public trainer card read from `#card=...` on load; survives intro for new players. */
   incomingCard: { kind: 'valid'; cardId: string } | { kind: 'broken' } | null = null
+  /** The festival the server last reported, so the town can dress up before the next answer. */
+  seasonId: SeasonId | null = null
   private event: IncomingEvent | null = null
   private peeking: Promise<unknown> | null = null
   /** Set when startup recovery finishes an interrupted restore, so the town prompts for a new card. */
@@ -140,6 +147,7 @@ class App {
   constructor() {
     const stored = localStorage.getItem(LANGUAGE_KEY) as Language | null
     setLanguage(stored && LANGUAGES.includes(stored) ? stored : 'zh-TW')
+    void api<ConfigResponse>('GET', '/api/config', null).then((config) => setOfficialOrigins(config.origins), () => {})
 
     const url = new URL(location.href)
     let dirty = false
@@ -440,6 +448,16 @@ class App {
 
   async setAcceptInvites(acceptInvites: boolean): Promise<void> {
     await this.post('/api/friends/settings', { acceptInvites })
+  }
+
+  getRoutes(): Promise<RoutesResponse> {
+    return api<RoutesResponse>('GET', '/api/routes', this.token)
+  }
+
+  async getSeason(): Promise<SeasonResponse['season']> {
+    const { season } = await api<SeasonResponse>('GET', '/api/season', this.token)
+    this.seasonId = season?.id ?? null
+    return season
   }
 
   async getRaid(): Promise<PublicRaidStatus> {

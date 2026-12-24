@@ -2,6 +2,7 @@ import {
   GEARS,
   ITEM_PRICES,
   LOADOUT_SIZE,
+  EVENT_ID_PATTERN,
   EVENT_TOKEN_PATTERN,
   MAX_BATCH_RELEASE,
   MOVES,
@@ -244,6 +245,11 @@ function parseSource(value: unknown): BattleSource {
     return { type: 'friend', handle: source.handle }
   }
   if (source.type === 'raid') return { type: 'raid' }
+  if (source.type === 'bonus') {
+    const bonus = text(source.bonus, 16)
+    if (bonus !== 'season' && !EVENT_ID_PATTERN.test(bonus)) throw new GameError('bad_request')
+    return { type: 'bonus', bonus }
+  }
   if (source.type === 'event') return { type: 'event', pass: text(source.pass, 64) }
   throw new GameError('bad_request')
 }

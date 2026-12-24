@@ -31,6 +31,8 @@ export interface Config {
   eventStartPerHour: number
   /** `kid:base64url` Ed25519 public keys separated by commas; `kid:key:off` retires one. */
   eventPublicKeys: string
+  /** Other addresses of this same service, whose card, event and backup QR codes count as ours. */
+  officialOrigins: string[]
   /** Fixes every random roll. For tests only. */
   seed: number | null
   now: () => number
@@ -45,11 +47,14 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     return value
   }
   const production = env.NODE_ENV === 'production'
+  // Tests move the clock to a festival; a production server never does.
+  const testStart = !production && env.TEST_NOW ? Date.parse(env.TEST_NOW) - Date.now() : 0
+  if (Number.isNaN(testStart)) throw new Error('TEST_NOW must be an ISO 8601 time')
   return {
     port: number('PORT', 8080),
     dataDir: env.DATA_DIR ?? fromRoot('data'),
     firestoreDatabase: env.FIRESTORE_DATABASE || null,
-    clientDir: production ? fromRoot('client/dist') : null,
+    clientDir: production || env.SERVE_CLIENT ? fromRoot('client/dist') : null,
     trustProxy: production,
     pvpTurnMs: number('PVP_TURN_MS', 30_000),
     pvpDisconnectMs: number('PVP_DISCONNECT_MS', 30_000),
@@ -72,7 +77,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     raidFlushMs: number('RAID_FLUSH_MS', 5_000),
     eventStartPerHour: number('EVENT_START_PER_HOUR', 30),
     eventPublicKeys: env.EVENT_PUBLIC_KEYS ?? '',
+    officialOrigins: (env.OFFICIAL_ORIGINS ?? '').split(',').map((entry) => entry.trim()).filter(Boolean).map((entry) => new URL(entry).origin),
     seed: env.RNG_SEED ? number('RNG_SEED', 0) : null,
-    now: Date.now,
+    now: testStart ? () => Date.now() + testStart : Date.now,
   }
 }

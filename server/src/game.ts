@@ -17,6 +17,7 @@ import {
   emptyItems,
   emptyPresets,
   emptyRaidSave,
+  emptySeasonSave,
   emptyShards,
   dexCounts,
   familyKeyOf,
@@ -84,6 +85,9 @@ export function newPlayer(init: {
     friends: emptyFriendsSave(),
     raid: emptyRaidSave(),
     events: {},
+    season: emptySeasonSave(),
+    routes: {},
+    titles: [],
     pvp: { wins: 0, losses: 0 },
     createdAt: init.now,
   }

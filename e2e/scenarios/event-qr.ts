@@ -111,7 +111,7 @@ await scenario(
       await enterText(text)
       await game.sees(reason)
       await settled(game, name)
-      await game.advance('scan')
+      await game.tap('back-town')
       await game.waitScene('town')
     }
     await edit((stored) => {
@@ -168,8 +168,7 @@ await scenario(
         await settled(phone.game, `event-preview-${lang}`)
         await phone.page.goto(`${url}/?e2e&v=${++visit}#event=${token(events.rotating, slotOf(Date.now()) - 5)}`)
         await phone.game.waitScene('event')
-        await phone.game.waitFor('next')
-        await phone.page.waitForTimeout(1800)
+        await phone.game.waitFor('back-town')
         await settled(phone.game, `event-expired-${lang}`)
       }
       assert.deepEqual(phone.errors.filter((message) => !/400 \(Bad Request\)/.test(message)), [], `${view.name} console errors`)

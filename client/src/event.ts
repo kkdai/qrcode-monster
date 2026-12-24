@@ -1,4 +1,5 @@
 import { EVENT_TOKEN_PATTERN } from '@qrm/shared'
+import { officialOrigins } from './origins.ts'
 
 export type ParsedEvent = { kind: 'valid'; token: string } | { kind: 'broken' }
 
@@ -15,14 +16,14 @@ export function parseEventHash(hash: string): ParsedEvent | null {
  * An event QR belongs to this site's origin; the same text from any other domain is an ordinary QR.
  * A damaged one of ours is reported as broken and never becomes a monster.
  */
-export function parseEventScan(raw: string, currentOrigin = location.origin): ParsedEvent | { kind: 'none' } {
+export function parseEventScan(raw: string, origins: string | string[] = officialOrigins()): ParsedEvent | { kind: 'none' } {
   let parsed: URL
   try {
     parsed = new URL(raw.trim())
   } catch {
     return { kind: 'none' }
   }
-  if (parsed.origin !== currentOrigin) return { kind: 'none' }
+  if (![origins].flat().includes(parsed.origin)) return { kind: 'none' }
   const hash = parseEventHash(parsed.hash)
   if (!hash) return { kind: 'none' }
   return parsed.pathname === '/' || parsed.pathname === '/index.html' ? hash : { kind: 'broken' }

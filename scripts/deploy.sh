@@ -98,7 +98,8 @@ fi
 # Battle rooms live in memory, so there can only be one instance.
 # A WebSocket holds a request slot for as long as it is open, hence the high concurrency.
 # The label lets a billing budget count this service alone.
-# --update-env-vars keeps variables set by hand, such as EVENT_PUBLIC_KEYS.
+# --update-env-vars keeps variables set by hand, such as EVENT_PUBLIC_KEYS
+# and OFFICIAL_ORIGINS (the service's other address, so its QR codes are recognised).
 run gcloud run deploy "$NAME" --project="$PROJECT" --region="$REGION" \
   --image="$IMAGE" \
   --service-account="$ACCOUNT" \

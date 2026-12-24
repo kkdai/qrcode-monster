@@ -35,3 +35,12 @@ describe('backup QR parsing', () => {
     expect(parseBackupHash('')).toBeNull()
   })
 })
+
+describe('backup links with listed addresses', () => {
+  const listed = ['https://example.com', 'https://second.example']
+  it('accepts a listed address and turns down any other', () => {
+    expect(parseBackupInput(`https://second.example/#backup=${VALID_CARD}`, listed)).toEqual({ kind: 'valid', card: VALID_CARD })
+    expect(parseBackupInput(`https://other.example/#backup=${VALID_CARD}`, listed)).toEqual({ kind: 'broken' })
+    expect(parseBackupInput(`#backup=${VALID_CARD}`, listed)).toEqual({ kind: 'valid', card: VALID_CARD })
+  })
+})

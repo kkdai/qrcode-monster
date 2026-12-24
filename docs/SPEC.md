@@ -226,7 +226,7 @@ Lv.20 覺醒，由 `genome` 第 31 byte（其他推導都沒用到）`% 12` 決�
 ### 官方活動 QR
 
 - 內容是 `<本站 origin>/#event=<token>`。token 為 base64url：版本 1、kid、8 bytes eventId、（輪替活動）4 bytes 時段序號、Ed25519 簽章，共 99 或 104 字元。簽章內容前面固定加 `qrm:event:v1\n`。放在 `#` 後面，不會進伺服器 log。
-- 只有本站網域的 `#event=` 才當活動 QR；其他網域照一般 QR。本站的活動 QR 壞掉或被改過會說明原因，絕不退回當一般 QR。
+- 只有官方網址的 `#event=` 才當活動 QR；其他網域照一般 QR。官方網址＝目前網址＋`OFFICIAL_ORIGINS`（逗號分隔，經 `GET /api/config` 給客戶端；Cloud Run 有兩個網址時把另一個填進去），名片與備份的判斷用同一份；沒設定時備份連結不限網域。本站的活動 QR 壞掉或被改過會說明原因，絕不退回當一般 QR。
 - 活動資料：三語言名稱、開始／結束時間、每人收服上限、出現的家族與權重、等級、停用、是否輪替。genome 由伺服器亂數產生，活動家族加 `g3`；客戶端不能指定。
 - `POST /api/event/peek` 驗章後回傳活動資訊與 10 分鐘有效的 `pass`；`battle.start` 用 `event{pass}`，開打時再檢查停用、時間、次數。未登入也能 peek，輪替 QR 才不會在建角色時過期。伺服器重啟後舊 pass 失效，客戶端改用 token 重問。
 - **次數＝可收服幾隻**：只有收服成功扣次數，在結算時檢查並扣，兩台裝置不會超過。逃走、斷線什麼都不記；打完但沒收服記一次失手。累計 3 次失手後，下一次收服球必定成功，沒有球就借一顆（沒用掉會收回）。每人每小時最多開 30 場（`EVENT_START_PER_HOUR`）。
@@ -234,9 +234,24 @@ Lv.20 覺醒，由 `genome` 第 31 byte（其他推導都沒用到）`% 12` 決�
 - 輪替 QR 每 30 秒一個時段，接受前後各一個時段。
 - 進度存在玩家存檔 `events`（最多 20 筆，結束的活動在下次開打時清掉），不回傳客戶端。活動只記總數（掃描人次、參加人數、收服數），沒有玩家名單。
 - 金鑰：伺服器只要公鑰 `EVENT_PUBLIC_KEYS="kid:公鑰,kid:公鑰:off"`（`:off` 停用），沒設定時遊戲照常、活動 QR 一律不正確。私鑰只有發行工具從 `EVENT_SIGNING_KEY` 讀，放 Secret Manager，不進 repo、不上伺服器。
+- 活動頁列出可能遇到的家族剪影（收服過的顯示彩色）；不能玩時顯示空狀態圖與返回鍵。
 - 發行工具 `npm run event -- keygen|create|list|disable|qr`，預設用本機 FileStore，加 `--project` 才碰 Firestore。`qr` 產生可列印的 SVG／PNG；輪替活動則持續更新 `live.html` 給現場螢幕。
 
 **威脅模型**：簽章防偽造與竄改（不能自己做活動 QR、改 eventId 或時段）。它**不**防拍照轉傳：靜態 QR 的照片任何人、任何地點都能用；輪替 QR 只把可用時間縮到約一分鐘，拿到照片的人可在一分鐘內換到 10 分鐘的 pass，pass 也沒有綁定玩家。防線是每人收服上限、活動期間與停用開關。私鑰外洩時停用該 kid 並換新鑰匙。
+
+### 集章路線
+
+- 路線（`routes/`）＝5–10 個活動 QR：`routeId`、三語言名稱、各站名稱與 `eventId`、起訖時間、完成稱號、指定的一個怪獸家族。
+- 已登入者 peek 到任一站的活動 QR 就蓋章（不需收服，收服次數用完也算），同站只蓋一次，不限順序、不收 GPS。`peek` 回傳 `stamps`，畫面先播蓋章動畫。
+- 走完得永久稱號（存檔 `titles`，上限 100）與一次保證相遇：`battle.start` 用 `bonus{bonus: routeId}`，收服為止；跑掉不記，打完沒收服累計 3 次後必中。路線結束後未領的相遇仍保留。
+- 進度在存檔 `routes`（最多 20 筆；已結束且沒有可領的清掉）。重送不重複蓋章、給稱號或計數。統計只有各站蓋章數與完成人數。
+- 發行工具 `npm run event -- route create|list|qr`，`qr` 一次輸出整條路線的可列印 QR（輪替活動不能列印）。
+
+### 節日活動
+
+- 資料表在 `shared/src/season.ts`：春節（前後 7 天）、中元（前後 7 天）、中秋（前 9 後 4 天）、耶誕（12/18–12/31），以台北日期判定。農曆節日明列 2027–2030，來源寫在該檔註解；之後的年份要補表。
+- 每季：小鎮屋簷換裝（純裝飾、不影響碰撞）、3 個限定委託（勝場、收服、掃描、升級，整季累計，新手第一天就能做）、3–4 句故事、完成後指定主打家族的相遇（`bonus{bonus: 'season'}`，規則同路線，季末過期）。隔年同季重新可取得。沒有倒數或錯過懲罰。
+- 時間只看伺服器（`GET /api/season`）。測試用 `TEST_NOW`（ISO 時間）只在非 production 生效；非 production 要用同一台伺服器送客戶端檔案時設 `SERVE_CLIENT=1`。
 
 ### 每日委託與家族圖鑑
 
@@ -322,11 +337,12 @@ REST（除建立外需 `Authorization: Bearer <id>.<secret>`）：
 | POST / GET | `/api/card`、`/api/card/rotate`、`/api/card/pause`、`/api/card/defense/ack`、`/api/card/unblock-all`、`/api/cards/:cardId`、`/api/cards/:cardId/report`、`/api/cards/:cardId/block`、`/api/cards/:cardId/friend` | 訓練家名片發卡、換卡、暫停、防守通知扣除確認、解除全部封鎖、公開查詢、固定原因檢舉、雙向封鎖（同步移除好友）與掃名片加好友 |
 | GET / POST | `/api/friends`、`/api/friends/settings`、`/api/friends/:handle/remove` | 好友清單與待對方掃你列表、接收邀請開關、移除好友 |
 | POST | `/api/event/peek` `{token}` 或 `{pass}` | 驗證活動 QR，回活動資訊與 `pass`（可不登入） |
+| GET | `/api/config`（免登入）、`/api/routes`、`/api/season` | 官方網址清單、集章路線與稱號、目前節日 |
 | GET / POST | `/api/raid`、`/api/raid/claim` | 每週巨獸共用狀態查詢與一次領取獎勵 |
 
 WebSocket `/ws`：
 
-- 客戶端：`auth`、`battle.start`（`scan{genome}`、`grass`、`trainer{id}`、`card{cardId}`、`friend{handle}`、`raid`、`event{pass}`）、`pvp.create`、`pvp.join{code}`、`pvp.quick`、`pvp.cancel`、`battle.action{battleId, turn, action}`、`battle.emote{battleId, emote}`、`friend.invite{handle}`、`friend.inviteAccept{inviteId}`、`friend.inviteDecline{inviteId}`。
+- 客戶端：`auth`、`battle.start`（`scan{genome}`、`grass`、`trainer{id}`、`card{cardId}`、`friend{handle}`、`raid`、`event{pass}`、`bonus{bonus}`）、`pvp.create`、`pvp.join{code}`、`pvp.quick`、`pvp.cancel`、`battle.action{battleId, turn, action}`、`battle.emote{battleId, emote}`、`friend.invite{handle}`、`friend.inviteAccept{inviteId}`、`friend.inviteDecline{inviteId}`。
 - 伺服器：`ready`、`pvp.waiting{code}`、`battle.state{view}`、`battle.turn{events, view}`、`battle.end{result, rewards, player}`、`battle.emote{battleId, side, emote}`、`friend.invite{inviteId, fromName, fallbackCode, ttlMs}`、`friend.inviteExpired{inviteId}`、`error{code}`。
 
 規則：

@@ -32,6 +32,13 @@ import {
 import { GameError } from './errors.ts'
 import { heal, partyOf, today } from './game.ts'
 
+export interface Tally {
+  /** False once nothing more may be captured. */
+  open(): boolean
+  miss(): void
+  capture(): void
+}
+
 export interface Encounter {
   source: BattleSource
   kind: 'wild' | 'trainer'
@@ -39,7 +46,8 @@ export interface Encounter {
   captureBlock: BattleState['captureBlock']
   rule: RuleId | null
   sureCapture?: boolean
-  event?: { eventId: string; limit: number; endsAt: number; lent: boolean }
+  /** Set for event and bonus encounters, which limit captures and promise one after enough misses. */
+  special?: { lent: boolean; tally(player: PlayerSave): Tally }
 }
 
 function grassGenome(rng: Rng, element: Element | null = null): Genome {
@@ -61,7 +69,7 @@ function wild(genome: Genome, level: number, expScale?: number): TeamInit {
 }
 
 /** Decides the opponent. Reads the save but never changes it: nothing is written until the battle ends. */
-export function planEncounter(player: PlayerSave, source: Exclude<BattleSource, { type: 'card' | 'friend' | 'raid' | 'event' }>, now: number, rng: Rng): Encounter {
+export function planEncounter(player: PlayerSave, source: Exclude<BattleSource, { type: 'card' | 'friend' | 'raid' | 'event' | 'bonus' }>, now: number, rng: Rng): Encounter {
   if (source.type === 'grass') {
     if (source.region !== undefined) {
       if (!regionOpen(player, source.region)) throw new GameError('region_locked')
@@ -112,10 +120,6 @@ export function resultFor(state: BattleState, side: 0 | 1): BattleResult {
   return winner === null ? 'draw' : winner === side ? 'win' : 'lose'
 }
 
-function eventProgress(player: PlayerSave, event: NonNullable<Encounter['event']>) {
-  return (player.events[event.eventId] ??= { captures: 0, misses: 0, endsAt: event.endsAt })
-}
-
 /** Applies everything a finished PvE battle changes. */
 export function settleEncounter(
   player: PlayerSave,
@@ -129,7 +133,7 @@ export function settleEncounter(
   const team = state.teams[0]
   player.items = { ...team.items }
   // A capsule lent for a sure capture is not the player's to keep.
-  if (encounter.event?.lent) player.items.capsule = Math.max(0, player.items.capsule - 1)
+  if (encounter.special?.lent) player.items.capsule = Math.max(0, player.items.capsule - 1)
 
   let levelsGained = 0
   team.members.forEach((fighter, index) => {
@@ -159,16 +163,13 @@ export function settleEncounter(
 
   // Running and dropping the connection cost nothing; the start limiter covers retries.
   const reason = state.phase.type === 'over' ? state.phase.reason : null
-  const progress = encounter.event && reason !== 'run' && reason !== 'disconnect' ? eventProgress(player, encounter.event) : null
+  const tally = encounter.special && reason !== 'run' && reason !== 'disconnect' ? encounter.special.tally(player) : null
   // Checked again here so two battles finishing together cannot pass the limit.
-  const full = progress !== null && progress.captures >= encounter.event!.limit
-  if (progress && result !== 'caught') progress.misses += 1
+  const full = tally !== null && !tally.open()
+  if (tally && result !== 'caught') tally.miss()
 
   if (result === 'caught' && !full) {
-    if (progress) {
-      progress.captures += 1
-      progress.misses = 0
-    }
+    tally?.capture()
     const foe = foes[0]!
     player.monsters[caughtId] = {
       id: caughtId,

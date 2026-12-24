@@ -251,6 +251,11 @@ describe('trainer cards and clone challenges', () => {
       listEvents: () => inner.listEvents(),
       addEventStats: (id, d) => inner.addEventStats(id, d),
       getEventStats: (id) => inner.getEventStats(id),
+      getRoute: (id) => inner.getRoute(id),
+      putRoute: (r) => inner.putRoute(r),
+      listRoutes: () => inner.listRoutes(),
+      addRouteStats: (id, d) => inner.addRouteStats(id, d),
+      getRouteStats: (id) => inner.getRouteStats(id),
       getRaid: (w) => inner.getRaid(w),
       applyRaidBatch: (w, m, e, n) => inner.applyRaidBatch(w, m, e, n),
       update(id, change) {
@@ -374,6 +379,11 @@ describe('trainer cards and clone challenges', () => {
       listEvents: () => inner.listEvents(),
       addEventStats: (id, d) => inner.addEventStats(id, d),
       getEventStats: (id) => inner.getEventStats(id),
+      getRoute: (id) => inner.getRoute(id),
+      putRoute: (r) => inner.putRoute(r),
+      listRoutes: () => inner.listRoutes(),
+      addRouteStats: (id, d) => inner.addRouteStats(id, d),
+      getRouteStats: (id) => inner.getRouteStats(id),
       getRaid: (w) => inner.getRaid(w),
       applyRaidBatch: (w, m, e, n) => inner.applyRaidBatch(w, m, e, n),
       deleteCard(c) {
