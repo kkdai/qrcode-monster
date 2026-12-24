@@ -144,7 +144,7 @@ const named = (name: Record<string, string>) =>
   Object.values(name).length === 3 && Object.values(name).every((text) => text.trim() && [...text].length <= 40 && !/\p{C}/u.test(text))
 
 /** Rejects a route the tool should never store. */
-export async function assertValidRoute(store: Store, route: GameRoute) {
+export async function assertValidRoute(store: Pick<Store, 'getEvent'>, route: GameRoute) {
   if (![route.name, route.title, ...route.stops.map((stop) => stop.name)].every(named)) {
     throw new Error('every name needs 1 to 40 visible characters in all three languages')
   }

@@ -11,6 +11,8 @@ export const EVENT_SLOT_MS = 30_000
 export const EVENT_SURE_AFTER = 3
 export const MAX_EVENT_RECORDS = 20
 export const MAX_EVENT_LIMIT = 100
+/** A finished event can still be extended this long; player records are kept until then. */
+export const EVENT_EXTEND_MS = 30 * 86_400_000
 
 export interface EventSpawn {
   element: Element
@@ -65,9 +67,9 @@ export function emptyEventStats(): EventStats {
   return { scans: 0, participants: 0, captures: 0 }
 }
 
-/** Drops finished events first; the cap keeps a save from growing without bound. */
+/** Drops long-finished events first; the cap keeps a save from growing without bound. */
 export function pruneEvents(events: Record<string, EventProgress>, now: number) {
-  for (const [id, progress] of Object.entries(events)) if (progress.endsAt <= now) delete events[id]
+  for (const [id, progress] of Object.entries(events)) if (progress.endsAt + EVENT_EXTEND_MS <= now) delete events[id]
   const ids = Object.keys(events)
   if (ids.length <= MAX_EVENT_RECORDS) return
   ids.sort((a, b) => events[a]!.endsAt - events[b]!.endsAt)

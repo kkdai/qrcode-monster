@@ -727,7 +727,7 @@ const TEXT = {
   eventEnds: ['結束時間：{time}（UTC+8）', 'Ends {time} (UTC+8)', '終了：{time}（UTC+8）'],
   eventRemaining: ['還可以收服 {n} 隻', 'Captures left: {n}', 'あと{n}匹つかまえられる'],
   eventRules: ['活動怪獸不會逃跑，沒收服到可以再試。', 'Event monsters never flee. Missed it? Try again.', 'イベントのモンスターは逃げません。何度でも挑戦できます。'],
-  eventSure: ['這次丟出的收服球一定會成功！', 'Your next capsule cannot miss!', '今度のカプセルは必ず成功する！'],
+  eventSure: ['這次丟出的封印框一定會成功！', 'Your next Seal Frame cannot miss!', '今度のふういんわくは必ず成功する！'],
   eventStart: ['開始相遇', 'Start encounter', '出会いに行く'],
 
   eventBack: ['回小鎮', 'Back to town', '町へもどる'],

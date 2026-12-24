@@ -494,6 +494,8 @@ export class Hub {
         pruneEvents(draft.events, now)
         const joined = !draft.events[event.eventId]
         draft.events[event.eventId] ??= { captures: 0, misses: 0, endsAt: event.endsAt }
+        // The organizer may have extended the event since this record was written.
+        draft.events[event.eventId]!.endsAt = event.endsAt
         return { player: structuredClone(draft), joined }
       })
       if (joined) await this.store.addEventStats(event.eventId, { participants: 1 })

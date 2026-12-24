@@ -132,8 +132,27 @@ npm start -w server   # http://localhost:8080
 | `npm run e2e` | 建置後用真實瀏覽器跑完整情境，截圖在 `e2e/screenshots` |
 | `npm run sim` | 平衡模擬 |
 | `npm run load` | 本機壓力測試（只打 localhost；`-- --steps 400,800` 自訂連線數） |
+| `npm run admin` | 開本機的活動管理頁（見下節） |
 | `npm run about:qr` | 依 `client/src/about/samples.ts` 重新產生宣傳頁的範例 QR |
 | `npm run about:og` | 重新產生社群分享預覽圖 |
+
+## 辦活動（管理頁）
+
+管理頁只在你自己的電腦開，不會放到網路上。先用 `npm run event -- keygen --out ~/qrm-event.key` 產生一次簽章金鑰（檔案要放在 repo 外面），把印出的公鑰設到遊戲服務的 `EVENT_PUBLIC_KEYS`。
+
+```sh
+npm run admin -- --key ~/qrm-event.key            # 本機測試：只改這台電腦的資料
+gcloud auth application-default login             # 線上要先登入一次
+npm run admin -- --key ~/qrm-event.key --project <專案 ID> --origin https://<正式網址>
+```
+
+終端機會印出一個網址，用它開瀏覽器（連結只到按 Ctrl-C 為止有效）。頁面上可以：
+
+- **活動**：新增、複製、停用；看掃描人次、參加人數、收服數。活動開始後只能停用或延長時間。
+- **QR**：下載 PNG／SVG、列印 A4；輪替活動開「現場畫面」按全螢幕。
+- **檢查**：辦活動前確認 QR 掃得出來、是正式網址、遊戲服務認得公鑰、時間正確。
+- **路線**：挑 5 到 10 個活動排成集章路線，整條一次列印。
+- **操作紀錄**：什麼時候做了什麼（動作和編號）。
 
 ## 架構
 
