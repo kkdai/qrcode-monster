@@ -1,4 +1,4 @@
-import { TOTAL_FAMILIES, dayOf, dexTitleOf, formatCardName, type PublicCard } from '@qrm/shared'
+import { TOTAL_FAMILIES, dayOf, dexTitleOf, formatCardName, seasonTierDef, type PublicCard } from '@qrm/shared'
 import { app } from '../app.ts'
 import { monsterImage } from '../art/monsters.ts'
 import { sound } from '../audio.ts'
@@ -6,6 +6,7 @@ import { cardUrl, renderTrainerCard } from '../card.ts'
 import { errorText, getLanguage, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
 import { BOTTOM, BaseScene, SAFE, WIDTH } from '../ui/base.ts'
+import { drawFramedPanel } from '../ui/card-frame.ts'
 import { confirm, say, toast } from '../ui/dialog.ts'
 import { canvasToBlob, saveImage, showImageOverlay } from '../ui/save-image.ts'
 import { backdrop, fadeIn, goTo, header, loading } from '../ui/screen.ts'
@@ -84,6 +85,7 @@ export class MyCardScene extends BaseScene {
 
     const extraLabels: Phaser.GameObjects.Text[] = []
     const titles: string[] = []
+    if (card.seasonTitle) titles.push(seasonTierDef(card.seasonTitle).title[lang])
     if (card.heroTitle) titles.push(t('heroTitle'))
     const dexTitle = dexTitleOf(card.dexCount)?.[lang]
     if (dexTitle) titles.push(dexTitle)
@@ -128,7 +130,7 @@ export class MyCardScene extends BaseScene {
     ).setDepth(1)
 
     const previewH = spriteBottom + 6 + defLbl.height + 10 - top
-    const previewBox = panel(this, 10, top, WIDTH - 20, previewH)
+    const previewBox = drawFramedPanel(this, 10, top, WIDTH - 20, previewH, card.frame ?? 'default')
     this.parts.push(previewBox, nameLbl, ...extraLabels, dexLbl, ...sprites, defLbl)
 
     // Public disclosure note shown before generating a card PNG.

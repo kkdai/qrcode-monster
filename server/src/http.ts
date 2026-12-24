@@ -18,6 +18,8 @@ import type {
   RaidResponse,
   ReleaseResponse,
   RestoreResponse,
+  SeasonClaimResponse,
+  SeasonResponse,
 } from '@qrm/shared'
 import { authenticate, hashSecret, issueBackup, issueCredentials, sameHash } from './auth.ts'
 import { ackDefense, ensureCard, fileCardReport, lookupCard, rotateCard, setCardPaused, unblockAll } from './cards.ts'
@@ -46,6 +48,7 @@ import {
 import type { Hub } from './hub.ts'
 import { createLimiter } from './limit.ts'
 import { RaidCoordinator } from './raid.ts'
+import { SeasonSettler, claimSeasonReward, seasonStatusFor } from './season.ts'
 import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
 import {
@@ -112,7 +115,14 @@ function serveClient(clientDir: string) {
   })
 }
 
-export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats = noopStats, raid?: RaidCoordinator) {
+export function createHttp(
+  config: Config,
+  store: Store,
+  hub: Hub,
+  stats: Stats = noopStats,
+  raid?: RaidCoordinator,
+  seasonSettler?: SeasonSettler,
+) {
   const raidCoordinator = raid ?? new RaidCoordinator({ store, flushMs: 0, now: config.now })
   const app = express()
   app.disable('x-powered-by')
@@ -382,6 +392,18 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
   app.post('/api/raid/claim', async (req, res) => {
     const { id } = await signedIn(req)
     res.json((await raidCoordinator.claimReward(id, config.now())) satisfies RaidClaimResponse)
+  })
+  app.get('/api/season', async (req, res) => {
+    const viewer = await signedIn(req)
+    if (seasonSettler) await seasonSettler.replayFromSave(viewer)
+    const fresh = (await store.get(viewer.id)) ?? viewer
+    res.json({ season: seasonStatusFor(fresh, config.now()) } satisfies SeasonResponse)
+  })
+  app.post('/api/season/claim', async (req, res) => {
+    const viewer = await signedIn(req)
+    const { id } = viewer
+    if (seasonSettler) await seasonSettler.replayFromSave(viewer)
+    res.json((await claimSeasonReward(store, id, config.now())) satisfies SeasonClaimResponse)
   })
   app.use('/api', () => {
     throw new GameError('not_found')

@@ -578,3 +578,11 @@ export function abandon(previous: BattleState, loser: Side): BattleState {
   state.turn += 1
   return state
 }
+
+/** Ends a PvP battle with no winner when both players are disconnected simultaneously. */
+export function abandonBoth(previous: BattleState): BattleState {
+  const state = cloneState(previous)
+  finish(state, null, 'disconnect')
+  state.turn += 1
+  return state
+}

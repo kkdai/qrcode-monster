@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { ELEMENTS, MARK_REGIONS, QUEST_COUNT, RAID_TITLES, REGIONS, TOWER_FLOORS, TRAIT_LEVEL, dayOf, formatCardName, marksOf, questStatuses, regionOpen, towerFloorIndex, type BattleSource, type RegionId, type TrainerId } from '@qrm/shared'
+import { ELEMENTS, MARK_REGIONS, QUEST_COUNT, RAID_TITLES, REGIONS, TOWER_FLOORS, TRAIT_LEVEL, dayOf, formatCardName, marksOf, questStatuses, regionOpen, seasonIdOf, seasonTierDef, towerFloorIndex, type BattleSource, type RegionId, type TrainerId } from '@qrm/shared'
 import { app } from '../app.ts'
 import { MAPS, SPAWN, arcadePower, isPassageOpen, isTileWalkable, operate, type Exit, type MapDef, type MapId, type Npc } from '../art/map.ts'
 import { personTexture, type Facing } from '../art/people.ts'
@@ -243,6 +243,34 @@ export class TownScene extends BaseScene {
               coins: r.coins,
               shards: r.shards,
               el: t(`element_${r.element}`),
+            }),
+          ),
+        )
+        if (!this.scene.isActive()) return
+      }
+    }
+
+    // Claim finished battle season cosmetic reward once on next login (only for participants; never shown to non-participants).
+    const s = player.season
+    const currentSeasonId = seasonIdOf(Date.now())
+    const playedLast = s.wins + s.losses + s.draws > 0
+    const mayHaveSeasonReward =
+      s.pendingReward !== null ||
+      (s.seasonId !== '' && s.seasonId !== currentSeasonId && playedLast && s.claimedSeasonId !== s.seasonId)
+    if (mayHaveSeasonReward) {
+      const claimed = await app.claimSeason().catch(() => null)
+      if (!this.scene.isActive()) return
+      if (claimed?.claimed && claimed.reward) {
+        const r = claimed.reward
+        const def = seasonTierDef(r.tier)
+        const lang = getLanguage()
+        await this.during(() =>
+          say(
+            this,
+            t('seasonClaimNotice', {
+              tier: def.name[lang],
+              rating: r.rating,
+              title: def.title[lang],
             }),
           ),
         )

@@ -253,6 +253,7 @@ export function parseClientMessage(raw: string): ClientMessage {
       return { type: 'battle.start', source: parseSource(message.source) }
     case 'pvp.create':
     case 'pvp.quick':
+    case 'pvp.season':
     case 'pvp.cancel':
     case 'pvp.rematch':
       return { type: message.type }

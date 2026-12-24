@@ -43,7 +43,7 @@ await scenario(async ({ dataDir, open, step }) => {
   await game.step('right')
   await game.step('right')
   await game.until('entered market', async () => (await game.position()).map === 'market')
-  await game.waitFor('skip')
+  await game.advance('skip') // the one-time gear note comes first on this visit
   await game.shot('regions-02-market-enter')
   await game.tap('skip')
   await game.waitFor('scan')

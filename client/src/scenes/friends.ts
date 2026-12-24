@@ -3,6 +3,7 @@ import {
   TOTAL_FAMILIES,
   dexTitleOf,
   formatCardName,
+  seasonTierDef,
   type PublicFriend,
 } from '@qrm/shared'
 import { app } from '../app.ts'
@@ -11,6 +12,7 @@ import { sound } from '../audio.ts'
 import { errorText, getLanguage, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
 import { BOTTOM, BaseScene, SAFE, WIDTH } from '../ui/base.ts'
+import { drawFramedPanel } from '../ui/card-frame.ts'
 import { confirm, say, toast } from '../ui/dialog.ts'
 import { encounterTransition } from '../ui/fx.ts'
 import { backdrop, fadeIn, goTo, header, loading } from '../ui/screen.ts'
@@ -188,7 +190,7 @@ export class FriendsScene extends BaseScene {
       if (this.tab === 'friend') {
         const cardH = 190
         const cardY = listTop + index * (cardH + 8)
-        this.parts.push(panel(this, 10, cardY, WIDTH - 20, cardH))
+        this.parts.push(drawFramedPanel(this, 10, cardY, WIDTH - 20, cardH, friend.frame ?? 'default'))
 
         const nameLbl = label(this, 20, cardY + 10, '', { size: 15 })
         fitSingleLine(nameLbl, displayName, 198)
@@ -196,6 +198,7 @@ export class FriendsScene extends BaseScene {
         this.parts.push(nameLbl, dexLbl)
 
         const titles: string[] = []
+        if (friend.seasonTitle) titles.push(seasonTierDef(friend.seasonTitle).title[lang])
         if (friend.heroTitle) titles.push(t('heroTitle'))
         const dexTitle = dexTitleOf(friend.dexCount)?.[lang]
         if (dexTitle) titles.push(dexTitle)
@@ -254,7 +257,7 @@ export class FriendsScene extends BaseScene {
       } else {
         const cardH = 122
         const cardY = listTop + index * (cardH + 8)
-        this.parts.push(panel(this, 10, cardY, WIDTH - 20, cardH))
+        this.parts.push(drawFramedPanel(this, 10, cardY, WIDTH - 20, cardH, friend.frame ?? 'default'))
 
         const nameLbl = label(this, 20, cardY + 10, '', { size: 15 })
         fitSingleLine(nameLbl, displayName, 198)

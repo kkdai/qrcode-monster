@@ -19,6 +19,7 @@
     "stats": "node scripts/stats.ts",
     "reports": "node scripts/reports.ts",
     "sim": "node scripts/sim.ts",
+    "load": "node scripts/load.ts",
     "about:qr": "node scripts/about-qr.ts",
     "about:og": "node scripts/about-og.ts",
     "e2e": "npm run build && node e2e/run.ts"

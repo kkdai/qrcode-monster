@@ -5,6 +5,7 @@ import {
   formatCardName,
   isCardId,
   monsterName,
+  seasonTierDef,
   stageOf,
   type PublicCard,
 } from '@qrm/shared'
@@ -12,6 +13,7 @@ import { getLanguage, t } from './i18n.ts'
 import { SHARE_HEIGHT, SHARE_WIDTH, shareDisplayUrl, spriteBounds } from './share-card.ts'
 import { drawMonster, toImageData } from './sprites/monster.ts'
 import { SIZE } from './sprites/raster.ts'
+import { CARD_FRAME_STYLES } from './card-frames.ts'
 import { wrapText } from './ui/wrap.ts'
 
 export type ParsedCard = { kind: 'valid'; cardId: string } | { kind: 'broken' } | { kind: 'none' }
@@ -67,11 +69,14 @@ export function renderTrainerCard(card: PublicCard, origin = location.origin): H
   const url = cardUrl(card.cardId, origin)
   const displayUrl = shareDisplayUrl(`${origin.replace(/\/$/, '')}/`)
 
-  // Royal indigo gradient backdrop with pixel dots.
+  const frameId = card.frame ?? 'default'
+  const frameStyle = CARD_FRAME_STYLES[frameId] ?? CARD_FRAME_STYLES.default
+
+  // Gradient backdrop themed by the trainer's earned season card frame.
   const bg = ctx.createLinearGradient(0, 0, 0, SHARE_HEIGHT)
-  bg.addColorStop(0, '#2a3c74')
-  bg.addColorStop(0.55, '#1d2450')
-  bg.addColorStop(1, '#121530')
+  bg.addColorStop(0, frameStyle.bgTop)
+  bg.addColorStop(0.55, frameStyle.bgMid)
+  bg.addColorStop(1, frameStyle.bgBottom)
   ctx.fillStyle = bg
   ctx.fillRect(0, 0, SHARE_WIDTH, SHARE_HEIGHT)
 
@@ -80,16 +85,33 @@ export function renderTrainerCard(card: PublicCard, origin = location.origin): H
     for (let x = 32; x < SHARE_WIDTH - 32; x += 40) ctx.fillRect(x, y, 5, 5)
   }
 
-  // Double gold & ink frame.
+  // Double outer & inner frame colored by the earned season card frame.
   ctx.strokeStyle = '#1b1630'
   ctx.lineWidth = 10
   ctx.strokeRect(20, 20, SHARE_WIDTH - 40, SHARE_HEIGHT - 40)
-  ctx.strokeStyle = '#f5c542'
-  ctx.lineWidth = 12
+  ctx.strokeStyle = frameStyle.hexOuter
+  ctx.lineWidth = frameId === 'default' ? 12 : 16
   ctx.strokeRect(32, 32, SHARE_WIDTH - 64, SHARE_HEIGHT - 64)
-  ctx.strokeStyle = '#b5e3ff'
-  ctx.lineWidth = 4
+  ctx.strokeStyle = frameStyle.hexInner
+  ctx.lineWidth = frameId === 'default' ? 4 : 6
   ctx.strokeRect(48, 48, SHARE_WIDTH - 96, SHARE_HEIGHT - 96)
+  if (frameId !== 'default') {
+    for (const [cx, cy] of [
+      [34, 34],
+      [SHARE_WIDTH - 78, 34],
+      [34, SHARE_HEIGHT - 78],
+      [SHARE_WIDTH - 78, SHARE_HEIGHT - 78],
+    ] as const) {
+      ctx.fillStyle = '#1b1630'
+      ctx.fillRect(cx, cy, 44, 44)
+      ctx.fillStyle = frameStyle.hexOuter
+      ctx.fillRect(cx + 5, cy + 5, 34, 34)
+      ctx.fillStyle = frameStyle.hexInner
+      ctx.fillRect(cx + 12, cy + 12, 20, 20)
+      ctx.fillStyle = frameStyle.hexAccent
+      ctx.fillRect(cx + 17, cy + 17, 10, 10)
+    }
+  }
 
   // Title header.
   ctx.textAlign = 'center'
@@ -124,6 +146,7 @@ export function renderTrainerCard(card: PublicCard, origin = location.origin): H
   ctx.fillText(displayName, SHARE_WIDTH / 2, headY + 20)
 
   const titles: string[] = []
+  if (card.seasonTitle) titles.push(seasonTierDef(card.seasonTitle).title[lang])
   if (card.heroTitle) titles.push(t('heroTitle'))
   const dexTitle = dexTitleOf(card.dexCount)?.[lang]
   if (dexTitle) titles.push(dexTitle)

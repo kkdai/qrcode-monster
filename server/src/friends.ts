@@ -178,6 +178,8 @@ export async function listFriends(
       fallbackCode: cardFallbackCode(target.card.id ?? entry.handle),
       dexCount: Object.keys(target.families).length,
       heroTitle: target.trainersBeaten.includes('towerGuardian'),
+      seasonTitle: target.season.title,
+      frame: target.season.frame,
       party: partyOf(target).map(({ genome, level }) => ({ genome, level })),
       paused: target.card.paused,
     })

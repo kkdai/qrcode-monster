@@ -1,5 +1,6 @@
 import {
   abandon,
+  abandonBoth,
   activeOf,
   chooseAiAction,
   defaultAction,
@@ -32,6 +33,8 @@ export interface RoomOptions {
   disconnectMs: number
   /** True for AI-controlled trainer card clone battles. */
   clone?: boolean
+  /** True for ranked seasonal live PvP matches. */
+  season?: boolean
   /** Fallback 4-char code when a clone foe's name was filtered, so the viewer localizes it. */
   foeFallbackCode?: string
   send(playerId: string, message: ServerMessage): void
@@ -112,7 +115,12 @@ export class BattleRoom {
         this.options.closed()
         return
       }
-      this.state = abandon(this.state, side)
+      if (this.options.season && this.away.size >= 2) {
+        // Both players disconnected before the timer expired: end without awarding ranked rating to either side.
+        this.state = abandonBoth(this.state)
+      } else {
+        this.state = abandon(this.state, side)
+      }
       this.broadcast([])
       void this.finish()
     }
@@ -213,6 +221,7 @@ export class BattleRoom {
       battleId: this.id,
       kind: this.state.kind,
       ...(this.options.clone ? { clone: true } : {}),
+      ...(this.options.season ? { season: true } : {}),
       side,
       turn: this.state.turn,
       ...(this.state.maxRounds !== undefined ? { round: this.state.rounds, maxRounds: this.state.maxRounds } : {}),

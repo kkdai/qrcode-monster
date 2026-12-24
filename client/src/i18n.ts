@@ -721,6 +721,19 @@ const TEXT = {
   raidDefeatedNote: ['所有參與者都可領取相同擊退獎勵！', 'Every participant can claim the defeat reward!', '参加者全員が撃破報酬を受け取れます！'],
   raidBackBtn: ['回到巨獸頁', 'Back to Titan', '巨獣ページへ'],
 
+  seasonMatchBtn: ['季賽配對', 'Season Match', 'シーズン対戦'],
+  seasonHeaderLine: ['第 {n} 季・{tier} {rating}分・剩 {d} 天', 'S{n} · {tier} {rating} · {d}d left', 'S{n}・{tier} {rating}pt・あと{d}日'],
+  seasonRuleLine: ['本季規則：{rule}', 'Season rule: {rule}', '今期ルール：{rule}'],
+  seasonSearching: ['季賽配對中…', 'Searching season match…', 'シーズン対戦をさがし中…'],
+  seasonWaitHint: ['目前配對人較少，可先挑戰好友分身或改玩一般對戰！', 'Few players queued now. Try friend clones or a casual match!', '待機中が少なめです。フレンド分身戦や通常対戦もおすすめ！'],
+  seasonTryFriends: ['改打好友分身', 'Friend Clones', 'フレンド分身戦へ'],
+  seasonTryQuick: ['改玩一般配對', 'Casual Match', '通常マッチへ'],
+  seasonPartyInvalid: ['以下怪獸不符合本季規則（{rule}）：\n{list}', 'Not eligible for {rule}:\n{list}', '今期ルール（{rule}）対象外：\n{list}'],
+  seasonRatingLine: ['季賽積分：{rating}（{delta}）・{tier}', 'Season: {rating} ({delta}) · {tier}', 'シーズン：{rating}（{delta}）・{tier}'],
+  seasonPairCapNote: ['今日與同對手已計滿 {max} 場（本場不計積分）', 'Daily {max}-match cap vs same foe (unrated)', '同じ相手と本日{max}戦上限（レート変動なし）'],
+  seasonBothDcNote: ['雙方斷線（本場不計積分）', 'Both disconnected (unrated)', '双方切断（レート変動なし）'],
+  seasonClaimNotice: ['上季對戰季結算完成！\n段位「{tier}」（{rating}分）\n獲得稱號「{title}」與專屬名片外框！', 'Last season complete!\nRank: {tier} ({rating} pts)\nUnlocked title "{title}" & card frame!', '前シーズン終了！\nランク「{tier}」（{rating}pt）\n称号「{title}」と名刺フレームを獲得！'],
+
   e_room_not_found: ['找不到這個房間，請確認房號。', 'No room with that code. Check it and try again.', 'そのコードのへやはありません。'],
   e_foe_left: ['對手已經離開了。', 'Your opponent has left.', '相手は退出しました。'],
   e_busy: ['現在不能這麼做。', 'You cannot do that right now.', '今はできません。'],
@@ -750,6 +763,7 @@ const TEXT = {
   e_raid_limit: ['今天的巨獸挑戰次數已經用完了，明天再來！', 'You used all 3 raid attempts today. Come back tomorrow!', '本日の巨獣挑戦回数は終了です。また明日！'],
   e_raid_defeated: ['本週巨獸已經被擊退了！', 'This week\'s Titan has already been defeated!', '今週の巨獣はすでに撃破されています！'],
   e_raid_nothing_to_claim: ['目前沒有可領取的巨獸獎勵。', 'No raid reward to claim right now.', '受け取れる巨獣報酬はありません。'],
+  e_season_party_invalid: ['隊伍中有怪獸不符合本季規則。', 'Some party monsters do not fit this season rule.', '今期ルールに合わないモンスターがいます。'],
   e_generic: ['發生問題了，請再試一次。', 'Something went wrong. Try again.', 'エラーが起きました。'],
 
   element_fire: ['火', 'Fire', '火'],

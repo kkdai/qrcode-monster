@@ -41,7 +41,8 @@ export function attachWebSocket(server: Server, config: Config, store: Store, hu
     const send = (message: ServerMessage) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message))
     }
-    const fail = (code: ErrorCode) => send({ type: 'error', code })
+    const fail = (code: ErrorCode, monsters?: string[]) =>
+      send({ type: 'error', code, ...(monsters && monsters.length > 0 ? { monsters } : {}) })
     const connection: Connection = {
       send,
       close: () => ws.close(4000, 'replaced'),
@@ -74,7 +75,7 @@ export function attachWebSocket(server: Server, config: Config, store: Store, hu
       queue = queue.then(() =>
         handle(raw).catch((error) => {
           if (!(error instanceof GameError)) console.error(error)
-          fail(error instanceof GameError ? error.code : 'server_error')
+          fail(error instanceof GameError ? error.code : 'server_error', error instanceof GameError ? error.monsters : undefined)
         }),
       )
     })

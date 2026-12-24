@@ -4,6 +4,7 @@ import {
   dexTitleOf,
   formatCardName,
   monsterName,
+  seasonTierDef,
   type PublicCard,
   type ReportReason,
 } from '@qrm/shared'
@@ -13,6 +14,7 @@ import { sound } from '../audio.ts'
 import { errorText, getLanguage, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
 import { BaseScene, SAFE, WIDTH } from '../ui/base.ts'
+import { drawFramedPanel } from '../ui/card-frame.ts'
 import { choose, confirm, say, toast } from '../ui/dialog.ts'
 import { encounterTransition } from '../ui/fx.ts'
 import { backdrop, fadeIn, goTo, header, loading } from '../ui/screen.ts'
@@ -106,6 +108,7 @@ export class CardViewScene extends BaseScene {
     curY += nameLbl.height + 4
 
     const titles: string[] = []
+    if (card.seasonTitle) titles.push(seasonTierDef(card.seasonTitle).title[lang])
     if (card.heroTitle) titles.push(t('heroTitle'))
     const dexTitle = dexTitleOf(card.dexCount)?.[lang]
     if (dexTitle) titles.push(dexTitle)
@@ -159,7 +162,7 @@ export class CardViewScene extends BaseScene {
     this.parts.push(rulesLbl)
 
     const panelH = slotY + slotH + 6 + rulesLbl.height + 10 - top
-    this.parts.push(panel(this, 10, top, WIDTH - 20, panelH))
+    this.parts.push(drawFramedPanel(this, 10, top, WIDTH - 20, panelH, card.frame ?? 'default'))
 
     const btnY = top + panelH + 8
     if (card.isSelf) {
