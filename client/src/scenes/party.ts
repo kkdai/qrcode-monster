@@ -1,4 +1,4 @@
-import { MAX_PARTY, MAX_LEVEL, expToNext, monsterName, movesOf, speciesOf, statsOf, type MonsterSave } from '@qrm/shared'
+import { MAX_PARTY, MAX_LEVEL, TRAITS, TRAIT_LEVEL, activeTrait, expToNext, monsterName, movesOf, speciesOf, statsOf, traitOf, type MonsterSave } from '@qrm/shared'
 import { app } from '../app.ts'
 import { monsterImage } from '../art/monsters.ts'
 import { sound } from '../audio.ts'
@@ -117,6 +117,12 @@ export class PartyScene extends BaseScene {
     add(label(this, 28, dy + 292, t('moves'), { size: 14, color: 0x5a5078 }))
     movesOf(genome, level).forEach((move, i) => add(label(this, 28 + (i % 2) * 160, dy + 318 + Math.floor(i / 2) * 26, `・${moveName(move)}`, { size: 14 })))
 
+    const trait = TRAITS[traitOf(genome)]
+    const awake = activeTrait(genome, level) !== null
+    const heading = awake ? t('trait') : t('traitLocked', { n: TRAIT_LEVEL })
+    add(label(this, 28, dy + 370, `${heading}：${trait.name[getLanguage()]}`, { size: 14, color: awake ? 0x8a3a9a : 0x5a5078 }))
+    if (awake) add(label(this, 28, dy + 392, trait.description[getLanguage()], { size: 14, wrap: 312 }))
+
     const actions: Array<{ id: string; text: string; run: () => Promise<void> | void }> = []
     const slot = player.party.indexOf(id)
     if (slot > 0) actions.push({ id: 'lead', text: t('toLead'), run: () => this.setParty([id, ...player.party.filter((other) => other !== id)], id) })
@@ -128,7 +134,7 @@ export class PartyScene extends BaseScene {
       const made = button(this, {
         id: action.id,
         x: 24 + (i % 2) * 160,
-        y: dy + 390 + Math.floor(i / 2) * 62,
+        y: dy + 440 + Math.floor(i / 2) * 60,
         w: 152,
         h: 54,
         size: 14,

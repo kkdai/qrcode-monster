@@ -1,6 +1,7 @@
 import type { Localized } from './family.ts'
 import type { Genome } from './genome.ts'
 import { familyGenome, withFamily, type Element } from './species.ts'
+import { withTrait, type TraitId } from './traits.ts'
 
 export const RULE_IDS = ['hearth', 'fog', 'overload', 'vines', 'noise'] as const
 export type RuleId = (typeof RULE_IDS)[number]
@@ -21,9 +22,10 @@ export interface Trainer {
   expScale?: number
 }
 
-const g = familyGenome
+const g = (element: Element, family: number, trait: TraitId): Genome => withTrait(familyGenome(element, family), trait)
 const RARE_BASE: Genome = '00aa000f0f0f0f000000000000000002' + '00'.repeat(16)
-const rareFamily = (element: Element, family: number): Genome => withFamily(RARE_BASE, element, family)
+const rareFamily = (element: Element, family: number, trait: TraitId): Genome =>
+  withTrait(withFamily(RARE_BASE, element, family), trait)
 
 export const TRAINERS = {
   rookie: {
@@ -59,9 +61,9 @@ export const TRAINERS = {
   market1: {
     name: { 'zh-TW': '炭烤哥阿明', en: 'Grill Guy Ming', ja: '炭火焼きのアミン' },
     team: [
-      { genome: g('fire', 1), level: 13 },
-      { genome: g('fire', 8), level: 14 },
-      { genome: g('fire', 4), level: 14 },
+      { genome: g('fire', 1, 'recycle'), level: 13 },
+      { genome: g('fire', 8, 'fireproof'), level: 14 },
+      { genome: g('fire', 4, 'firstStrike'), level: 14 },
     ],
     bonus: 350,
     region: 'market',
@@ -70,9 +72,9 @@ export const TRAINERS = {
   market2: {
     name: { 'zh-TW': '糖葫蘆小芸', en: 'Sugar-Fruit Yun', ja: 'フルーツ飴のユン' },
     team: [
-      { genome: g('fire', 2), level: 15 },
-      { genome: g('electric', 2), level: 15 },
-      { genome: g('fire', 6), level: 16 },
+      { genome: g('fire', 2, 'firstStrike'), level: 15 },
+      { genome: g('electric', 2, 'insulated'), level: 15 },
+      { genome: g('fire', 6, 'recycle'), level: 16 },
     ],
     bonus: 400,
     region: 'market',
@@ -81,9 +83,9 @@ export const TRAINERS = {
   market3: {
     name: { 'zh-TW': '彈珠台阿豪', en: 'Pinball Hao', ja: 'ピンボールのハオ' },
     team: [
-      { genome: g('fire', 5), level: 16 },
-      { genome: g('fire', 9), level: 17 },
-      { genome: g('electric', 5), level: 18 },
+      { genome: g('fire', 5, 'breaker'), level: 16 },
+      { genome: g('fire', 9, 'firstStrike'), level: 17 },
+      { genome: g('electric', 5, 'powerSave'), level: 18 },
     ],
     bonus: 450,
     region: 'market',
@@ -92,9 +94,9 @@ export const TRAINERS = {
   marketGuardian: {
     name: { 'zh-TW': '夜市總管阿旺', en: 'Market Chief Wang', ja: '夜市総管のワン' },
     team: [
-      { genome: g('electric', 0), level: 19 },
-      { genome: g('fire', 3), level: 20 },
-      { genome: g('fire', 13), level: 22 },
+      { genome: g('electric', 0, 'insulated'), level: 19 },
+      { genome: g('fire', 3, 'baton'), level: 20 },
+      { genome: g('fire', 13, 'fireproof'), level: 22 },
     ],
     bonus: 1000,
     region: 'market',
@@ -107,9 +109,9 @@ export const TRAINERS = {
   harbor1: {
     name: { 'zh-TW': '釣魚伯阿順', en: 'Angler Shun', ja: '釣り人のシュン' },
     team: [
-      { genome: g('water', 1), level: 19 },
-      { genome: g('water', 2), level: 20 },
-      { genome: g('water', 3), level: 21 },
+      { genome: g('water', 1, 'powerSave'), level: 19 },
+      { genome: g('water', 2, 'zip'), level: 20 },
+      { genome: g('water', 3, 'reflector'), level: 21 },
     ],
     bonus: 500,
     region: 'harbor',
@@ -119,9 +121,9 @@ export const TRAINERS = {
   harbor2: {
     name: { 'zh-TW': '渡輪手小晴', en: 'Ferryhand Qing', ja: 'フェリー係のチン' },
     team: [
-      { genome: g('water', 6), level: 21 },
-      { genome: g('wood', 2), level: 22 },
-      { genome: g('water', 10), level: 22 },
+      { genome: g('water', 6, 'baton'), level: 21 },
+      { genome: g('wood', 2, 'recycle'), level: 22 },
+      { genome: g('water', 10, 'zip'), level: 22 },
     ],
     bonus: 550,
     region: 'harbor',
@@ -131,9 +133,9 @@ export const TRAINERS = {
   harbor3: {
     name: { 'zh-TW': '貨櫃員大偉', en: 'Dockhand Wei', ja: 'コンテナ係のウェイ' },
     team: [
-      { genome: g('water', 8), level: 23 },
-      { genome: g('water', 13), level: 24 },
-      { genome: g('wood', 7), level: 25 },
+      { genome: g('water', 8, 'sturdy'), level: 23 },
+      { genome: g('water', 13, 'zip'), level: 24 },
+      { genome: g('wood', 7, 'noiseGuard'), level: 25 },
     ],
     bonus: 600,
     region: 'harbor',
@@ -143,9 +145,9 @@ export const TRAINERS = {
   harborGuardian: {
     name: { 'zh-TW': '港務長海生', en: 'Harbormaster Hai', ja: '港湾長のハイ' },
     team: [
-      { genome: g('wood', 12), level: 26 },
-      { genome: g('water', 9), level: 27 },
-      { genome: g('water', 12), level: 28 },
+      { genome: g('wood', 12, 'sturdy'), level: 26 },
+      { genome: g('water', 9, 'noiseGuard'), level: 27 },
+      { genome: g('water', 12, 'noiseGuard'), level: 28 },
     ],
     bonus: 1400,
     region: 'harbor',
@@ -158,9 +160,9 @@ export const TRAINERS = {
   arcade1: {
     name: { 'zh-TW': '維修師阿傑', en: 'Repair Tech Jie', ja: '修理屋のジェ' },
     team: [
-      { genome: g('electric', 4), level: 26 },
-      { genome: g('electric', 8), level: 27 },
-      { genome: g('electric', 6), level: 27 },
+      { genome: g('electric', 4, 'backup'), level: 26 },
+      { genome: g('electric', 8, 'powerSave'), level: 27 },
+      { genome: g('electric', 6, 'insulated'), level: 27 },
     ],
     bonus: 650,
     region: 'arcade',
@@ -170,9 +172,9 @@ export const TRAINERS = {
   arcade2: {
     name: { 'zh-TW': '音遊妹小薰', en: 'Rhythm Gamer Xun', ja: '音ゲーのシュン' },
     team: [
-      { genome: g('electric', 1), level: 28 },
-      { genome: g('fire', 10), level: 29 },
-      { genome: g('electric', 7), level: 29 },
+      { genome: g('electric', 1, 'firstStrike'), level: 28 },
+      { genome: g('fire', 10, 'recycle'), level: 29 },
+      { genome: g('electric', 7, 'breaker'), level: 29 },
     ],
     bonus: 700,
     region: 'arcade',
@@ -182,9 +184,9 @@ export const TRAINERS = {
   arcade3: {
     name: { 'zh-TW': '機台王阿寬', en: 'Cabinet King Kuan', ja: '筐体王のクアン' },
     team: [
-      { genome: g('electric', 9), level: 30 },
-      { genome: g('electric', 11), level: 31 },
-      { genome: g('fire', 11), level: 32 },
+      { genome: g('electric', 9, 'breaker'), level: 30 },
+      { genome: g('electric', 11, 'recycle'), level: 31 },
+      { genome: g('fire', 11, 'backup'), level: 32 },
     ],
     bonus: 750,
     region: 'arcade',
@@ -194,9 +196,9 @@ export const TRAINERS = {
   arcadeGuardian: {
     name: { 'zh-TW': '電路館長小電', en: 'Arcade Warden Dian', ja: '回路館長のディエン' },
     team: [
-      { genome: g('fire', 12), level: 33 },
-      { genome: g('electric', 10), level: 34 },
-      { genome: rareFamily('electric', 15), level: 35 },
+      { genome: g('fire', 12, 'powerSave'), level: 33 },
+      { genome: g('electric', 10, 'backup'), level: 34 },
+      { genome: rareFamily('electric', 15, 'insulated'), level: 35 },
     ],
     bonus: 2000,
     region: 'arcade',
@@ -209,9 +211,9 @@ export const TRAINERS = {
   mountain1: {
     name: { 'zh-TW': '採茶姨阿蓮', en: 'Tea Picker Lian', ja: '茶摘みのリエン' },
     team: [
-      { genome: g('wood', 1), level: 33 },
-      { genome: g('wood', 5), level: 34 },
-      { genome: g('wood', 6), level: 34 },
+      { genome: g('wood', 1, 'powerSave'), level: 33 },
+      { genome: g('wood', 5, 'sturdy'), level: 34 },
+      { genome: g('wood', 6, 'recycle'), level: 34 },
     ],
     bonus: 800,
     region: 'mountain',
@@ -221,9 +223,9 @@ export const TRAINERS = {
   mountain2: {
     name: { 'zh-TW': '登山客阿宇', en: 'Hiker Yu', ja: 'ハイカーのユウ' },
     team: [
-      { genome: g('wood', 8), level: 35 },
-      { genome: g('water', 4), level: 36 },
-      { genome: g('wood', 9), level: 36 },
+      { genome: g('wood', 8, 'sturdy'), level: 35 },
+      { genome: g('water', 4, 'zip'), level: 36 },
+      { genome: g('wood', 9, 'baton'), level: 36 },
     ],
     bonus: 850,
     region: 'mountain',
@@ -233,9 +235,9 @@ export const TRAINERS = {
   mountain3: {
     name: { 'zh-TW': '護林員小森', en: 'Forester Sen', ja: '森守りのセン' },
     team: [
-      { genome: g('wood', 11), level: 36 },
-      { genome: g('wood', 13), level: 37 },
-      { genome: g('water', 14), level: 38 },
+      { genome: g('wood', 11, 'reflector'), level: 36 },
+      { genome: g('wood', 13, 'sturdy'), level: 37 },
+      { genome: g('water', 14, 'zip'), level: 38 },
     ],
     bonus: 900,
     region: 'mountain',
@@ -245,9 +247,9 @@ export const TRAINERS = {
   mountainGuardian: {
     name: { 'zh-TW': '山徑守望者阿松', en: 'Ridge Keeper Song', ja: '山道の番人ソン' },
     team: [
-      { genome: g('water', 7), level: 40 },
-      { genome: g('wood', 3), level: 41 },
-      { genome: rareFamily('wood', 15), level: 42 },
+      { genome: g('water', 7, 'zip'), level: 40 },
+      { genome: g('wood', 3, 'sturdy'), level: 41 },
+      { genome: rareFamily('wood', 15, 'reflector'), level: 42 },
     ],
     bonus: 2800,
     region: 'mountain',
@@ -260,9 +262,9 @@ export const TRAINERS = {
   tower1: {
     name: { 'zh-TW': '一層守衛赤焰', en: '1F Guard Blaze', ja: '1階番人アカネ' },
     team: [
-      { genome: g('fire', 7), level: 36 },
-      { genome: g('fire', 14), level: 39 },
-      { genome: g('fire', 15), level: 44 },
+      { genome: g('fire', 7, 'firstStrike'), level: 36 },
+      { genome: g('fire', 14, 'recycle'), level: 39 },
+      { genome: g('fire', 15, 'fireproof'), level: 44 },
     ],
     bonus: 1000,
     region: 'tower',
@@ -272,9 +274,9 @@ export const TRAINERS = {
   tower2: {
     name: { 'zh-TW': '二層守衛潮汐', en: '2F Guard Tide', ja: '2階番人ウシオ' },
     team: [
-      { genome: g('water', 5), level: 37 },
-      { genome: g('water', 11), level: 40 },
-      { genome: g('water', 15), level: 45 },
+      { genome: g('water', 5, 'reflector'), level: 37 },
+      { genome: g('water', 11, 'zip'), level: 40 },
+      { genome: g('water', 15, 'noiseGuard'), level: 45 },
     ],
     bonus: 1200,
     region: 'tower',
@@ -284,9 +286,9 @@ export const TRAINERS = {
   tower3: {
     name: { 'zh-TW': '三層守衛高壓', en: '3F Guard Volt', ja: '3階番人ボルト' },
     team: [
-      { genome: g('electric', 3), level: 38 },
-      { genome: g('electric', 12), level: 41 },
-      { genome: g('electric', 14), level: 46 },
+      { genome: g('electric', 3, 'insulated'), level: 38 },
+      { genome: g('electric', 12, 'breaker'), level: 41 },
+      { genome: g('electric', 14, 'backup'), level: 46 },
     ],
     bonus: 1400,
     region: 'tower',
@@ -296,9 +298,9 @@ export const TRAINERS = {
   tower4: {
     name: { 'zh-TW': '四層守衛古藤', en: '4F Guard Bramble', ja: '4階番人シゲリ' },
     team: [
-      { genome: g('wood', 4), level: 39 },
-      { genome: g('wood', 10), level: 43 },
-      { genome: g('wood', 14), level: 48 },
+      { genome: g('wood', 4, 'baton'), level: 39 },
+      { genome: g('wood', 10, 'sturdy'), level: 43 },
+      { genome: g('wood', 14, 'powerSave'), level: 48 },
     ],
     bonus: 1600,
     region: 'tower',
@@ -308,9 +310,9 @@ export const TRAINERS = {
   towerGuardian: {
     name: { 'zh-TW': '雜訊之主', en: 'Lord of Noise', ja: 'ノイズの主' },
     team: [
-      { genome: g('fire', 13), level: 42 },
-      { genome: g('water', 12), level: 45 },
-      { genome: g('electric', 13), level: 50 },
+      { genome: g('fire', 13, 'noiseGuard'), level: 42 },
+      { genome: g('water', 12, 'reflector'), level: 45 },
+      { genome: g('electric', 13, 'breaker'), level: 50 },
     ],
     bonus: 4000,
     region: 'tower',
