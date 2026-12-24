@@ -1,11 +1,16 @@
 import { FieldValue, Firestore } from '@google-cloud/firestore'
-import { upgradeSave, type PlayerSave } from '@qrm/shared'
+import { EVENT_ID_PATTERN, emptyEventStats, isCardId, upgradeSave, type EventStats, type GameEvent, type PlayerSave, type RaidDamageEntry, type RaidWeekRecord } from '@qrm/shared'
 import { GameError } from '../errors.ts'
 import {
   STAT_FIELDS,
+  emptyRaidRecord,
   isPlayerId,
   isStatsDay,
+  mergeRaidEntries,
+  normalizeRaidRecord,
   normalizeStats,
+  serializeRaidRecord,
+  type CardReport,
   type DailyStats,
   type StatsDelta,
   type Store,
@@ -18,8 +23,9 @@ export class FirestoreStore implements Store {
     this.db = db
   }
 
-  static open(databaseId: string) {
-    return new FirestoreStore(new Firestore({ databaseId }))
+  /** Tools pass `projectId`; the server takes it from the environment it runs in. */
+  static open(databaseId: string, projectId?: string) {
+    return new FirestoreStore(new Firestore({ databaseId, ...(projectId ? { projectId } : {}) }))
   }
 
   private ref(id: string) {
@@ -68,5 +74,78 @@ export class FirestoreStore implements Store {
     }
     if (Object.keys(patch).length === 0) return
     await this.db.collection('stats').doc(day).set(patch, { merge: true })
+  }
+
+  async putCard(cardId: string, playerId: string): Promise<void> {
+    if (!isCardId(cardId) || !isPlayerId(playerId)) throw new GameError('bad_request')
+    await this.db.collection('cards').doc(cardId).set({ playerId })
+  }
+
+  async getCardOwner(cardId: string): Promise<string | null> {
+    if (!isCardId(cardId)) return null
+    const snapshot = await this.db.collection('cards').doc(cardId).get()
+    const data = snapshot.data() as { playerId?: unknown } | undefined
+    return typeof data?.playerId === 'string' && isPlayerId(data.playerId) ? data.playerId : null
+  }
+
+  async deleteCard(cardId: string): Promise<void> {
+    if (!isCardId(cardId)) return
+    await this.db.collection('cards').doc(cardId).delete()
+  }
+
+  async addReport(report: CardReport): Promise<void> {
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(report.id)) throw new GameError('bad_request')
+    await this.db.collection('reports').doc(report.id).create(report)
+  }
+
+  async listReports(): Promise<CardReport[]> {
+    const snapshot = await this.db.collection('reports').get()
+    return snapshot.docs.map((doc) => doc.data() as CardReport)
+  }
+
+  async getEvent(eventId: string): Promise<GameEvent | null> {
+    if (!EVENT_ID_PATTERN.test(eventId)) return null
+    const data = (await this.db.collection('events').doc(eventId).get()).data()
+    return data ? (data as GameEvent) : null
+  }
+
+  async putEvent(event: GameEvent): Promise<void> {
+    if (!EVENT_ID_PATTERN.test(event.eventId)) throw new GameError('bad_request')
+    await this.db.collection('events').doc(event.eventId).set(event)
+  }
+
+  async listEvents(): Promise<GameEvent[]> {
+    return (await this.db.collection('events').get()).docs.map((doc) => doc.data() as GameEvent)
+  }
+
+  async addEventStats(eventId: string, delta: Partial<EventStats>): Promise<void> {
+    if (!EVENT_ID_PATTERN.test(eventId)) throw new GameError('bad_request')
+    const patch = Object.fromEntries(Object.entries(delta).map(([field, value]) => [field, FieldValue.increment(value)]))
+    await this.db.collection('eventStats').doc(eventId).set(patch, { merge: true })
+  }
+
+  async getEventStats(eventId: string): Promise<EventStats> {
+    if (!EVENT_ID_PATTERN.test(eventId)) return emptyEventStats()
+    const data = (await this.db.collection('eventStats').doc(eventId).get()).data()
+    return { ...emptyEventStats(), ...(data as Partial<EventStats> | undefined) }
+  }
+
+  async getRaid(weekId: string): Promise<RaidWeekRecord | null> {
+    if (!isStatsDay(weekId)) return null
+    const snapshot = await this.db.collection('raids').doc(weekId).get()
+    const data = snapshot.data()
+    return data ? normalizeRaidRecord(weekId, data as Record<string, unknown>, 0) : null
+  }
+
+  async applyRaidBatch(weekId: string, maxHp: number, entries: readonly RaidDamageEntry[], now: number): Promise<RaidWeekRecord> {
+    if (!isStatsDay(weekId)) throw new GameError('bad_request')
+    const ref = this.db.collection('raids').doc(weekId)
+    return this.db.runTransaction(async (transaction) => {
+      const raw = (await transaction.get(ref)).data()
+      const record = raw ? normalizeRaidRecord(weekId, raw as Record<string, unknown>, maxHp) : emptyRaidRecord(weekId, maxHp)
+      mergeRaidEntries(record, entries, now)
+      transaction.set(ref, serializeRaidRecord(record))
+      return structuredClone(record)
+    })
   }
 }

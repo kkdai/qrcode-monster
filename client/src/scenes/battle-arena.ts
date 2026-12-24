@@ -7,6 +7,7 @@ const SKIES: Record<BattleKind, [string, string, string, string]> = {
   wild: ['#8fd4ff', '#d8f4ff', '#7ec85a', '#62ae4c'],
   trainer: ['#f4a878', '#ffe0b0', '#b8a078', '#9c845e'],
   pvp: ['#4a3a8a', '#a888d8', '#6a5a9a', '#54467e'],
+  raid: ['#180a30', '#5c2478', '#3c2a54', '#281a3c'],
 }
 
 const MOUNTAIN_SKY: [string, string, string, string] = ['#88b8c8', '#e8f4ec', '#5a8a4a', '#47703c']
@@ -17,7 +18,7 @@ const NIGHT_SKIES: Record<'arcade' | 'tower', [string, string, string, string]> 
 
 /** Sky, hills and two platforms, painted at half resolution and themed by region when applicable. */
 export function arena(scene: BaseScene, kind: BattleKind, region: RegionId | null = null) {
-  const theme = kind === 'pvp' ? 'pvp' : (region ?? kind)
+  const theme = kind === 'pvp' || kind === 'raid' ? kind : (region ?? kind)
   // Painted around the two sprites, so the ground follows them on taller screens.
   const h = Math.ceil(HEIGHT / 2)
   const [foe, you] = [LAYOUTS.foe.sprite.y / 2, LAYOUTS.you.sprite.y / 2]
@@ -82,7 +83,11 @@ export function arena(scene: BaseScene, kind: BattleKind, region: RegionId | nul
     sky.addColorStop(1, low)
     ctx.fillStyle = sky
     ctx.fillRect(0, 0, 180, horizon + 6)
-    if (!night) for (const [x, y, r] of [[28, 30, 10], [40, 32, 8], [130, 18, 8], [140, 20, 11]] as const) blob(ctx, 'rgba(255,255,255,0.8)', x, y + (horizon - 104) / 2, r, r * 0.55)
+    if (theme === 'raid') {
+      for (let i = 0; i < 12; i++) {
+        rect(ctx, i % 2 === 0 ? '#ff52d0' : '#48e8ff', (i * 29) % 166, 8 + ((i * 17) % Math.max(20, horizon - 16)), 10 + (i % 3) * 4, 2)
+      }
+    } else if (!night) for (const [x, y, r] of [[28, 30, 10], [40, 32, 8], [130, 18, 8], [140, 20, 11]] as const) blob(ctx, 'rgba(255,255,255,0.8)', x, y + (horizon - 104) / 2, r, r * 0.55)
     blob(ctx, shade, 30, horizon + 8, 70, 26)
     blob(ctx, shade, 160, horizon + 10, 80, 32)
     if (theme === 'arcade') {

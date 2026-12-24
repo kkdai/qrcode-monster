@@ -1,9 +1,11 @@
-import { GEARS, REGIONS, TRAITS, moveOf, type Action, type BattleEvent, type BattleView, type Element, type RegionId, type RuleId, type Side } from '@qrm/shared'
+import { GEARS, REGIONS, TRAITS, formatCardName, moveOf, type Action, type BattleEvent, type BattleView, type Element, type RegionId, type RuleId, type Side } from '@qrm/shared'
 import { app, type BattleMessage } from '../app.ts'
 import { CLINIC_DOOR } from '../art/map.ts'
 import { sound } from '../audio.ts'
 import { errorText, getLanguage, t, trainerName } from '../i18n.ts'
 import { BaseScene, SAFE } from '../ui/base.ts'
+import { showCloneResults } from '../ui/card-results.ts'
+import { showRaidResults } from '../ui/raid-results.ts'
 import { say, toast } from '../ui/dialog.ts'
 import { burst, impact, popNumber, qrTexture } from '../ui/fx.ts'
 import { moveName } from '../ui/monster-info.ts'
@@ -30,6 +32,8 @@ export class BattleScene extends BaseScene {
   private dots!: Phaser.GameObjects.Graphics
   private ruleBox: Phaser.GameObjects.Graphics | null = null
   private ruleText: Phaser.GameObjects.Text | null = null
+  private roundBox: Phaser.GameObjects.Graphics | null = null
+  private roundText: Phaser.GameObjects.Text | null = null
   private view: BattleView | null = null
   private moveElement: Element | 'none' = 'none'
   /** Bumped when the scene starts or stops, so a pump left from an earlier battle gives up. */
@@ -38,6 +42,7 @@ export class BattleScene extends BaseScene {
   /** Which choice the menu is showing, so an unrelated update leaves it where the player put it. */
   private offered: string | null = null
   private stopLoading: (() => void) | null = null
+  private forfeited = false
 
   constructor() {
     super('battle')
@@ -50,9 +55,18 @@ export class BattleScene extends BaseScene {
     this.pvp = null
     this.ruleBox = null
     this.ruleText = null
+    this.roundBox = null
+    this.roundText = null
     this.offered = null
+    this.forfeited = false
     const run = ++this.run
-    this.onShutdown(() => this.run++)
+    app.onEmote = (side, emote) => {
+      if (this.view && this.pvp) this.pvp.showEmote(side, this.view.side, emote)
+    }
+    this.onShutdown(() => {
+      this.run++
+      app.onEmote = () => {}
+    })
     this.stopLoading = loading(this)
     void this.pump(run)
   }
@@ -65,7 +79,7 @@ export class BattleScene extends BaseScene {
     // After a reload the region is only known from the guardian's rule.
     const ruled = (Object.keys(REGIONS) as RegionId[]).find((region) => REGIONS[region].rule === view.rule)
     arena(this, view.kind, app.battleRegion ?? ruled ?? null)
-    this.foe = new Actor(this, 'foe')
+    this.foe = new Actor(this, 'foe', view.kind === 'raid')
     this.you = new Actor(this, 'you')
     this.dots = this.add.graphics()
     const box = this.add.graphics()
@@ -76,12 +90,30 @@ export class BattleScene extends BaseScene {
       (action) => this.choose(action),
       (text) => this.message.setText(text),
     )
-    if (view.kind === 'pvp') this.pvp = new PvpHud(this, view.foe.name)
+    if (view.kind === 'pvp') {
+      this.pvp = new PvpHud(this, this.foeName(view), {
+        emotes: !view.clone,
+        onEmote: (emote) => app.sendEmote(view.battleId, emote),
+      })
+    }
     if (view.rule) {
       this.ruleBox = this.add.graphics().setDepth(20)
       this.ruleText = label(this, 95, SAFE.top + 172, '', { size: 14, align: 'center' }).setOrigin(0.5).setDepth(21)
       this.drawRule(view)
     }
+    if (view.kind === 'raid' && view.maxRounds !== undefined) {
+      this.roundBox = this.add.graphics().setDepth(20)
+      this.roundText = label(this, 301, SAFE.top + 86, '', { size: 14, align: 'center' }).setOrigin(0.5).setDepth(21)
+      this.drawRound(view)
+    }
+  }
+
+  private drawRound(view: BattleView) {
+    if (!this.roundBox || !this.roundText || view.maxRounds === undefined) return
+    this.roundBox.clear()
+    const shown = Math.min(view.maxRounds, (view.round ?? 0) + 1)
+    drawPanel(this.roundBox, 250, SAFE.top + 70, 102, 32, shown >= view.maxRounds ? COLORS.gold : COLORS.panel, COLORS.ink)
+    this.roundText.setText(t('raidRoundBadge', { n: shown, max: view.maxRounds }))
   }
 
   private drawRule(view: BattleView) {
@@ -143,6 +175,8 @@ export class BattleScene extends BaseScene {
         if (this.view) this.hideMenu()
         this.stopLoading?.()
         this.pvp?.stop()
+        if (this.view?.clone) return showCloneResults(this, message.result, message.rewards, this.forfeited)
+        if (message.rewards.raid) return showRaidResults(this, message.rewards.raid, message.rewards.quests)
         if (kind === 'pvp') return showMatchResults(this, message.result, message.rewards, message.player)
         await showResults(this, message.result, message.rewards, message.player, (text) => this.tell(text))
         if (run !== this.run || !this.scene.isActive()) return
@@ -174,13 +208,15 @@ export class BattleScene extends BaseScene {
     this.view = view
     this.pvp?.sync(view, at)
     const you = view.you.party[view.you.active]!
-    await this.foe.enter(view.foe.active)
+    await this.foe.enter({ ...view.foe.active, raid: view.kind === 'raid' })
     this.drawDots(view)
     const name = this.foe.displayName
     const intro =
-      view.kind === 'wild'
-        ? t(view.captureBlock === 'already_caught' ? 'knownAppears' : 'wildAppears', { name })
-        : t('trainerSends', { trainer: this.foeName(), name })
+      view.kind === 'raid'
+        ? t('raidAppears', { name })
+        : view.kind === 'wild'
+          ? t(view.captureBlock === 'already_caught' ? 'knownAppears' : 'wildAppears', { name })
+          : t('trainerSends', { trainer: this.foeName(), name })
     await this.narrate(intro, 800)
     await this.you.enter(ownInfo(you))
     // Reopened while a replacement is pending: the fallen one is not standing there.
@@ -189,9 +225,10 @@ export class BattleScene extends BaseScene {
     if (view.rule) await this.narrate(t(`ruleIntro_${view.rule}`), 1100)
   }
 
-  /** A player's name is shown as typed; a trainer's is looked up. */
-  private foeName() {
-    const { kind, foe } = this.view!
+  /** A player's name is shown as typed; a trainer's is looked up; a masked card owner is localized. */
+  private foeName(view = this.view!) {
+    const { kind, foe } = view
+    if (foe.fallbackCode) return formatCardName(null, foe.fallbackCode, getLanguage())
     return kind === 'trainer' ? trainerName(foe.name) : foe.name
   }
 
@@ -204,9 +241,10 @@ export class BattleScene extends BaseScene {
       else actor.sync(info)
     }
     await settle(this.you, ownInfo(view.you.party[view.you.active]!))
-    await settle(this.foe, view.foe.active)
+    await settle(this.foe, { ...view.foe.active, raid: view.kind === 'raid' })
     this.drawDots(view)
     this.drawRule(view)
+    this.drawRound(view)
   }
 
   /** Little markers under the foe card: how many of a trainer's monsters still stand. */
@@ -237,11 +275,12 @@ export class BattleScene extends BaseScene {
   }
 
   private waitingText() {
-    return t(this.view!.kind === 'pvp' ? 'waitingFoe' : 'waiting')
+    return t(this.view!.kind === 'pvp' && !this.view!.clone ? 'waitingFoe' : 'waiting')
   }
 
   private choose(action: Action) {
     const view = this.view!
+    if (action.type === 'forfeit') this.forfeited = true
     this.hideMenu()
     this.message.setText(this.waitingText())
     if (!app.send({ type: 'battle.action', battleId: view.battleId, turn: view.turn, action })) {
@@ -368,6 +407,7 @@ export class BattleScene extends BaseScene {
         sound.play('cancel')
         return this.narrate(t('ranAway'))
       case 'forfeit':
+        if (event.side === this.view!.side) this.forfeited = true
         return
     }
   }

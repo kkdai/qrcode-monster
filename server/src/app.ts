@@ -1,8 +1,10 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Config } from './config.ts'
+import { Events } from './events.ts'
 import { createHttp } from './http.ts'
 import { Hub } from './hub.ts'
+import { RaidCoordinator } from './raid.ts'
 import { DailyStatsTracker, type Stats } from './stats.ts'
 import { FileStore } from './store/file.ts'
 import { FirestoreStore } from './store/firestore.ts'
@@ -16,13 +18,16 @@ const STATS_CLOSE_MS = 2500
 
 export async function startServer(config: Config, store: Store = openStore(config), stats?: Stats) {
   const tracker = stats ?? new DailyStatsTracker({ store, flushMs: config.statsFlushMs, now: config.now })
-  const hub = new Hub(config, store, tracker)
-  const server = createServer(createHttp(config, store, hub, tracker))
+  const raid = new RaidCoordinator({ store, flushMs: config.raidFlushMs, now: config.now })
+  const events = new Events(store, config.eventPublicKeys, config.now)
+  const hub = new Hub(config, store, tracker, raid, events)
+  const server = createServer(createHttp(config, store, hub, tracker, raid, events))
   const closeSockets = attachWebSocket(server, config, store, hub)
   await new Promise<void>((done) => server.listen(config.port, done))
   return {
     port: (server.address() as AddressInfo).port,
     stats: tracker,
+    raid,
     async close() {
       // A connection still answering a request would otherwise linger for the keep-alive period afterwards.
       server.keepAliveTimeout = 1
@@ -33,10 +38,10 @@ export async function startServer(config: Config, store: Store = openStore(confi
       const force = setTimeout(() => server.closeAllConnections(), DRAIN_MS)
       await closed
       clearTimeout(force)
-      // Flush after HTTP drains so in-flight requests are included in the final stats write.
+      // Flush after HTTP drains so in-flight requests and raid battles are persisted cleanly.
       let timeout: NodeJS.Timeout | undefined
       await Promise.race([
-        tracker.close(),
+        Promise.all([tracker.close(), raid.close()]),
         new Promise<void>((done) => {
           timeout = setTimeout(done, STATS_CLOSE_MS)
         }),

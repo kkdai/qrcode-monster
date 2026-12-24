@@ -3,6 +3,8 @@ import { GENOME_PREFIX, type Genome } from '@qrm/shared'
 import { app } from '../app.ts'
 import { sound } from '../audio.ts'
 import { parseBackupInput } from '../backup.ts'
+import { parseCardScan } from '../card.ts'
+import { parseEventScan } from '../event.ts'
 import { errorText, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
 import { BOTTOM, BaseScene, SAFE, WIDTH } from '../ui/base.ts'
@@ -190,6 +192,31 @@ export class ScanScene extends BaseScene {
     if (backup.kind === 'broken' || this.mode === 'restore' || !app.player) {
       this.refused = text
       await this.withoutDom(() => say(this, t('backupBroken')))
+      return
+    }
+    const event = parseEventScan(text)
+    if (event.kind !== 'none') {
+      if (event.kind === 'broken') {
+        this.refused = text
+        await this.withoutDom(() => say(this, t('e_event_invalid')))
+        return
+      }
+      app.setEvent(event)
+      if (this.video) removeOverlay(this.video)
+      for (const element of document.querySelectorAll('.picker')) removeOverlay(element as HTMLElement)
+      goTo(this, 'event')
+      return
+    }
+    const card = parseCardScan(text)
+    if (card.kind === 'valid') {
+      if (this.video) removeOverlay(this.video)
+      for (const element of document.querySelectorAll('.picker')) removeOverlay(element as HTMLElement)
+      goTo(this, 'card-view', { cardId: card.cardId, from: 'scan' })
+      return
+    }
+    if (card.kind === 'broken') {
+      this.refused = text
+      await this.withoutDom(() => say(this, t('e_card_unavailable')))
       return
     }
     this.busy = true

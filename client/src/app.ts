@@ -5,25 +5,45 @@ import {
   type ApplyPresetResponse,
   type BackupResponse,
   type BattleSource,
+  type CardResponse,
   type CreatePlayerResponse,
   type DexClaimResponse,
+  type EmoteId,
   type ErrorCode,
+  type EventPreview,
+  type FriendScanResponse,
+  type FriendStatus,
+  type FriendsResponse,
   type Language,
+  type MyCardResponse,
   type PlayerResponse,
+  type PublicCard,
   type PublicPlayer,
+  type PublicRaidStatus,
+  type RaidClaimResponse,
+  type RaidResponse,
   type RegionId,
   type ReleaseResponse,
+  type ReportReason,
   type RestoreResponse,
   type ServerMessage,
+  type Side,
   type StarterId,
 } from '@qrm/shared'
 import { isBackupCard, isBackupSecret, parseBackupHash, randomSecret } from './backup.ts'
+import { parseCardHash } from './card.ts'
+import { parseEventHash, type ParsedEvent } from './event.ts'
 import { setLanguage } from './i18n.ts'
 import { ApiError, Link, api, type LinkState } from './net.ts'
 
 const TOKEN_KEY = 'qrm.token'
 const LANGUAGE_KEY = 'qrm.lang'
 const PENDING_RESTORE_KEY = 'qrm.pendingRestore'
+const CARD_KEY = 'qrm.incomingCard'
+const EVENT_KEY = 'qrm.event'
+
+/** An event link or scan that has not been played yet. `pass` outlives a rotating token. */
+export type IncomingEvent = { kind: 'valid'; token: string; pass?: string } | { kind: 'broken' }
 
 export type Notice = 'battleLost' | 'towerReset' | 'saveFailed' | 'missedWin' | 'missedLose' | 'missedDraw'
 const INVITE_KEY = 'qrm.invite'
@@ -72,6 +92,17 @@ class Queue<T> {
   }
 }
 
+function readEvent(): IncomingEvent | null {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(EVENT_KEY) ?? 'null') as Partial<{ kind: string; token: string; pass: string }> | null
+    if (stored?.kind === 'broken') return { kind: 'broken' }
+    if (stored?.kind !== 'valid' || typeof stored.token !== 'string') return null
+    return { kind: 'valid', token: stored.token, ...(typeof stored.pass === 'string' ? { pass: stored.pass } : {}) }
+  } catch {
+    return null
+  }
+}
+
 class App {
   game!: Phaser.Game
   player: PublicPlayer | null = null
@@ -93,10 +124,18 @@ class App {
   invite: string | null = sessionStorage.getItem(INVITE_KEY)
   /** Backup card read from `#backup=...` on load; kept only in memory and stripped from the URL. */
   incomingBackup: { kind: 'valid'; card: string } | { kind: 'broken' } | null = null
+  /** Public trainer card read from `#card=...` on load; survives intro for new players. */
+  incomingCard: { kind: 'valid'; cardId: string } | { kind: 'broken' } | null = null
+  private event: IncomingEvent | null = null
+  private peeking: Promise<unknown> | null = null
   /** Set when startup recovery finishes an interrupted restore, so the town prompts for a new card. */
   justRestored = false
   /** Set when a pending restore fails with `backup_invalid` on startup. */
   pendingRestoreFailed = false
+  /** One-time live PvP invite from a mutual friend, displayed once when in town before expiry. */
+  incomingInvite: { inviteId: string; fromName: string | null; fallbackCode: string; expiresAt: number } | null = null
+  onInvite: () => void = () => {}
+  onEmote: (side: Side, emote: EmoteId) => void = () => {}
 
   constructor() {
     const stored = localStorage.getItem(LANGUAGE_KEY) as Language | null
@@ -104,11 +143,41 @@ class App {
 
     const url = new URL(location.href)
     let dirty = false
-    const backup = parseBackupHash(url.hash)
+    const event = parseEventHash(url.hash)
+    if (event) {
+      this.setEvent(event)
+      url.hash = ''
+      dirty = true
+      // Fetches the pass at once: a new player is still minutes away from being able to start.
+      if (event.kind === 'valid') this.peeking = this.peekEvent(null).catch(() => {})
+    } else this.event = readEvent()
+    const backup = event ? null : parseBackupHash(url.hash)
     if (backup) {
       this.incomingBackup = backup
       url.hash = ''
       dirty = true
+    } else {
+      const card = event ? null : parseCardHash(url.hash)
+      if (card) {
+        this.incomingCard = card
+        sessionStorage.setItem(CARD_KEY, JSON.stringify(card))
+        url.hash = ''
+        dirty = true
+      } else {
+        const storedCard = sessionStorage.getItem(CARD_KEY)
+        if (storedCard) {
+          try {
+            const parsed = JSON.parse(storedCard) as { kind?: unknown; cardId?: unknown }
+            if (parsed.kind === 'valid' && typeof parsed.cardId === 'string') {
+              this.incomingCard = { kind: 'valid', cardId: parsed.cardId }
+            } else if (parsed.kind === 'broken') {
+              this.incomingCard = { kind: 'broken' }
+            }
+          } catch {
+            sessionStorage.removeItem(CARD_KEY)
+          }
+        }
+      }
     }
     const room = url.searchParams.get('room')?.trim().toUpperCase()
     if (room !== undefined) {
@@ -123,10 +192,61 @@ class App {
     if (dirty) history.replaceState(null, '', url)
   }
 
+  hasEvent(): boolean {
+    return this.event !== null
+  }
+
+  currentEvent() {
+    return this.event
+  }
+
+  setEvent(event: ParsedEvent) {
+    this.event = event
+    sessionStorage.setItem(EVENT_KEY, JSON.stringify(event))
+  }
+
+  clearEvent() {
+    this.event = null
+    sessionStorage.removeItem(EVENT_KEY)
+  }
+
+  /** Asks the server what the pending event is. Tries the pass first, so one scan counts once. */
+  async peekEvent(token = this.token): Promise<EventPreview> {
+    const first = this.peeking
+    this.peeking = null
+    await first
+    const event = this.event
+    if (event?.kind !== 'valid') throw new ApiError('event_invalid')
+    const ask = (body: object) => api<EventPreview>('POST', '/api/event/peek', token, body)
+    let preview: EventPreview
+    try {
+      preview = await ask(event.pass ? { pass: event.pass } : { token: event.token })
+    } catch (error) {
+      if (!event.pass || !(error instanceof ApiError) || error.code !== 'event_expired') throw error
+      preview = await ask({ token: event.token })
+    }
+    if (this.event === event) {
+      this.event = { ...event, pass: preview.pass }
+      sessionStorage.setItem(EVENT_KEY, JSON.stringify(this.event))
+    }
+    return preview
+  }
+
   takeIncomingBackup() {
     const backup = this.incomingBackup
     this.incomingBackup = null
     return backup
+  }
+
+  hasIncomingCard(): boolean {
+    return this.incomingCard !== null
+  }
+
+  takeIncomingCard() {
+    const card = this.incomingCard
+    this.incomingCard = null
+    sessionStorage.removeItem(CARD_KEY)
+    return card
   }
 
   hasPendingRestore(): boolean {
@@ -268,6 +388,92 @@ class App {
     return response
   }
 
+  async ensureMyCard(): Promise<PublicCard> {
+    const response = await api<MyCardResponse>('POST', '/api/card', this.token, {})
+    this.player = response.player
+    return response.card
+  }
+
+  async rotateMyCard(): Promise<PublicCard> {
+    const response = await api<MyCardResponse>('POST', '/api/card/rotate', this.token, {})
+    this.player = response.player
+    return response.card
+  }
+
+  async setCardPaused(paused: boolean): Promise<void> {
+    await this.post('/api/card/pause', { paused })
+  }
+
+  async ackCardDefense(seen: { challenges: number; holds: number; coins: number }): Promise<void> {
+    await this.post('/api/card/defense/ack', seen)
+  }
+
+  async unblockAllCards(): Promise<void> {
+    await this.post('/api/card/unblock-all', {})
+  }
+
+  async getCard(cardId: string): Promise<PublicCard> {
+    return (await api<CardResponse>('GET', `/api/cards/${cardId}`, this.token)).card
+  }
+
+  async reportCard(cardId: string, reason: ReportReason): Promise<void> {
+    await api<{ ok: boolean }>('POST', `/api/cards/${cardId}/report`, this.token, { reason })
+  }
+
+  async blockCard(cardId: string): Promise<void> {
+    await this.post(`/api/cards/${cardId}/block`, {})
+  }
+
+  async scanCardForFriend(cardId: string): Promise<FriendScanResponse['status']> {
+    const response = await api<FriendScanResponse>('POST', `/api/cards/${cardId}/friend`, this.token, {})
+    this.player = response.player
+    return response.status
+  }
+
+  async getFriends(tab: FriendStatus = 'friend', page = 0, pageSize = 10): Promise<FriendsResponse> {
+    return api<FriendsResponse>('GET', `/api/friends?tab=${tab}&page=${page}&pageSize=${pageSize}`, this.token)
+  }
+
+  async removeFriend(handle: string): Promise<void> {
+    await this.post(`/api/friends/${handle}/remove`, {})
+  }
+
+  async setAcceptInvites(acceptInvites: boolean): Promise<void> {
+    await this.post('/api/friends/settings', { acceptInvites })
+  }
+
+  async getRaid(): Promise<PublicRaidStatus> {
+    return (await api<RaidResponse>('GET', '/api/raid', this.token)).raid
+  }
+
+  async claimRaid(): Promise<RaidClaimResponse> {
+    const response = await api<RaidClaimResponse>('POST', '/api/raid/claim', this.token, {})
+    this.player = response.player
+    return response
+  }
+
+  inviteFriend(handle: string): boolean {
+    return this.send({ type: 'friend.invite', handle })
+  }
+
+  acceptFriendInvite(inviteId: string): boolean {
+    return this.send({ type: 'friend.inviteAccept', inviteId })
+  }
+
+  declineFriendInvite(inviteId: string): boolean {
+    return this.send({ type: 'friend.inviteDecline', inviteId })
+  }
+
+  takeIncomingInvite() {
+    const invite = this.incomingInvite
+    this.incomingInvite = null
+    return invite
+  }
+
+  sendEmote(battleId: string, emote: EmoteId): boolean {
+    return this.send({ type: 'battle.emote', battleId, emote })
+  }
+
   private connect() {
     this.link?.close()
     this.link = new Link(
@@ -360,10 +566,25 @@ class App {
       case 'pvp.offer':
         this.lobby = { ...this.lobby, offered: true }
         return this.onLobby()
+      case 'battle.emote':
+        return this.onEmote(message.side, message.emote)
+      case 'friend.invite':
+        this.incomingInvite = {
+          inviteId: message.inviteId,
+          fromName: message.fromName,
+          fallbackCode: message.fallbackCode,
+          expiresAt: performance.now() + message.ttlMs,
+        }
+        return this.onInvite()
+      case 'friend.inviteExpired':
+        if (this.incomingInvite?.inviteId === message.inviteId) this.incomingInvite = null
+        return
       case 'error':
         if (this.pendingStart) return this.pendingStart.fail(message.code)
         if (!this.inBattle) {
-          if (message.code === 'foe_left' || message.code === 'server_error') this.lobby = { waiting: null, offered: false }
+          if (message.code === 'foe_left' || message.code === 'server_error' || message.code === 'invite_no_reply') {
+            this.lobby = { waiting: null, offered: false }
+          }
           return this.onLobby(message.code)
         }
         // The server closes the room when saving fails, so no battle.end will ever follow.

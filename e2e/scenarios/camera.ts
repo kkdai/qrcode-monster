@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import QRCode from 'qrcode'
+import { TOTAL_EVENT_FAMILIES, TOTAL_FAMILIES } from '../../shared/src/index.ts'
 import { fight, scanText } from '../actions.ts'
 import { LAUNCH_ARGS, VIEWS, scenario } from '../harness.ts'
 
@@ -95,7 +96,8 @@ await scenario(async ({ url, step, work, server, open }) => {
 
     await page.goto(`${url}/gallery.html`)
     await page.locator('canvas').first().waitFor()
-    assert.equal(await page.locator('figure').count(), 128)
+    // Two of every family, the event ones included.
+    assert.equal(await page.locator('figure').count(), 2 * (TOTAL_FAMILIES + TOTAL_EVENT_FAMILIES))
     await page.goto(`${url}/gallery.html?view=random`)
     await page.locator('canvas').first().waitFor()
     assert.equal(await page.locator('figure').count(), 60)

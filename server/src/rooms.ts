@@ -13,6 +13,7 @@ import {
   type BattleEvent,
   type BattleState,
   type BattleView,
+  type EmoteId,
   type ErrorCode,
   type Fighter,
   type Rng,
@@ -29,6 +30,10 @@ export interface RoomOptions {
   /** null means turns never time out. */
   turnMs: number | null
   disconnectMs: number
+  /** True for AI-controlled trainer card clone battles. */
+  clone?: boolean
+  /** Fallback 4-char code when a clone foe's name was filtered, so the viewer localizes it. */
+  foeFallbackCode?: string
   send(playerId: string, message: ServerMessage): void
   /** Persists the outcome. Called at most once. */
   settle(state: BattleState): Promise<void>
@@ -43,6 +48,7 @@ export class BattleRoom {
   private turnTimer: NodeJS.Timeout | undefined
   private deadline: number | null = null
   private readonly away = new Map<Side, { timer: NodeJS.Timeout; until: number }>()
+  private readonly lastEmote = new Map<Side, number>()
   private ended = false
 
   constructor(options: RoomOptions) {
@@ -83,11 +89,24 @@ export class BattleRoom {
     return null
   }
 
+  /** Broadcasts a fixed pixel sticker in live PvP, enforcing per-player cooldown server-side. */
+  emote(playerId: string, emote: EmoteId, now: number, cooldownMs: number): ErrorCode | null {
+    const side = this.sideOf(playerId)
+    if (side === null || this.ended || this.options.players[1] === null) return 'not_in_battle'
+    const previous = this.lastEmote.get(side)
+    if (previous !== undefined && now - previous < cooldownMs) return 'rate_limited'
+    this.lastEmote.set(side, now)
+    for (const target of this.humans()) {
+      this.options.send(this.options.players[target]!, { type: 'battle.emote', battleId: this.id, side, emote })
+    }
+    return null
+  }
+
   disconnect(playerId: string) {
     const side = this.sideOf(playerId)
     if (side === null || this.ended || this.away.has(side)) return
     const expire = () => {
-      if (this.options.players[1] === null) {
+      if (this.options.players[1] === null && !this.options.clone && this.state.kind !== 'raid') {
         // An abandoned PvE battle is void: the save stays as it was before it.
         this.dispose()
         this.options.closed()
@@ -185,19 +204,24 @@ export class BattleRoom {
   private view(side: Side): BattleView {
     const you = this.state.teams[side]
     const foe = this.state.teams[side === 0 ? 1 : 0]
-    const withMax = (fighter: Fighter) => ({ ...fighter, maxHp: statsOf(fighter.genome, fighter.level).hp })
-    const { genome, level, nickname, hp, ailment, buff } = activeOf(foe)
+    const withMax = (fighter: Fighter) => ({ ...fighter, maxHp: fighter.maxHp ?? statsOf(fighter.genome, fighter.level).hp })
+    const foeActive = activeOf(foe)
+    const { genome, level, nickname, hp, ailment, buff } = foeActive
+    const foeMaxHp = foeActive.maxHp ?? statsOf(genome, level).hp
     const gone = this.away.get(side === 0 ? 1 : 0)
     return {
       battleId: this.id,
       kind: this.state.kind,
+      ...(this.options.clone ? { clone: true } : {}),
       side,
       turn: this.state.turn,
+      ...(this.state.maxRounds !== undefined ? { round: this.state.rounds, maxRounds: this.state.maxRounds } : {}),
       phase: this.state.phase.type,
       you: { name: you.name, active: you.active, party: you.members.map(withMax), items: you.items },
       foe: {
         name: foe.name,
-        active: { genome, level, ...(nickname ? { nickname } : {}), hp, maxHp: statsOf(genome, level).hp, ailment: ailment?.kind ?? null, buff: buff?.kind ?? null },
+        ...(side === 0 && this.options.foeFallbackCode ? { fallbackCode: this.options.foeFallbackCode } : {}),
+        active: { genome, level, ...(nickname ? { nickname } : {}), hp, maxHp: foeMaxHp, ailment: ailment?.kind ?? null, buff: buff?.kind ?? null },
         size: foe.members.length,
         standing: foe.members.filter((member) => member.hp > 0).length,
       },

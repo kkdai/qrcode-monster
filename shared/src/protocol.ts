@@ -1,9 +1,13 @@
 import type { Action, BattleEvent, BattleKind, Fighter, Side } from './battle.ts'
+import type { PublicCard } from './card.ts'
+import type { EmoteId, FriendStatus, PublicFriend } from './friends.ts'
 import type { Genome } from './genome.ts'
 import type { Ailment, Buff } from './moves.ts'
 import type { QuestReward } from './quests.ts'
+import type { PublicRaidStatus, RaidTitleId } from './raid.ts'
 import type { RegionId, RuleId, TrainerId } from './regions.ts'
 import type { ItemId, PublicPlayer, StarterId } from './save.ts'
+import type { Element } from './species.ts'
 import type { Shards } from './storage.ts'
 import type { Growth } from './stats.ts'
 
@@ -42,11 +46,49 @@ export interface ReleaseResponse extends PlayerResponse {
 export interface ApplyPresetResponse extends PlayerResponse {
   missing: number
 }
+export interface CardResponse {
+  card: PublicCard
+}
+export interface MyCardResponse extends PlayerResponse {
+  card: PublicCard
+}
+export interface FriendsResponse {
+  tab: FriendStatus
+  page: number
+  pageSize: number
+  total: number
+  friendCount: number
+  pendingCount: number
+  friends: PublicFriend[]
+  acceptInvites: boolean
+}
+export interface FriendScanResponse extends PlayerResponse {
+  status: 'pending' | 'friend' | 'full'
+}
+export interface RaidResponse {
+  raid: PublicRaidStatus
+}
+export interface RaidClaimResponse extends PlayerResponse {
+  claimed: boolean
+  reward: {
+    weekId: string
+    defeated: boolean
+    element: Element
+    coins: number
+    shards: number
+    title: RaidTitleId
+  } | null
+}
 
 export type BattleSource =
   | { type: 'scan'; genome: Genome }
   | { type: 'grass'; region?: RegionId }
   | { type: 'trainer'; id: TrainerId }
+  | { type: 'card'; cardId: string }
+  | { type: 'friend'; handle: string }
+  | { type: 'raid' }
+  /** `pass` comes from POST /api/event/peek. */
+  | { type: 'event'; pass: string }
 
 export type ClientMessage =
   | { type: 'auth'; token: string }
@@ -58,6 +100,10 @@ export type ClientMessage =
   /** Asks the opponent of the match that just ended for another. */
   | { type: 'pvp.rematch' }
   | { type: 'battle.action'; battleId: string; turn: number; action: Action }
+  | { type: 'battle.emote'; battleId: string; emote: EmoteId }
+  | { type: 'friend.invite'; handle: string }
+  | { type: 'friend.inviteAccept'; inviteId: string }
+  | { type: 'friend.inviteDecline'; inviteId: string }
 
 export interface FoeView {
   genome: Genome
@@ -72,12 +118,17 @@ export interface FoeView {
 export interface BattleView {
   battleId: string
   kind: BattleKind
+  /** True for AI-controlled trainer card clone battles (PvP rules, no turn timer/rematch). */
+  clone?: boolean
   /** Which side of the event stream is you. */
   side: Side
   turn: number
+  /** Current round number and optional round cap (set in weekly raid battles). */
+  round?: number
+  maxRounds?: number
   phase: 'choose' | 'replace' | 'over'
   you: { name: string; active: number; party: Array<Fighter & { maxHp: number }>; items: Record<ItemId, number> }
-  foe: { name: string; active: FoeView; size: number; standing: number }
+  foe: { name: string; fallbackCode?: string; active: FoeView; size: number; standing: number }
   actions: Action[]
   captureBlock: 'not_wild' | 'already_caught' | 'storage_full' | null
   /** Active guardian battle rule, or null in standard battles. */
@@ -104,6 +155,14 @@ export interface Rewards {
   caught: string | null
   firstClear: boolean
   quests: QuestReward | null
+  raid?: {
+    weekId: string
+    damage: number
+    totalDamage: number
+    hp: number
+    maxHp: number
+    defeated: boolean
+  }
 }
 
 export type ServerMessage =
@@ -115,6 +174,9 @@ export type ServerMessage =
   | { type: 'battle.state'; view: BattleView }
   | { type: 'battle.turn'; events: BattleEvent[]; view: BattleView }
   | { type: 'battle.end'; result: BattleResult; rewards: Rewards; player: PublicPlayer }
+  | { type: 'battle.emote'; battleId: string; side: Side; emote: EmoteId }
+  | { type: 'friend.invite'; inviteId: string; fromName: string | null; fallbackCode: string; ttlMs: number }
+  | { type: 'friend.inviteExpired'; inviteId: string }
   | { type: 'error'; code: ErrorCode }
 
 export type ErrorCode =
@@ -141,6 +203,22 @@ export type ErrorCode =
   | 'in_party'
   | 'in_preset'
   | 'preset_empty'
+  | 'card_unavailable'
+  | 'self_challenge'
+  | 'friends_full'
+  | 'friend_not_found'
+  | 'invite_unavailable'
+  | 'invite_no_reply'
+  | 'invite_expired'
+  | 'event_invalid'
+  | 'event_expired'
+  | 'event_not_started'
+  | 'event_ended'
+  | 'event_disabled'
+  | 'event_used_up'
+  | 'raid_limit'
+  | 'raid_defeated'
+  | 'raid_nothing_to_claim'
   | 'backup_invalid'
   | 'region_locked'
   | 'floor_locked'

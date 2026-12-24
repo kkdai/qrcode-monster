@@ -1,4 +1,27 @@
+import { EVENT_ID_PATTERN, pruneEvents, type EventProgress } from './event.ts'
+import {
+  MAX_BLOCKED_PLAYERS,
+  emptyCardSave,
+  isCardId,
+  type PlayerCardSave,
+  type PublicCardState,
+} from './card.ts'
+import {
+  MAX_FRIENDS,
+  MAX_PENDING_FRIENDS,
+  emptyFriendsSave,
+  isFriendHandle,
+  type FriendRelationSave,
+  type PlayerFriendsSave,
+  type PublicFriendsState,
+} from './friends.ts'
 import type { Localized } from './family.ts'
+import {
+  emptyRaidSave,
+  type PlayerRaidSave,
+  type PublicRaidState,
+  type RaidTitleId,
+} from './raid.ts'
 import { GEAR_IDS, type GearId } from './gear.ts'
 import { isMonsterGenome, type Genome } from './genome.ts'
 import { isLoadout, type MoveId } from './moves.ts'
@@ -87,11 +110,21 @@ export interface PlayerSave {
   trainersBeaten: string[]
   /** Signal Tower floors cleared in the current gauntlet run (0 to 4). */
   towerFloor: number
+  card: PlayerCardSave
+  friends: PlayerFriendsSave
+  raid: PlayerRaidSave
+  /** Progress in events still running, keyed by eventId. Internal only. */
+  events: Record<string, EventProgress>
   pvp: { wins: number; losses: number }
   createdAt: number
 }
 
-export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash' | 'lastSeenDay'> & { hasBackup: boolean }
+export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash' | 'lastSeenDay' | 'card' | 'friends' | 'raid' | 'events'> & {
+  hasBackup: boolean
+  card: PublicCardState
+  friends: PublicFriendsState
+  raid: PublicRaidState
+}
 
 /** Records a family and its highest stage reached so far. */
 export function recordFamily(player: Pick<PlayerSave, 'families'>, genome: Genome, stage: Stage) {
@@ -225,6 +258,144 @@ export function upgradeSave(raw: unknown): PlayerSave {
     }
   }
 
+  const normalizePairMap = (rawMap: unknown): Record<string, number> => {
+    const out: Record<string, number> = {}
+    if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out
+    for (const [key, value] of Object.entries(rawMap as Record<string, unknown>)) {
+      if (/^[0-9a-f]{32}$/.test(key)) {
+        const count = nonNegInt(value)
+        if (count > 0) out[key] = count
+      }
+    }
+    return out
+  }
+
+  const rawCard =
+    copy.card && typeof copy.card === 'object' && !Array.isArray(copy.card)
+      ? (copy.card as unknown as Record<string, unknown>)
+      : {}
+  const rawDef =
+    rawCard.defense && typeof rawCard.defense === 'object' && !Array.isArray(rawCard.defense)
+      ? (rawCard.defense as Record<string, unknown>)
+      : {}
+  const rawAtk =
+    rawCard.attack && typeof rawCard.attack === 'object' && !Array.isArray(rawCard.attack)
+      ? (rawCard.attack as Record<string, unknown>)
+      : {}
+  const blockedSeen = new Set<string>()
+  const blocked: string[] = []
+  if (Array.isArray(rawCard.blocked)) {
+    for (const item of rawCard.blocked) {
+      if (typeof item === 'string' && /^[0-9a-f]{32}$/.test(item) && !blockedSeen.has(item)) {
+        blockedSeen.add(item)
+        blocked.push(item)
+        if (blocked.length >= MAX_BLOCKED_PLAYERS) break
+      }
+    }
+  }
+  const card: PlayerCardSave = {
+    ...emptyCardSave(),
+    id: isCardId(rawCard.id) ? rawCard.id : null,
+    paused: rawCard.paused === true,
+    blocked,
+    defense: {
+      day: typeof rawDef.day === 'string' ? rawDef.day : '',
+      challenges: nonNegInt(rawDef.challenges),
+      holds: nonNegInt(rawDef.holds),
+      coins: nonNegInt(rawDef.coins),
+      byAttacker: normalizePairMap(rawDef.byAttacker),
+      unseenChallenges: nonNegInt(rawDef.unseenChallenges),
+      unseenHolds: nonNegInt(rawDef.unseenHolds),
+      unseenCoins: nonNegInt(rawDef.unseenCoins),
+    },
+    attack: {
+      day: typeof rawAtk.day === 'string' ? rawAtk.day : '',
+      rewards: nonNegInt(rawAtk.rewards),
+      byDefender: normalizePairMap(rawAtk.byDefender),
+    },
+  }
+
+  const events: Record<string, EventProgress> = {}
+  if (copy.events && typeof copy.events === 'object' && !Array.isArray(copy.events)) {
+    for (const [id, value] of Object.entries(copy.events as Record<string, unknown>)) {
+      if (!EVENT_ID_PATTERN.test(id) || !value || typeof value !== 'object') continue
+      const record = value as Record<string, unknown>
+      events[id] = { captures: nonNegInt(record.captures), misses: nonNegInt(record.misses), endsAt: nonNegInt(record.endsAt) }
+    }
+    pruneEvents(events, 0)
+  }
+
+  const rawFriends =
+    copy.friends && typeof copy.friends === 'object' && !Array.isArray(copy.friends)
+      ? (copy.friends as unknown as Record<string, unknown>)
+      : {}
+  const friendSeen = new Set<string>()
+  const handleSeen = new Set<string>()
+  const friendList: FriendRelationSave[] = []
+  let friendCount = 0
+  let pendingCount = 0
+  if (Array.isArray(rawFriends.list)) {
+    for (const item of rawFriends.list) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+      const record = item as Record<string, unknown>
+      const handle = isFriendHandle(record.handle) ? record.handle : null
+      const playerId = typeof record.playerId === 'string' && /^[0-9a-f]{32}$/.test(record.playerId) ? record.playerId : null
+      const status = record.status === 'friend' || record.status === 'pending' ? record.status : null
+      if (!handle || !playerId || !status) continue
+      if (friendSeen.has(playerId) || handleSeen.has(handle)) continue
+      if (status === 'friend' && friendCount >= MAX_FRIENDS) continue
+      if (status === 'pending' && pendingCount >= MAX_PENDING_FRIENDS) continue
+      friendSeen.add(playerId)
+      handleSeen.add(handle)
+      if (status === 'friend') friendCount += 1
+      else pendingCount += 1
+      friendList.push({
+        handle,
+        playerId,
+        status,
+        addedAt: nonNegInt(record.addedAt),
+      })
+    }
+  }
+  const friends: PlayerFriendsSave = {
+    ...emptyFriendsSave(),
+    acceptInvites: rawFriends.acceptInvites !== false,
+    list: friendList,
+  }
+
+  const rawRaid =
+    copy.raid && typeof copy.raid === 'object' && !Array.isArray(copy.raid)
+      ? (copy.raid as unknown as Record<string, unknown>)
+      : {}
+  const lastTitle: RaidTitleId | null =
+    rawRaid.lastTitle === 'ally' || rawRaid.lastTitle === 'striker' || rawRaid.lastTitle === 'vanguard'
+      ? rawRaid.lastTitle
+      : null
+  const lastBattleId =
+    typeof rawRaid.lastBattleId === 'string' && rawRaid.lastBattleId.length <= 64 ? rawRaid.lastBattleId : ''
+  const rawUnclaimed =
+    rawRaid.unclaimed && typeof rawRaid.unclaimed === 'object' && !Array.isArray(rawRaid.unclaimed)
+      ? (rawRaid.unclaimed as Record<string, unknown>)
+      : null
+  const unclaimed =
+    rawUnclaimed &&
+    typeof rawUnclaimed.weekId === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(rawUnclaimed.weekId) &&
+    nonNegInt(rawUnclaimed.damage) > 0
+      ? { weekId: rawUnclaimed.weekId, damage: nonNegInt(rawUnclaimed.damage) }
+      : null
+  const raid: PlayerRaidSave = {
+    ...emptyRaidSave(),
+    weekId: typeof rawRaid.weekId === 'string' ? rawRaid.weekId : '',
+    damage: nonNegInt(rawRaid.damage),
+    day: typeof rawRaid.day === 'string' ? rawRaid.day : '',
+    attempts: nonNegInt(rawRaid.attempts),
+    lastBattleId,
+    claimedWeekId: typeof rawRaid.claimedWeekId === 'string' ? rawRaid.claimedWeekId : '',
+    lastTitle,
+    unclaimed,
+  }
+
   return {
     ...(copy as PlayerSave),
     items,
@@ -236,6 +407,10 @@ export function upgradeSave(raw: unknown): PlayerSave {
     quests,
     lastSeenDay,
     towerFloor,
+    card,
+    friends,
+    raid,
+    events,
   }
 }
 

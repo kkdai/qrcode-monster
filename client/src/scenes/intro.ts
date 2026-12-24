@@ -83,7 +83,7 @@ export class IntroScene extends BaseScene {
         await finishRestoredUi(this)
         return
       }
-      goTo(this, app.invite ? 'lobby' : 'town')
+      goTo(this, app.invite ? 'lobby' : app.hasEvent() ? 'event' : app.hasIncomingCard() ? 'card-view' : 'town')
     } catch (error) {
       stop()
       close()

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { DEX_MILESTONES, ELEMENTS, FAMILIES_PER_ELEMENT, expToNext, familyGenome, statsOf, type BattleView } from '../../shared/src/index.ts'
+import { DEX_MILESTONES, ELEMENTS, FAMILIES_PER_ELEMENT, expToNext, familyGenome, isEventGenome, statsOf, type BattleView } from '../../shared/src/index.ts'
 import { testServer } from './helpers.ts'
 
 let server: Awaited<ReturnType<typeof testServer>> | undefined
@@ -91,5 +91,40 @@ describe('event monsters on the server', () => {
     }
     const results = [(await a.next('battle.end')).result, (await b.next('battle.end')).result]
     expect(results.sort()).toEqual(['lose', 'win'])
+  })
+
+  it('goes on cards, friend lists, clone battles and raids without counting toward the 64', async () => {
+    server = await testServer()
+    const host = await server.createPlayer('Host', 'water')
+    const guest = await server.createPlayer('Guest', 'water')
+    await server.edit(host.id, (save) => {
+      save.monsters.ev = { id: 'ev', genome: event, level: 20, exp: 0, hp: statsOf(event, 20).hp, caughtAt: 0 }
+      save.party = ['ev']
+      save.families[`fire-${FAMILIES_PER_ELEMENT}`] = 2
+    })
+    const hostCard = (await server.call('POST', '/api/card', host.token)).body.card.cardId
+    const guestCard = (await server.call('POST', '/api/card', guest.token)).body.card.cardId
+
+    const shown = (await server.call('GET', `/api/cards/${hostCard}`, guest.token)).body.card
+    expect(shown.dexCount).toBe(1)
+    expect(shown.party).toEqual([{ genome: event, level: 20 }])
+
+    await server.call('POST', `/api/cards/${hostCard}/friend`, guest.token)
+    await server.call('POST', `/api/cards/${guestCard}/friend`, host.token)
+    const friend = (await server.call('GET', '/api/friends', guest.token)).body.friends[0]
+    expect(friend.dexCount).toBe(1)
+    expect(friend.party).toEqual([{ genome: event, level: 20 }])
+
+    const challenger = await server.connect(guest.token)
+    await challenger.next('ready')
+    challenger.send({ type: 'battle.start', source: { type: 'card', cardId: hostCard } })
+    expect((await challenger.next('battle.state')).view.foe.active.genome).toBe(event)
+
+    const raider = await server.connect(host.token)
+    await raider.next('ready')
+    raider.send({ type: 'battle.start', source: { type: 'raid' } })
+    const view = (await raider.next('battle.state')).view
+    expect(view.you.party[0]!.genome).toBe(event)
+    expect(isEventGenome(view.foe.active.genome)).toBe(false)
   })
 })
