@@ -3,6 +3,7 @@ import {
   PVP_LEVEL,
   createBattle,
   createRng,
+  dayOf,
   type Action,
   type BattleSource,
   type BattleState,
@@ -15,8 +16,9 @@ import {
 import type { Config } from './config.ts'
 import { planEncounter, resultFor, settleEncounter, type Encounter } from './encounters.ts'
 import { GameError } from './errors.ts'
-import { partyOf, publicPlayer, settlePvp } from './game.ts'
+import { markSeen, partyOf, publicPlayer, settlePvp } from './game.ts'
 import { BattleRoom } from './rooms.ts'
+import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
 
 export interface Connection {
@@ -49,6 +51,7 @@ function teamFor(player: PlayerSave, pvp: boolean): TeamInit {
 export class Hub {
   private readonly config: Config
   private readonly store: Store
+  private readonly stats: Stats
   private readonly connections = new Map<string, Connection>()
   private readonly rooms = new Map<string, BattleRoom>()
   /** Players whose battle is being set up. Claimed synchronously so two starts cannot both pass. */
@@ -60,9 +63,10 @@ export class Hub {
   private readonly missed = new Map<string, BattleEnd>()
   private readonly rng: () => Rng
 
-  constructor(config: Config, store: Store) {
+  constructor(config: Config, store: Store, stats: Stats = noopStats) {
     this.config = config
     this.store = store
+    this.stats = stats
     const seeds = config.seed === null ? null : createRng(config.seed)
     this.rng = () => createRng(seeds ? seeds() * 2 ** 32 : cryptoInt(2 ** 32))
   }
@@ -76,8 +80,25 @@ export class Hub {
     this.connections.set(playerId, connection)
     this.stopWaiting(playerId)
     previous?.close()
-    const player = await this.store.get(playerId)
-    if (!player || this.connections.get(playerId) !== connection) return
+    const existing = await this.store.get(playerId)
+    if (!existing) return
+    const now = this.config.now()
+    let player = publicPlayer(existing)
+    // Only touch the save on the first activity of the Taipei day; concurrent logins serialize inside store.update.
+    if (existing.lastSeenDay !== dayOf(now)) {
+      try {
+        const updated = await this.store.update(playerId, (draft) => ({
+          activity: markSeen(draft, now),
+          player: publicPlayer(draft),
+        }))
+        player = updated.player
+        this.stats.recordActivity(updated.activity, now)
+      } catch (error) {
+        if (error instanceof GameError && error.code === 'not_found') return
+        throw error
+      }
+    }
+    if (this.connections.get(playerId) !== connection) return
     const room = this.rooms.get(playerId)
     // Ahead of `ready`, so a client still showing that battle reads the result and not its absence.
     const result = this.missed.get(playerId)
@@ -85,7 +106,7 @@ export class Hub {
       this.missed.delete(playerId)
       connection.send(result)
     }
-    connection.send({ type: 'ready', player: publicPlayer(player), battleId: room?.id ?? null })
+    connection.send({ type: 'ready', player, battleId: room?.id ?? null })
     room?.reconnect(playerId)
   }
 
@@ -250,16 +271,29 @@ export class Hub {
   }
 
   private async settlePve(playerId: string, encounter: Encounter, state: BattleState) {
+    const now = this.config.now()
     const caughtId = randomUUID()
-    const { rewards, player } = await this.store.update(playerId, (draft) => ({
-      rewards: settleEncounter(draft, encounter, state, this.config.now(), caughtId),
+    const { rewards, player, activity } = await this.store.update(playerId, (draft) => ({
+      rewards: settleEncounter(draft, encounter, state, now, caughtId),
+      activity: markSeen(draft, now),
       player: publicPlayer(draft),
     }))
+    this.stats.recordActivity(activity, now)
+    this.stats.record(
+      {
+        battles: 1,
+        ...(encounter.source.type === 'scan' ? { scans: 1 } : {}),
+        ...(rewards.caught !== null ? { catches: 1 } : {}),
+        ...(rewards.quests?.allDone ? { questsAllDone: 1 } : {}),
+      },
+      now,
+    )
     this.release(playerId)
     this.send(playerId, { type: 'battle.end', result: resultFor(state, 0), rewards, player })
   }
 
   private async settleMatch(ids: readonly [string, string], state: BattleState) {
+    const now = this.config.now()
     // Recorded before either side hears the result, so an immediate rematch request finds it.
     ids.forEach((id, index) => {
       if (this.connections.has(id)) this.lastFoe.set(id, ids[index === 0 ? 1 : 0])
@@ -269,10 +303,12 @@ export class Hub {
         const side: 0 | 1 = index === 0 ? 0 : 1
         const result = resultFor(state, side) as 'win' | 'lose' | 'draw'
         const superHits = state.teams[side].superHits
-        const { coins, quests, player } = await this.store.update(playerId, (draft) => {
-          const settled = settlePvp(draft, result, superHits, this.config.now())
-          return { ...settled, player: publicPlayer(draft) }
+        const { coins, quests, player, activity } = await this.store.update(playerId, (draft) => {
+          const settled = settlePvp(draft, result, superHits, now)
+          return { ...settled, activity: markSeen(draft, now), player: publicPlayer(draft) }
         })
+        this.stats.recordActivity(activity, now)
+        if (quests?.allDone) this.stats.record({ questsAllDone: 1 }, now)
         this.release(playerId)
         const rewards = { coins, whiteout: null, growth: [], caught: null, firstClear: false, quests }
         const end: BattleEnd = { type: 'battle.end', result, rewards, player }
@@ -280,6 +316,7 @@ export class Hub {
         else this.missed.set(playerId, end)
       }),
     )
+    this.stats.record({ battles: 1, pvpMatches: 1 }, now)
   }
 
   /** Frees the player before they hear the battle ended, so their next request is not rejected. */

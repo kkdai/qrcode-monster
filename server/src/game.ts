@@ -50,14 +50,30 @@ export function newPlayer(init: {
     dexClaimed: 0,
     quests: { day: dayOf(init.now), progress: Array.from({ length: QUEST_COUNT }, () => 0) },
     daily: { day: dayOf(init.now), scans: 0, pvp: 0 },
+    lastSeenDay: '',
     trainersBeaten: [],
     pvp: { wins: 0, losses: 0 },
     createdAt: init.now,
   }
 }
 
-export function publicPlayer({ tokenHash: _secret, ...player }: PlayerSave): PublicPlayer {
+export function publicPlayer({ tokenHash: _secret, lastSeenDay: _seen, ...player }: PlayerSave): PublicPlayer {
   return player
+}
+
+export interface Activity {
+  active: boolean
+  returnedNextDay: boolean
+}
+
+const DAY_MS = 86_400_000
+
+/** Marks today's first activity on the draft. Pure wrt draft so store.update retries stay safe. */
+export function markSeen(player: PlayerSave, now: number): Activity {
+  const day = dayOf(now)
+  if (player.lastSeenDay === day) return { active: false, returnedNextDay: false }
+  player.lastSeenDay = day
+  return { active: true, returnedNextDay: dayOf(player.createdAt) === dayOf(now - DAY_MS) }
 }
 
 export function ownedMonster(player: PlayerSave, id: string): MonsterSave {

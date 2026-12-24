@@ -228,6 +228,8 @@ describe('daily quests on server', () => {
           change(structuredClone(draft))
           return change(draft)
         }),
+      addStats: (day, delta) => baseStore.addStats(day, delta),
+      getStats: (day) => baseStore.getStats(day),
     }
     let clock = Date.UTC(2026, 4, 1, 4, 0, 0)
     const srv = await startServer(

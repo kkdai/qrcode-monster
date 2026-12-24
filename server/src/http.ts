@@ -9,6 +9,7 @@ import { GameError } from './errors.ts'
 import { buy, claimDexMilestones, heal, newPlayer, publicPlayer, release, rename, setParty } from './game.ts'
 import type { Hub } from './hub.ts'
 import { createLimiter } from './limit.ts'
+import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
 import { parseCreatePlayer, parseNickname, parseParty, parsePurchase } from './validate.ts'
 
@@ -54,7 +55,7 @@ function serveClient(clientDir: string) {
   })
 }
 
-export function createHttp(config: Config, store: Store, hub: Hub) {
+export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats = noopStats) {
   const app = express()
   app.disable('x-powered-by')
   if (config.trustProxy) app.set('trust proxy', 1)
@@ -93,8 +94,10 @@ export function createHttp(config: Config, store: Store, hub: Hub) {
     const { name, starter } = parseCreatePlayer(req.body)
     if (!creations(req.ip ?? '')) throw new GameError('rate_limited')
     const { id, token, tokenHash } = issueCredentials()
-    const player = newPlayer({ id, tokenHash, name, starter, monsterId: randomUUID(), now: config.now() })
+    const now = config.now()
+    const player = newPlayer({ id, tokenHash, name, starter, monsterId: randomUUID(), now })
     await store.create(player)
+    stats.record({ newPlayers: 1 }, now)
     const body: CreatePlayerResponse = { token, player: publicPlayer(player) }
     res.status(201).json(body)
   })
