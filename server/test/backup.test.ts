@@ -154,6 +154,13 @@ describe('backup and restore', () => {
       update: (id, change) => inner.update(id, change),
       addStats: (day, delta) => inner.addStats(day, delta),
       getStats: (day) => inner.getStats(day),
+      putCard: (cardId, playerId) => inner.putCard(cardId, playerId),
+      getCardOwner: (cardId) => inner.getCardOwner(cardId),
+      deleteCard: (cardId) => inner.deleteCard(cardId),
+      addReport: (report) => inner.addReport(report),
+      listReports: () => inner.listReports(),
+      getRaid: (w) => inner.getRaid(w),
+      applyRaidBatch: (w, m, e, n) => inner.applyRaidBatch(w, m, e, n),
       async get(id) {
         const result = await inner.get(id)
         if (pauseNextGet) {

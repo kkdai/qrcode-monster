@@ -1,14 +1,19 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { upgradeSave, type PlayerSave } from '@qrm/shared'
+import { isCardId, upgradeSave, type PlayerSave, type RaidDamageEntry, type RaidWeekRecord } from '@qrm/shared'
 import { GameError } from '../errors.ts'
 import {
   STAT_FIELDS,
+  emptyRaidRecord,
   emptyStats,
   isPlayerId,
   isStatsDay,
+  mergeRaidEntries,
+  normalizeRaidRecord,
   normalizeStats,
+  serializeRaidRecord,
+  type CardReport,
   type DailyStats,
   type StatsDelta,
   type Store,
@@ -34,6 +39,28 @@ export class FileStore implements Store {
   private statsPath(day: string) {
     if (!isStatsDay(day)) throw new GameError('bad_request')
     return join(this.statsDir(), `${day}.json`)
+  }
+
+  private cardsDir() {
+    return join(this.dir, 'cards')
+  }
+
+  private cardPath(cardId: string) {
+    if (!isCardId(cardId)) throw new GameError('bad_request')
+    return join(this.cardsDir(), `${cardId}.json`)
+  }
+
+  private reportsDir() {
+    return join(this.dir, 'reports')
+  }
+
+  private raidsDir() {
+    return join(this.dir, 'raids')
+  }
+
+  private raidPath(weekId: string) {
+    if (!isStatsDay(weekId)) throw new GameError('bad_request')
+    return join(this.raidsDir(), `${weekId}.json`)
   }
 
   private enqueue<T>(key: string, run: () => Promise<T>): Promise<T> {
@@ -104,6 +131,88 @@ export class FileStore implements Store {
       const temp = `${file}.${randomUUID()}.tmp`
       await writeFile(temp, JSON.stringify(current))
       await rename(temp, file)
+    })
+  }
+
+  async putCard(cardId: string, playerId: string): Promise<void> {
+    if (!isPlayerId(playerId)) throw new GameError('bad_request')
+    const file = this.cardPath(cardId)
+    await mkdir(this.cardsDir(), { recursive: true })
+    const temp = `${file}.${randomUUID()}.tmp`
+    await writeFile(temp, JSON.stringify({ playerId }))
+    await rename(temp, file)
+  }
+
+  async getCardOwner(cardId: string): Promise<string | null> {
+    if (!isCardId(cardId)) return null
+    try {
+      const parsed = JSON.parse(await readFile(this.cardPath(cardId), 'utf8')) as { playerId?: unknown }
+      return typeof parsed.playerId === 'string' && isPlayerId(parsed.playerId) ? parsed.playerId : null
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    }
+  }
+
+  async deleteCard(cardId: string): Promise<void> {
+    if (!isCardId(cardId)) return
+    try {
+      await unlink(this.cardPath(cardId))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+  }
+
+  async addReport(report: CardReport): Promise<void> {
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(report.id)) throw new GameError('bad_request')
+    await mkdir(this.reportsDir(), { recursive: true })
+    const file = join(this.reportsDir(), `${report.id}.json`)
+    const temp = `${file}.${randomUUID()}.tmp`
+    await writeFile(temp, JSON.stringify(report))
+    await rename(temp, file)
+  }
+
+  async listReports(): Promise<CardReport[]> {
+    let entries: string[]
+    try {
+      entries = await readdir(this.reportsDir())
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
+    }
+    const reports: CardReport[] = []
+    for (const name of entries) {
+      if (!name.endsWith('.json')) continue
+      try {
+        reports.push(JSON.parse(await readFile(join(this.reportsDir(), name), 'utf8')) as CardReport)
+      } catch {
+        // Skip unreadable or partial files.
+      }
+    }
+    return reports
+  }
+
+  async getRaid(weekId: string): Promise<RaidWeekRecord | null> {
+    if (!isStatsDay(weekId)) return null
+    try {
+      const raw = JSON.parse(await readFile(this.raidPath(weekId), 'utf8')) as Record<string, unknown>
+      return normalizeRaidRecord(weekId, raw, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    }
+  }
+
+  applyRaidBatch(weekId: string, maxHp: number, entries: readonly RaidDamageEntry[], now: number): Promise<RaidWeekRecord> {
+    const file = this.raidPath(weekId)
+    return this.enqueue(`raid:${weekId}`, async () => {
+      const current = (await this.getRaid(weekId)) ?? emptyRaidRecord(weekId, maxHp)
+      mergeRaidEntries(current, entries, now)
+      await mkdir(this.raidsDir(), { recursive: true })
+      const temp = `${file}.${randomUUID()}.tmp`
+      await writeFile(temp, JSON.stringify(serializeRaidRecord(current)))
+      await rename(temp, file)
+      return structuredClone(current)
     })
   }
 }

@@ -16,10 +16,18 @@ export interface Config {
   pingMs: number
   createPerHour: number
   restorePerHour: number
+  cardLookupPerMinute: number
+  cardChallengePerHour: number
+  cardReportPerHour: number
+  friendListPerMinute: number
+  friendInvitePerMinute: number
+  friendInviteExpireMs: number
+  emoteCooldownMs: number
   requestsPerMinute: number
   wsMessagesPerSecond: number
   wsConnectionsPerIp: number
   statsFlushMs: number
+  raidFlushMs: number
   /** Fixes every random roll. For tests only. */
   seed: number | null
   now: () => number
@@ -47,10 +55,18 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     pingMs: number('PING_MS', 15_000),
     createPerHour: number('CREATE_PER_HOUR', 20),
     restorePerHour: number('RESTORE_PER_HOUR', 30),
+    cardLookupPerMinute: number('CARD_LOOKUP_PER_MINUTE', 30),
+    cardChallengePerHour: number('CARD_CHALLENGE_PER_HOUR', 60),
+    cardReportPerHour: number('CARD_REPORT_PER_HOUR', 10),
+    friendListPerMinute: number('FRIEND_LIST_PER_MINUTE', 30),
+    friendInvitePerMinute: number('FRIEND_INVITE_PER_MINUTE', 5),
+    friendInviteExpireMs: number('FRIEND_INVITE_EXPIRE_MS', 60_000),
+    emoteCooldownMs: number('EMOTE_COOLDOWN_MS', 3_000),
     requestsPerMinute: number('REQUESTS_PER_MINUTE', 300),
     wsMessagesPerSecond: number('WS_MESSAGES_PER_SECOND', 20),
     wsConnectionsPerIp: number('WS_CONNECTIONS_PER_IP', 50),
     statsFlushMs: number('STATS_FLUSH_MS', 60_000),
+    raidFlushMs: number('RAID_FLUSH_MS', 5_000),
     seed: env.RNG_SEED ? number('RNG_SEED', 0) : null,
     now: Date.now,
   }

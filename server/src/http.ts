@@ -5,15 +5,25 @@ import express, { type ErrorRequestHandler, type Request } from 'express'
 import type {
   ApplyPresetResponse,
   BackupResponse,
+  CardResponse,
   CreatePlayerResponse,
   DexClaimResponse,
   ErrorCode,
+  FriendScanResponse,
+  FriendsResponse,
+  MyCardResponse,
   PlayerResponse,
   PlayerSave,
+  RaidClaimResponse,
+  RaidResponse,
   ReleaseResponse,
   RestoreResponse,
+  SeasonClaimResponse,
+  SeasonResponse,
 } from '@qrm/shared'
 import { authenticate, hashSecret, issueBackup, issueCredentials, sameHash } from './auth.ts'
+import { ackDefense, ensureCard, fileCardReport, lookupCard, rotateCard, setCardPaused, unblockAll } from './cards.ts'
+import { blockAndRemoveFriend, listFriends, removeFriend, scanCardForFriend, setAcceptInvites } from './friends.ts'
 import type { Config } from './config.ts'
 import { GameError } from './errors.ts'
 import {
@@ -37,13 +47,21 @@ import {
 } from './game.ts'
 import type { Hub } from './hub.ts'
 import { createLimiter } from './limit.ts'
+import { RaidCoordinator } from './raid.ts'
+import { SeasonSettler, claimSeasonReward, seasonStatusFor } from './season.ts'
 import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
 import {
   parseBatchRelease,
+  parseCardPause,
+  parseCardReport,
   parseCraft,
   parseCreatePlayer,
+  parseDefenseAck,
   parseEquip,
+  parseFriendHandle,
+  parseFriendSettings,
+  parseFriendsQuery,
   parseLock,
   parseMoves,
   parseNickname,
@@ -97,7 +115,15 @@ function serveClient(clientDir: string) {
   })
 }
 
-export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats = noopStats) {
+export function createHttp(
+  config: Config,
+  store: Store,
+  hub: Hub,
+  stats: Stats = noopStats,
+  raid?: RaidCoordinator,
+  seasonSettler?: SeasonSettler,
+) {
+  const raidCoordinator = raid ?? new RaidCoordinator({ store, flushMs: 0, now: config.now })
   const app = express()
   app.disable('x-powered-by')
   if (config.trustProxy) app.set('trust proxy', 1)
@@ -110,6 +136,9 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
   const requests = createLimiter(config.requestsPerMinute, 60_000, config.now)
   const creations = createLimiter(config.createPerHour, 3_600_000, config.now)
   const restores = createLimiter(config.restorePerHour, 3_600_000, config.now)
+  const cardLookups = createLimiter(config.cardLookupPerMinute, 60_000, config.now)
+  const cardReports = createLimiter(config.cardReportPerHour, 3_600_000, config.now)
+  const friendLists = createLimiter(config.friendListPerMinute, 60_000, config.now)
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (!requests(req.ip ?? '')) throw new GameError('rate_limited')
@@ -271,6 +300,110 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
       return { player: publicPlayer(draft), reward }
     })
     res.json(body)
+  })
+
+  // Trainer cards & clone challenge metadata (never exposes playerId or save data of others).
+  app.post('/api/card', async (req, res) => {
+    const { id } = await signedIn(req)
+    res.json((await ensureCard(store, id)) satisfies MyCardResponse)
+  })
+  app.post('/api/card/rotate', async (req, res) => {
+    const { id } = await signedIn(req)
+    res.json((await rotateCard(store, id)) satisfies MyCardResponse)
+  })
+  app.post('/api/card/pause', async (req, res) => {
+    const { id } = await signedIn(req)
+    const paused = parseCardPause(req.body)
+    const player = await store.update(id, (draft) => {
+      setCardPaused(draft, paused)
+      return publicPlayer(draft)
+    })
+    res.json({ player } satisfies PlayerResponse)
+  })
+  app.post('/api/card/defense/ack', async (req, res) => {
+    const { id } = await signedIn(req)
+    const seen = parseDefenseAck(req.body)
+    const player = await store.update(id, (draft) => {
+      ackDefense(draft, seen)
+      return publicPlayer(draft)
+    })
+    res.json({ player } satisfies PlayerResponse)
+  })
+  app.post('/api/card/unblock-all', async (req, res) => {
+    const { id } = await signedIn(req)
+    const player = await store.update(id, (draft) => {
+      unblockAll(draft)
+      return publicPlayer(draft)
+    })
+    res.json({ player } satisfies PlayerResponse)
+  })
+  app.get('/api/cards/:cardId', async (req, res) => {
+    const viewer = await signedIn(req)
+    if (!cardLookups(viewer.id)) throw new GameError('rate_limited')
+    const { card } = await lookupCard(store, viewer, req.params.cardId)
+    res.json({ card } satisfies CardResponse)
+  })
+  app.post('/api/cards/:cardId/report', async (req, res) => {
+    const reporter = await signedIn(req)
+    if (!cardReports(reporter.id)) throw new GameError('rate_limited')
+    const reason = parseCardReport(req.body)
+    await fileCardReport(store, reporter, req.params.cardId, reason, config.now())
+    res.json({ ok: true })
+  })
+  app.post('/api/cards/:cardId/block', async (req, res) => {
+    const viewer = await signedIn(req)
+    if (!cardLookups(viewer.id)) throw new GameError('rate_limited')
+    const { owner } = await lookupCard(store, viewer, req.params.cardId)
+    if (owner.id === viewer.id) throw new GameError('card_unavailable')
+    const player = await blockAndRemoveFriend(store, viewer.id, owner.id)
+    res.json({ player } satisfies PlayerResponse)
+  })
+  app.post('/api/cards/:cardId/friend', async (req, res) => {
+    const viewer = await signedIn(req)
+    if (!cardLookups(viewer.id)) throw new GameError('rate_limited')
+    const result = await scanCardForFriend(store, viewer.id, req.params.cardId, config.now())
+    res.json(result satisfies FriendScanResponse)
+  })
+  app.get('/api/friends', async (req, res) => {
+    const viewer = await signedIn(req)
+    if (!friendLists(viewer.id)) throw new GameError('rate_limited')
+    const query = parseFriendsQuery(req.query as Record<string, unknown>)
+    res.json((await listFriends(store, viewer, query)) satisfies FriendsResponse)
+  })
+  app.post('/api/friends/settings', async (req, res) => {
+    const { id } = await signedIn(req)
+    const acceptInvites = parseFriendSettings(req.body)
+    const player = await store.update(id, (draft) => {
+      setAcceptInvites(draft, acceptInvites)
+      return publicPlayer(draft)
+    })
+    res.json({ player } satisfies PlayerResponse)
+  })
+  app.post('/api/friends/:handle/remove', async (req, res) => {
+    const { id } = await signedIn(req)
+    const handle = parseFriendHandle(req.params.handle)
+    const player = await removeFriend(store, id, handle)
+    res.json({ player } satisfies PlayerResponse)
+  })
+  app.get('/api/raid', async (req, res) => {
+    const viewer = await signedIn(req)
+    res.json({ raid: await raidCoordinator.statusFor(viewer, config.now()) } satisfies RaidResponse)
+  })
+  app.post('/api/raid/claim', async (req, res) => {
+    const { id } = await signedIn(req)
+    res.json((await raidCoordinator.claimReward(id, config.now())) satisfies RaidClaimResponse)
+  })
+  app.get('/api/season', async (req, res) => {
+    const viewer = await signedIn(req)
+    if (seasonSettler) await seasonSettler.replayFromSave(viewer)
+    const fresh = (await store.get(viewer.id)) ?? viewer
+    res.json({ season: seasonStatusFor(fresh, config.now()) } satisfies SeasonResponse)
+  })
+  app.post('/api/season/claim', async (req, res) => {
+    const viewer = await signedIn(req)
+    const { id } = viewer
+    if (seasonSettler) await seasonSettler.replayFromSave(viewer)
+    res.json((await claimSeasonReward(store, id, config.now())) satisfies SeasonClaimResponse)
   })
   app.use('/api', () => {
     throw new GameError('not_found')

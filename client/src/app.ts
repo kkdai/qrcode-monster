@@ -5,25 +5,42 @@ import {
   type ApplyPresetResponse,
   type BackupResponse,
   type BattleSource,
+  type CardResponse,
   type CreatePlayerResponse,
   type DexClaimResponse,
+  type EmoteId,
   type ErrorCode,
+  type FriendScanResponse,
+  type FriendStatus,
+  type FriendsResponse,
   type Language,
+  type MyCardResponse,
   type PlayerResponse,
+  type PublicCard,
   type PublicPlayer,
+  type PublicRaidStatus,
+  type PublicSeasonStatus,
+  type RaidClaimResponse,
+  type RaidResponse,
   type RegionId,
   type ReleaseResponse,
+  type ReportReason,
   type RestoreResponse,
+  type SeasonClaimResponse,
+  type SeasonResponse,
   type ServerMessage,
+  type Side,
   type StarterId,
 } from '@qrm/shared'
 import { isBackupCard, isBackupSecret, parseBackupHash, randomSecret } from './backup.ts'
+import { parseCardHash } from './card.ts'
 import { setLanguage } from './i18n.ts'
 import { ApiError, Link, api, type LinkState } from './net.ts'
 
 const TOKEN_KEY = 'qrm.token'
 const LANGUAGE_KEY = 'qrm.lang'
 const PENDING_RESTORE_KEY = 'qrm.pendingRestore'
+const CARD_KEY = 'qrm.incomingCard'
 
 export type Notice = 'battleLost' | 'towerReset' | 'saveFailed' | 'missedWin' | 'missedLose' | 'missedDraw'
 const INVITE_KEY = 'qrm.invite'
@@ -40,7 +57,7 @@ export type BattleMessage =
 /** Matchmaking, shared by the lobby and the screen after a match. */
 export interface Lobby {
   /** Set while the server holds a place for us. `code` is the room to share, if we made one. */
-  waiting: { code: string | null } | null
+  waiting: { code: string | null; mode?: 'room' | 'quick' | 'season'; startedAt: number } | null
   /** The last opponent is asking for a rematch. */
   offered: boolean
 }
@@ -87,16 +104,22 @@ class App {
   /** Shown by the town the next time it opens. */
   notice: Notice | null = null
   lobby: Lobby = { waiting: null, offered: false }
-  /** The screen showing `lobby`. Called when it changes, with the reason when something failed. */
-  onLobby: (problem?: ErrorCode | 'network') => void = () => {}
+  /** The screen showing `lobby`. Called when it changes, with the reason (and optional invalid monster IDs) when something failed. */
+  onLobby: (problem?: ErrorCode | 'network', monsters?: string[]) => void = () => {}
   /** Room code from a share link, kept until it is joined, even across the intro or a reload. */
   invite: string | null = sessionStorage.getItem(INVITE_KEY)
   /** Backup card read from `#backup=...` on load; kept only in memory and stripped from the URL. */
   incomingBackup: { kind: 'valid'; card: string } | { kind: 'broken' } | null = null
+  /** Public trainer card read from `#card=...` on load; survives intro for new players. */
+  incomingCard: { kind: 'valid'; cardId: string } | { kind: 'broken' } | null = null
   /** Set when startup recovery finishes an interrupted restore, so the town prompts for a new card. */
   justRestored = false
   /** Set when a pending restore fails with `backup_invalid` on startup. */
   pendingRestoreFailed = false
+  /** One-time live PvP invite from a mutual friend, displayed once when in town before expiry. */
+  incomingInvite: { inviteId: string; fromName: string | null; fallbackCode: string; expiresAt: number } | null = null
+  onInvite: () => void = () => {}
+  onEmote: (side: Side, emote: EmoteId) => void = () => {}
 
   constructor() {
     const stored = localStorage.getItem(LANGUAGE_KEY) as Language | null
@@ -109,6 +132,28 @@ class App {
       this.incomingBackup = backup
       url.hash = ''
       dirty = true
+    } else {
+      const card = parseCardHash(url.hash)
+      if (card) {
+        this.incomingCard = card
+        sessionStorage.setItem(CARD_KEY, JSON.stringify(card))
+        url.hash = ''
+        dirty = true
+      } else {
+        const storedCard = sessionStorage.getItem(CARD_KEY)
+        if (storedCard) {
+          try {
+            const parsed = JSON.parse(storedCard) as { kind?: unknown; cardId?: unknown }
+            if (parsed.kind === 'valid' && typeof parsed.cardId === 'string') {
+              this.incomingCard = { kind: 'valid', cardId: parsed.cardId }
+            } else if (parsed.kind === 'broken') {
+              this.incomingCard = { kind: 'broken' }
+            }
+          } catch {
+            sessionStorage.removeItem(CARD_KEY)
+          }
+        }
+      }
     }
     const room = url.searchParams.get('room')?.trim().toUpperCase()
     if (room !== undefined) {
@@ -127,6 +172,17 @@ class App {
     const backup = this.incomingBackup
     this.incomingBackup = null
     return backup
+  }
+
+  hasIncomingCard(): boolean {
+    return this.incomingCard !== null
+  }
+
+  takeIncomingCard() {
+    const card = this.incomingCard
+    this.incomingCard = null
+    sessionStorage.removeItem(CARD_KEY)
+    return card
   }
 
   hasPendingRestore(): boolean {
@@ -268,6 +324,102 @@ class App {
     return response
   }
 
+  async ensureMyCard(): Promise<PublicCard> {
+    const response = await api<MyCardResponse>('POST', '/api/card', this.token, {})
+    this.player = response.player
+    return response.card
+  }
+
+  async rotateMyCard(): Promise<PublicCard> {
+    const response = await api<MyCardResponse>('POST', '/api/card/rotate', this.token, {})
+    this.player = response.player
+    return response.card
+  }
+
+  async setCardPaused(paused: boolean): Promise<void> {
+    await this.post('/api/card/pause', { paused })
+  }
+
+  async ackCardDefense(seen: { challenges: number; holds: number; coins: number }): Promise<void> {
+    await this.post('/api/card/defense/ack', seen)
+  }
+
+  async unblockAllCards(): Promise<void> {
+    await this.post('/api/card/unblock-all', {})
+  }
+
+  async getCard(cardId: string): Promise<PublicCard> {
+    return (await api<CardResponse>('GET', `/api/cards/${cardId}`, this.token)).card
+  }
+
+  async reportCard(cardId: string, reason: ReportReason): Promise<void> {
+    await api<{ ok: boolean }>('POST', `/api/cards/${cardId}/report`, this.token, { reason })
+  }
+
+  async blockCard(cardId: string): Promise<void> {
+    await this.post(`/api/cards/${cardId}/block`, {})
+  }
+
+  async scanCardForFriend(cardId: string): Promise<FriendScanResponse['status']> {
+    const response = await api<FriendScanResponse>('POST', `/api/cards/${cardId}/friend`, this.token, {})
+    this.player = response.player
+    return response.status
+  }
+
+  async getFriends(tab: FriendStatus = 'friend', page = 0, pageSize = 10): Promise<FriendsResponse> {
+    return api<FriendsResponse>('GET', `/api/friends?tab=${tab}&page=${page}&pageSize=${pageSize}`, this.token)
+  }
+
+  async removeFriend(handle: string): Promise<void> {
+    await this.post(`/api/friends/${handle}/remove`, {})
+  }
+
+  async setAcceptInvites(acceptInvites: boolean): Promise<void> {
+    await this.post('/api/friends/settings', { acceptInvites })
+  }
+
+  async getRaid(): Promise<PublicRaidStatus> {
+    return (await api<RaidResponse>('GET', '/api/raid', this.token)).raid
+  }
+
+  async claimRaid(): Promise<RaidClaimResponse> {
+    const response = await api<RaidClaimResponse>('POST', '/api/raid/claim', this.token, {})
+    this.player = response.player
+    return response
+  }
+
+  async getSeason(): Promise<PublicSeasonStatus> {
+    return (await api<SeasonResponse>('GET', '/api/season', this.token)).season
+  }
+
+  async claimSeason(): Promise<SeasonClaimResponse> {
+    const response = await api<SeasonClaimResponse>('POST', '/api/season/claim', this.token, {})
+    this.player = response.player
+    return response
+  }
+
+  inviteFriend(handle: string): boolean {
+    return this.send({ type: 'friend.invite', handle })
+  }
+
+  acceptFriendInvite(inviteId: string): boolean {
+    return this.send({ type: 'friend.inviteAccept', inviteId })
+  }
+
+  declineFriendInvite(inviteId: string): boolean {
+    return this.send({ type: 'friend.inviteDecline', inviteId })
+  }
+
+  takeIncomingInvite() {
+    const invite = this.incomingInvite
+    this.incomingInvite = null
+    return invite
+  }
+
+  sendEmote(battleId: string, emote: EmoteId): boolean {
+    return this.send({ type: 'battle.emote', battleId, emote })
+  }
+
   private connect() {
     this.link?.close()
     this.link = new Link(
@@ -352,7 +504,10 @@ class App {
         this.battle.push(message)
         return
       case 'pvp.waiting':
-        this.lobby = { ...this.lobby, waiting: { code: message.code } }
+        this.lobby = {
+          ...this.lobby,
+          waiting: { code: message.code, ...(message.mode ? { mode: message.mode } : {}), startedAt: performance.now() },
+        }
         return this.onLobby()
       case 'pvp.cancelled':
         this.lobby = { waiting: null, offered: false }
@@ -360,11 +515,31 @@ class App {
       case 'pvp.offer':
         this.lobby = { ...this.lobby, offered: true }
         return this.onLobby()
+      case 'battle.emote':
+        return this.onEmote(message.side, message.emote)
+      case 'friend.invite':
+        this.incomingInvite = {
+          inviteId: message.inviteId,
+          fromName: message.fromName,
+          fallbackCode: message.fallbackCode,
+          expiresAt: performance.now() + message.ttlMs,
+        }
+        return this.onInvite()
+      case 'friend.inviteExpired':
+        if (this.incomingInvite?.inviteId === message.inviteId) this.incomingInvite = null
+        return
       case 'error':
         if (this.pendingStart) return this.pendingStart.fail(message.code)
         if (!this.inBattle) {
-          if (message.code === 'foe_left' || message.code === 'server_error') this.lobby = { waiting: null, offered: false }
-          return this.onLobby(message.code)
+          if (
+            message.code === 'foe_left' ||
+            message.code === 'server_error' ||
+            message.code === 'invite_no_reply' ||
+            message.code === 'season_party_invalid'
+          ) {
+            this.lobby = { waiting: null, offered: false }
+          }
+          return this.onLobby(message.code, message.monsters)
         }
         // The server closes the room when saving fails, so no battle.end will ever follow.
         if (message.code === 'server_error' || message.code === 'not_in_battle') {

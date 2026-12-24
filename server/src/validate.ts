@@ -6,17 +6,23 @@ import {
   MOVES,
   PRESET_COUNT,
   REGIONS,
+  REPORT_REASONS,
   STARTERS,
   TRAINERS,
+  isCardId,
+  isEmoteId,
+  isFriendHandle,
   isGenome,
   type Action,
   type BattleSource,
   type ClientMessage,
   type CreatePlayerRequest,
+  type FriendStatus,
   type GearId,
   type ItemId,
   type MoveId,
   type RegionId,
+  type ReportReason,
   type StarterId,
   type TrainerId,
 } from '@qrm/shared'
@@ -126,6 +132,59 @@ export function parsePresetSave(body: unknown): { name?: string } {
   return { name: name === '' ? '' : displayName(name) }
 }
 
+export function parseCardPause(body: unknown): boolean {
+  const { paused } = fields(body)
+  if (typeof paused !== 'boolean') throw new GameError('bad_request')
+  return paused
+}
+
+export function parseDefenseAck(body: unknown): { challenges: number; holds: number; coins: number } {
+  const { challenges, holds, coins } = fields(body)
+  return {
+    challenges: integer(challenges, 0, 1_000_000),
+    holds: integer(holds, 0, 1_000_000),
+    coins: integer(coins, 0, 1_000_000),
+  }
+}
+
+/** Fixed-reason report only: rejects unknown reasons or any free-text extra fields. */
+export function parseCardReport(body: unknown): ReportReason {
+  const record = fields(body)
+  if (Object.keys(record).length !== 1 || typeof record.reason !== 'string') throw new GameError('bad_request')
+  if (!(REPORT_REASONS as readonly string[]).includes(record.reason)) throw new GameError('bad_request')
+  return record.reason as ReportReason
+}
+
+export function parseFriendSettings(body: unknown): boolean {
+  const { acceptInvites } = fields(body)
+  if (typeof acceptInvites !== 'boolean') throw new GameError('bad_request')
+  return acceptInvites
+}
+
+export function parseFriendHandle(raw: string): string {
+  if (!isFriendHandle(raw)) throw new GameError('friend_not_found')
+  return raw
+}
+
+export function parseFriendsQuery(query: Record<string, unknown>): { tab: FriendStatus; page: number; pageSize: number } {
+  const rawTab = query.tab
+  let tab: FriendStatus = 'friend'
+  if (rawTab !== undefined) {
+    if (rawTab !== 'friend' && rawTab !== 'pending') throw new GameError('bad_request')
+    tab = rawTab
+  }
+  const parseNonNeg = (raw: unknown, fallback: number, min: number, max: number) => {
+    if (raw === undefined) return fallback
+    if (typeof raw !== 'string' || !/^\d+$/.test(raw)) throw new GameError('bad_request')
+    const num = Number(raw)
+    if (!Number.isInteger(num) || num < min || num > max) throw new GameError('bad_request')
+    return num
+  }
+  const page = parseNonNeg(query.page, 0, 0, 100)
+  const pageSize = parseNonNeg(query.pageSize, 10, 1, 20)
+  return { tab, page, pageSize }
+}
+
 const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/
 const CARD_PATTERN = /^([0-9a-f]{32})\.([A-Za-z0-9_-]{43})$/
 
@@ -165,6 +224,17 @@ function parseSource(value: unknown): BattleSource {
   }
   if (source.type === 'trainer') return { type: 'trainer', id: keyOf(TRAINERS, source.id) as TrainerId }
   if (source.type === 'scan' && isGenome(source.genome)) return { type: 'scan', genome: source.genome }
+  if (source.type === 'card') {
+    if (typeof source.cardId !== 'string') throw new GameError('bad_request')
+    if (!isCardId(source.cardId)) throw new GameError('card_unavailable')
+    return { type: 'card', cardId: source.cardId }
+  }
+  if (source.type === 'friend') {
+    if (typeof source.handle !== 'string') throw new GameError('bad_request')
+    if (!isFriendHandle(source.handle)) throw new GameError('friend_not_found')
+    return { type: 'friend', handle: source.handle }
+  }
+  if (source.type === 'raid') return { type: 'raid' }
   throw new GameError('bad_request')
 }
 
@@ -183,6 +253,7 @@ export function parseClientMessage(raw: string): ClientMessage {
       return { type: 'battle.start', source: parseSource(message.source) }
     case 'pvp.create':
     case 'pvp.quick':
+    case 'pvp.season':
     case 'pvp.cancel':
     case 'pvp.rematch':
       return { type: message.type }
@@ -195,6 +266,22 @@ export function parseClientMessage(raw: string): ClientMessage {
         turn: integer(message.turn, 1, 1_000_000),
         action: parseAction(message.action),
       }
+    case 'battle.emote':
+      // Fixed numeric emote IDs only: reject any extra keys or free text.
+      if (Object.keys(message).length !== 3 || !isEmoteId(message.emote)) throw new GameError('bad_request')
+      return {
+        type: 'battle.emote',
+        battleId: text(message.battleId, 64),
+        emote: message.emote,
+      }
+    case 'friend.invite':
+      if (typeof message.handle !== 'string') throw new GameError('bad_request')
+      if (!isFriendHandle(message.handle)) throw new GameError('friend_not_found')
+      return { type: 'friend.invite', handle: message.handle }
+    case 'friend.inviteAccept':
+      return { type: 'friend.inviteAccept', inviteId: text(message.inviteId, 64) }
+    case 'friend.inviteDecline':
+      return { type: 'friend.inviteDecline', inviteId: text(message.inviteId, 64) }
     default:
       throw new GameError('bad_request')
   }

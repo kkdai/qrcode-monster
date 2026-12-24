@@ -2,6 +2,9 @@
 import {
   ELEMENTS,
   MARK_REGIONS,
+  RAID_HP_FLOOR,
+  RAID_HP_PER_PLAYER,
+  RAID_ROUNDS,
   RARITIES,
   REGIONS,
   STARTERS,
@@ -16,7 +19,11 @@ import {
   effectiveness,
   expReward,
   gainExp,
+  knownMoves,
   legalActions,
+  raidBossLevelFor,
+  raidBossOf,
+  raidMaxHp,
   randomGenome,
   randomInt,
   regionOpen,
@@ -26,6 +33,7 @@ import {
   type Action,
   type BattleState,
   type Element,
+  type GearId,
   type Genome,
   type Rarity,
   type Region,
@@ -355,6 +363,110 @@ console.log('Signal Tower 5-floor gauntlet (mixed team, avg boss-2, 5 potionBig,
 }
 
 if (!(await loadoutBalance())) failed = true
+
+console.log(`Weekly Raid Titan (HP=${RAID_HP_PER_PLAYER}/player, floor=${RAID_HP_FLOOR}, ${RAID_ROUNDS} rounds/run)`)
+{
+  const raidRng = createRng(20261225)
+  const gears: readonly GearId[] = ['powerBank', 'plug', 'bubbleWrap']
+  const pickRaidParty = (lv: number, geared: boolean): TeamInit => ({
+    name: 'player',
+    members: Array.from({ length: 3 }, (_, idx) => {
+      const genome = genomeOf(raidRng() < 0.6 / 0.9 ? 'common' : 'rare', raidRng)
+      const known = knownMoves(genome, lv)
+      const moves = geared && known.length >= 5 ? [...known.slice(0, 3), known[4]!] : undefined
+      return {
+        id: `r${idx}`,
+        genome,
+        level: lv,
+        hp: statsOf(genome, lv).hp,
+        ...(geared ? { gear: gears[idx]! } : {}),
+        ...(moves ? { moves } : {}),
+      }
+    }),
+  })
+  const sampleLevel = (lv: number, geared: boolean, runs = 240): number[] => {
+    const out: number[] = []
+    for (let i = 0; i < runs; i++) {
+      const boss = raidBossOf(2940 + (i % 64))
+      const party = pickRaidParty(lv, geared)
+      const bossTeam: TeamInit = {
+        name: 'raid',
+        ai: true,
+        members: [
+          {
+            id: 'boss',
+            genome: boss.genome,
+            level: raidBossLevelFor(lv),
+            hp: 500_000,
+            maxHp: 500_000,
+            trait: null,
+            moves: boss.moves,
+          },
+        ],
+      }
+      let state = createBattle({ kind: 'raid', teams: [party, bossTeam], maxRounds: RAID_ROUNDS })
+      while (state.phase.type !== 'over') {
+        const a0 = legalActions(state, 0).length > 0 ? chooseAiAction(state, 0, raidRng) : null
+        const a1 = legalActions(state, 1).length > 0 ? chooseAiAction(state, 1, raidRng) : null
+        state = resolve(state, [a0, a1], raidRng).state
+      }
+      out.push(500_000 - state.teams[1].members[0]!.hp)
+    }
+    return out
+  }
+  const pools: Record<string, number[]> = {
+    'Lv.5': sampleLevel(5, false),
+    'Lv.10': sampleLevel(10, false),
+    'Lv.25': sampleLevel(25, false),
+    'Lv.35': sampleLevel(35, false),
+    'Lv.35+g': sampleLevel(35, true),
+    'Lv.50': sampleLevel(50, false),
+    'Lv.50+g': sampleLevel(50, true),
+  }
+  for (const [tag, list] of Object.entries(pools)) {
+    const avg = list.reduce((a, b) => a + b, 0) / list.length
+    console.log(`  ${tag.padEnd(8)} avg ${avg.toFixed(1)} dmg/run`)
+  }
+  const simWeek = (roster: readonly string[], attemptsPerDay: () => number) => {
+    const days: number[] = []
+    let cleared = 0
+    let day1 = 0
+    for (let trial = 0; trial < 400; trial++) {
+      let hp = raidMaxHp(roster.length)
+      let clearDay = 8
+      for (let day = 1; day <= 7 && hp > 0; day++) {
+        for (const tag of roster) {
+          const pool = pools[tag]!
+          const runs = attemptsPerDay()
+          for (let r = 0; r < runs && hp > 0; r++) {
+            hp = Math.max(0, hp - pool[Math.floor(raidRng() * pool.length)]!)
+          }
+        }
+        if (hp === 0) clearDay = day
+      }
+      if (clearDay <= 7) cleared += 1
+      if (clearDay === 1) day1 += 1
+      days.push(clearDay)
+    }
+    days.sort((a, b) => a - b)
+    return { med: days[200]!, clearedRate: cleared / 400, day1 }
+  }
+  const mixed = simWeek(['Lv.5', 'Lv.10', 'Lv.25', 'Lv.35+g', 'Lv.50+g'], () => (raidRng() < 0.5 ? 1 : 2))
+  const solo10 = simWeek(['Lv.10'], () => 2)
+  const solo50d2 = simWeek(['Lv.50+g'], () => 2)
+  const solo50d3 = simWeek(['Lv.50+g'], () => 3)
+  const raidOk =
+    mixed.med >= 4 &&
+    mixed.med <= 6 &&
+    solo10.med <= 7 &&
+    solo10.clearedRate >= 0.95 &&
+    solo50d2.day1 === 0 &&
+    solo50d3.day1 === 0
+  if (!raidOk) failed = true
+  console.log(
+    `  pacing: mixed(1-2/d) med day ${mixed.med} | solo Lv.10(2/d) med day ${solo10.med} (${(solo10.clearedRate * 100).toFixed(0)}%) | solo Lv.50(3/d) med day ${solo50d3.med} (day1=${solo50d3.day1}) ${raidOk ? 'OK' : 'MISS'}`,
+  )
+}
 
 if (failed) {
   console.error('balance target missed')
