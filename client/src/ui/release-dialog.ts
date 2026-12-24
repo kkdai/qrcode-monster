@@ -1,6 +1,7 @@
 import {
   isHighRarity,
   presetSlotsContaining,
+  GEARS,
   releaseBlockOf,
   shardYield,
   speciesOf,
@@ -11,7 +12,7 @@ import {
 } from '@qrm/shared'
 import { app } from '../app.ts'
 import { sound } from '../audio.ts'
-import { errorText, t } from '../i18n.ts'
+import { errorText, getLanguage, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
 import { HEIGHT, WIDTH, type BaseScene } from './base.ts'
 import { choose, say, toast } from './dialog.ts'
@@ -45,13 +46,14 @@ function formatBlockedSummary(summary: BlockedSummary): string | null {
   return t('releaseBatchNote', { list: parts.join(t('listComma')) })
 }
 
-/** Modal confirmation box showing release details, shards earned, and future-use note. */
+/** Modal confirmation box showing release details and shards earned. */
 function showReleaseModal(
   scene: BaseScene,
   title: string,
   lines: string[],
   shards: Shards,
   extraNote?: string | null,
+  gearNote?: string | null,
 ): Promise<boolean> {
   const close = scene.openModal()
   const depth = 120
@@ -59,7 +61,7 @@ function showReleaseModal(
   const bodyLines = [
     ...lines,
     t('releaseGainLine', { shards: formatShards(shards) }),
-    t('shardsFutureNote'),
+    ...(gearNote ? [gearNote] : []),
     ...(extraNote ? [extraNote] : []),
   ]
   const heading = label(scene, WIDTH / 2, 0, title, { size: 16, align: 'center', wrap: WIDTH - 64 }).setDepth(depth + 1)
@@ -138,6 +140,8 @@ export async function releaseSingle(scene: BaseScene, id: string): Promise<strin
     t('releaseTitle'),
     [`${name}  Lv.${monster.level} (${t(`rarity_${species.rarity}`)})`],
     preview,
+    null,
+    monster.gear ? t('releaseGearOne', { gear: GEARS[monster.gear].name[getLanguage()] }) : null,
   )
   if (!first) return null
 
@@ -174,6 +178,7 @@ export async function releaseBatch(
   if (targets.length > 3) previewNames.push(t('releaseMore', { n: targets.length }))
   const shards = totalShards(targets)
   const note = formatBlockedSummary(blockedSummary)
+  const worn = targets.filter((monster) => monster.gear).length
 
   const first = await showReleaseModal(
     scene,
@@ -181,6 +186,7 @@ export async function releaseBatch(
     [previewNames.join(t('listComma'))],
     shards,
     note,
+    worn > 0 ? t('releaseGearMany', { n: worn }) : null,
   )
   if (!first) return null
 

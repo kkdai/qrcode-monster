@@ -40,9 +40,11 @@ function teamFor(player: PlayerSave, pvp: boolean): TeamInit {
   return {
     name: player.name,
     ...(pvp ? {} : { items: player.items }),
-    members: partyOf(player).map(({ id, genome, level, nickname, hp }) => ({
+    members: partyOf(player).map(({ id, genome, level, nickname, hp, gear, moves }) => ({
       id,
       genome,
+      ...(gear ? { gear } : {}),
+      ...(moves ? { moves } : {}),
       ...(nickname ? { nickname } : {}),
       ...(pvp ? { level: PVP_LEVEL } : { level, hp }),
     })),

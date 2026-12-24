@@ -56,6 +56,30 @@ describe('PvP', () => {
     expect(end.player.monsters[host.player.party[0]!]!.hp).toBe(1)
   })
 
+  it('plays without gear, which still applies against trainers', async () => {
+    server = await testServer({ pvpTurnMs: 60_000 })
+    const host = await server.createPlayer('Host', 'fire')
+    const guest = await server.createPlayer('Guest', 'water')
+    await server.edit(host.id, (save) => {
+      save.monsters[save.party[0]!]!.gear = 'powerBank'
+    })
+    const a = await server.connect(host.token)
+    const b = await server.connect(guest.token)
+    await a.next('ready')
+    await b.next('ready')
+
+    a.send({ type: 'battle.start', source: { type: 'trainer', id: 'rookie' } })
+    const solo = (await a.next('battle.state')).view
+    expect(solo.you.party[0]).toMatchObject({ gear: 'powerBank', energy: 3 })
+    a.send({ type: 'battle.action', battleId: solo.battleId, turn: 1, action: { type: 'forfeit' } })
+    await a.next('battle.end')
+
+    a.send({ type: 'pvp.create' })
+    const { code } = await a.next('pvp.waiting')
+    b.send({ type: 'pvp.join', code: code! })
+    expect((await a.next('battle.state')).view.you.party[0]).toMatchObject({ gear: null, energy: 2, level: 25 })
+  })
+
   it('does not reveal the foe bench or a chosen action', async () => {
     const { host, guest } = await match()
     expect(guest.view.foe).toMatchObject({ name: 'Host', size: 2, standing: 2 })

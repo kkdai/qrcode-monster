@@ -1,4 +1,4 @@
-import { effectiveness, monsterName, moveOf, movesOf, speciesOf, statsOf, type Action, type BattleView, type MoveId } from '@qrm/shared'
+import { effectiveness, monsterName, moveOf, speciesOf, statsOf, type Action, type BattleView, type MoveId } from '@qrm/shared'
 import { getLanguage, t } from '../i18n.ts'
 import type { BaseScene } from '../ui/base.ts'
 import { DROP } from './battle-actor.ts'
@@ -109,9 +109,9 @@ export class BattleMenu {
     this.energy(view)
     const you = view.you.party[view.you.active]!
     const foe = speciesOf(view.foe.active.genome).element
-    // Show every learned move; the ones the server does not offer are greyed out.
+    // Show every move brought along; the ones the server does not offer are greyed out.
     const legal = view.actions.flatMap((action) => (action.type === 'move' ? [action.move] : []))
-    const known: MoveId[] = movesOf(you.genome, you.level)
+    const known: MoveId[] = you.moves
     known.forEach((id, i) => {
       const move = moveOf(id)
       const [x, y] = [i % 2 ? 184 : 8, DY + 450 + Math.floor(i / 2) * 64]

@@ -1,4 +1,4 @@
-/** Storage management flow: lock/unlock, shards & future note, epic/legendary double confirm, batch release, 3 presets & missing member, 120-monster smooth scroll, 3 languages, 390x844 & 360x640. */
+/** Storage management flow: lock/unlock, shards & crafting entry, epic/legendary double confirm, batch release, 3 presets & missing member, 120-monster smooth scroll, 3 languages, 390x844 & 360x640. */
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -39,7 +39,7 @@ await scenario(async ({ dataDir, open, step }) => {
   const starterId = stored.party[0] as string
   stored.monsters = {}
 
-  // Put 3 distinct monsters in party (Lv.24 awake, Lv.15 locked trait preview, Lv.22 awake w/ 5 action buttons) + 117 in storage = 120 total.
+  // Put 3 distinct monsters in party (Lv.24 awake, Lv.15 locked trait preview, Lv.22 awake w/ 6 action buttons) + 117 in storage = 120 total.
   const leadGenome = genomeFor('fire', 'rare', 0)
   const youngGenome = genomeFor('water', 'rare', 1)
   const mateGenome = genomeFor('wood', 'epic', 2)
@@ -96,7 +96,7 @@ await scenario(async ({ dataDir, open, step }) => {
   ]
   await writeFile(file, JSON.stringify(stored))
   // A seeded high-level save has already seen the one-time traits intro dialog (same as e2e/actions.ts).
-  const seededWorld = JSON.stringify({ [initial.id]: { storiesSeen: ['traitsIntro'] } })
+  const seededWorld = JSON.stringify({ [initial.id]: { storiesSeen: ['traitsIntro', 'gearIntro'] } })
   await page.evaluate((w) => (globalThis as unknown as { localStorage: { setItem(k: string, v: string): void } }).localStorage.setItem('qrm.world', w), seededWorld)
   await page.reload()
   await game.tap('start')
@@ -134,10 +134,10 @@ await scenario(async ({ dataDir, open, step }) => {
   await game.waitScene('party')
   step('verified presets save, rename, missing-member apply, and one-tap restore')
 
-  // 2. Open Storage with 120 monsters: verify shard bar & future note, smooth scrolling, filter & sort.
+  // 2. Open Storage with 120 monsters: verify shard bar & crafting entry, smooth scrolling, filter & sort.
   await game.tap('storage-manage')
   await game.waitScene('storage')
-  await game.sees(/之後可製作裝備/)
+  await game.sees(/點這裡製作裝備/)
   await game.sees(/120/)
   await game.shot('s3c-04-storage-120')
 
@@ -190,7 +190,6 @@ await scenario(async ({ dataDir, open, step }) => {
   await game.tap('release')
   await game.waitFor('release-confirm')
   await game.sees(/木 \+24/)
-  await game.sees(/之後可製作裝備/)
   await game.shot('s3c-08-release-confirm-1')
   await game.tap('release-confirm')
   await game.waitFor('release-confirm-2')
@@ -233,7 +232,7 @@ await scenario(async ({ dataDir, open, step }) => {
   assert.equal(Object.keys(afterBatch.monsters).length, 116)
   step('verified batch release overview, double confirm, shard payout, and dex preservation')
 
-  // 5. Verify both 390x844 and 360x640 viewports across zh-TW, en, and ja for Party detail (Lv<20 & Lv>=20 with 5 buttons) and Storage detail (Lv<20 & Lv>=20).
+  // 5. Verify both 390x844 and 360x640 viewports across zh-TW, en, and ja for Party detail (Lv<20 & Lv>=20 with 6 buttons) and Storage detail (Lv<20 & Lv>=20).
   const token = await page.evaluate(() => (globalThis as unknown as { localStorage: { getItem(k: string): string } }).localStorage.getItem('qrm.token'))
   for (const view of [VIEWS.mobile, SMALL_VIEW]) {
     for (const lang of ['zh-TW', 'en', 'ja'] as const) {
@@ -256,7 +255,7 @@ await scenario(async ({ dataDir, open, step }) => {
       await check.game.waitScene('party')
       if (view === SMALL_VIEW) await check.game.shot(`s3c-360-${lang}-party`)
 
-      // Party detail: Lv.15 (<20 trait preview, 5 buttons) & Lv.22 (>=20 awakened trait + desc, 5 buttons).
+      // Party detail: Lv.15 (<20 trait preview, 6 buttons) & Lv.22 (>=20 awakened trait + desc, 6 buttons).
       await check.game.tap('party-1')
       await check.game.waitFor('lock')
       await check.game.shot(`s3c-${view.width}-${lang}-party-detail-lv15`)

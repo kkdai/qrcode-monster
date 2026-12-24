@@ -52,6 +52,8 @@ interface StorageState {
   scrollY?: number
   selecting?: boolean
   toastMsg?: string
+  /** A monster whose page opens straight away. */
+  open?: string
 }
 
 interface PooledCell {
@@ -117,12 +119,14 @@ export class StorageScene extends BaseScene {
     this.modalOpen = false
 
     this.buildHeader()
-    drawShardStrip(this, 8, SHARDS_Y, WIDTH - 16, player.shards)
+    drawShardStrip(this, 8, SHARDS_Y, WIDTH - 16, player.shards, t('craftEntry'))
+    button(this, { id: 'craft', x: 8, y: SHARDS_Y, w: WIDTH - 16, h: 54, invisible: true, onPress: () => goTo(this, 'gear', { from: 'storage' }) })
     this.buildFilterBar()
     this.buildGrid()
     this.buildFooter()
     this.bindScrollInput()
     this.refreshList()
+    if (data?.open) this.openMonsterModal(data.open)
     if (data?.toastMsg) toast(this, data.toastMsg)
   }
 
@@ -651,6 +655,7 @@ export class StorageScene extends BaseScene {
       monster,
       actions,
       depth: 60,
+      reopen: (toastMsg) => this.restartWith({ open: id, toastMsg }),
       onClose: () => {
         this.modalOpen = false
       },
@@ -696,6 +701,7 @@ export class StorageScene extends BaseScene {
       scrollY: patch.scrollY ?? this.scrollY,
       selecting: patch.selecting ?? this.selecting,
       ...(patch.toastMsg ? { toastMsg: patch.toastMsg } : {}),
+      ...(patch.open ? { open: patch.open } : {}),
     })
   }
 }

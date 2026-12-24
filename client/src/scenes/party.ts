@@ -1,4 +1,4 @@
-import { MAX_PARTY, monsterName, statsOf, type MonsterSave } from '@qrm/shared'
+import { MAX_LEVEL, MAX_PARTY, monsterName, statsOf, type MonsterSave } from '@qrm/shared'
 import { app } from '../app.ts'
 import { monsterImage } from '../art/monsters.ts'
 import { errorText, getLanguage, t } from '../i18n.ts'
@@ -12,7 +12,7 @@ import { backdrop, fadeIn, goTo, header } from '../ui/screen.ts'
 import { drawLockIcon } from '../ui/storage-widgets.ts'
 import { COLORS, bar, button, label, panel } from '../ui/widgets.ts'
 
-const GRID_TOP = SAFE.top + 366
+const GRID_TOP = SAFE.top + 386
 const PAGER = BOTTOM - 56
 /** As many rows of the storage grid as fit above the pager. */
 const PER_PAGE = 4 * Math.floor((PAGER - GRID_TOP) / 78)
@@ -41,6 +41,7 @@ export class PartyScene extends BaseScene {
       .sort((a, b) => b.caughtAt - a.caughtAt)
     const pages = Math.max(1, Math.ceil(stored.length / PER_PAGE))
     this.page = Math.min(this.page, pages - 1)
+    label(this, WIDTH / 2, SAFE.top + 340, t('pvpPartyNote'), { size: 14, color: 0xcfe4f0, align: 'center' })
     label(this, 12, GRID_TOP - 24, `${t('storage')} ${stored.length}`, { size: 16, color: 0xffffff })
     stored.slice(this.page * PER_PAGE, (this.page + 1) * PER_PAGE).forEach((monster, i) => {
       const [x, y] = [8 + (i % 4) * 87, GRID_TOP + Math.floor(i / 4) * 78]
@@ -91,6 +92,7 @@ export class PartyScene extends BaseScene {
       drawLockIcon(badge, 68, 8, true)
       card.container.add(badge)
     }
+    if (monster.level >= MAX_LEVEL) card.container.add(this.add.graphics().lineStyle(3, COLORS.gold).strokeRect(4, 4, WIDTH - 24, 62))
   }
 
   /** Drawn below depth 100, where dialogs and prompts open. */
@@ -105,7 +107,7 @@ export class PartyScene extends BaseScene {
     actions.push({ id: 'rename', text: t('rename'), run: () => this.rename(id) })
     actions.push({ id: 'lock', text: monster.locked ? t('unlock') : t('lock'), ...(monster.locked ? { fill: COLORS.gold } : {}), run: () => this.toggleLock(id, !monster.locked) })
     actions.push({ id: 'release', text: t('release'), fill: 0xffd0d0, run: () => this.release(id) })
-    openMonsterDetail(this, { player, monster, actions, depth: 50 })
+    openMonsterDetail(this, { player, monster, actions, depth: 50, reopen: (toastMsg) => this.scene.restart({ open: id, ...(toastMsg ? { toastMsg } : {}) }) })
   }
 
   private async change(task: () => Promise<void>, open?: string, toastMsg?: string) {

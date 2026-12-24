@@ -1,5 +1,7 @@
 import type { Localized } from './family.ts'
-import type { Genome } from './genome.ts'
+import { GEAR_IDS, type GearId } from './gear.ts'
+import { isGenome, type Genome } from './genome.ts'
+import { isLoadout, type MoveId } from './moves.ts'
 import { QUEST_COUNT, type QuestsSave } from './quests.ts'
 import { TOWER_FLOORS, marksOf } from './regions.ts'
 import { familyKeyOf, stageOf, type Element, type FamilyKey, type Stage } from './species.ts'
@@ -57,6 +59,9 @@ export interface MonsterSave {
   nickname?: string
   locked?: boolean
   caughtAt: number
+  gear?: GearId
+  /** Chosen loadout. Absent means the four moves learned by level 14. */
+  moves?: MoveId[]
 }
 
 export interface PlayerSave {
@@ -67,6 +72,8 @@ export interface PlayerSave {
   coins: number
   items: Record<ItemId, number>
   shards: Shards
+  /** Crafted gear not worn by any monster. */
+  gear: Partial<Record<GearId, number>>
   party: string[]
   presets: PartyPreset[]
   monsters: Record<string, MonsterSave>
@@ -170,6 +177,13 @@ export function upgradeSave(raw: unknown): PlayerSave {
     wood: nonNegInt(rawShards.wood),
   }
 
+  const rawGear = (copy.gear ?? {}) as Partial<Record<GearId, unknown>>
+  const gear: Partial<Record<GearId, number>> = {}
+  for (const id of GEAR_IDS) {
+    const count = nonNegInt(rawGear[id])
+    if (count > 0) gear[id] = count
+  }
+
   const rawPresets: unknown[] = Array.isArray(copy.presets) ? copy.presets : []
   const presets: PartyPreset[] = Array.from({ length: PRESET_COUNT }, (_, index) => {
     const entry = rawPresets[index]
@@ -195,8 +209,12 @@ export function upgradeSave(raw: unknown): PlayerSave {
     for (const monster of Object.values(copy.monsters)) {
       if (!monster || typeof monster !== 'object') continue
       const record = monster as unknown as Record<string, unknown>
-      if (record.locked === true) record.locked = true
-      else delete record.locked
+      if (record.locked !== true) delete record.locked
+      if (!GEAR_IDS.includes(record.gear as GearId)) delete record.gear
+      const { genome, level, moves } = record
+      const usable =
+        typeof genome === 'string' && isGenome(genome) && typeof level === 'number' && Array.isArray(moves) && isLoadout(genome, level, moves as MoveId[])
+      if (!usable) delete record.moves
     }
   }
 
@@ -204,6 +222,7 @@ export function upgradeSave(raw: unknown): PlayerSave {
     ...(copy as PlayerSave),
     items,
     shards,
+    gear,
     presets,
     families,
     dexClaimed,

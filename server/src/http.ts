@@ -19,8 +19,11 @@ import { GameError } from './errors.ts'
 import {
   applyPreset,
   buy,
+  chooseMoves,
   claimDexMilestones,
   clearPreset,
+  craft,
+  equip,
   heal,
   newPlayer,
   publicPlayer,
@@ -38,8 +41,11 @@ import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
 import {
   parseBatchRelease,
+  parseCraft,
   parseCreatePlayer,
+  parseEquip,
   parseLock,
+  parseMoves,
   parseNickname,
   parseParty,
   parsePresetName,
@@ -186,6 +192,18 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
       const { item, qty } = parsePurchase(req.body)
       buy(draft, item, qty)
     }))
+  })
+  app.post('/api/gear/craft', async (req, res) => {
+    res.json(await townAction(req, (draft) => {
+      const { gear, owned } = parseCraft(req.body)
+      craft(draft, gear, owned)
+    }))
+  })
+  app.post('/api/monsters/:id/gear', async (req, res) => {
+    res.json(await townAction(req, (draft) => equip(draft, req.params.id, parseEquip(req.body))))
+  })
+  app.post('/api/monsters/:id/moves', async (req, res) => {
+    res.json(await townAction(req, (draft) => chooseMoves(draft, req.params.id, parseMoves(req.body))))
   })
   app.post('/api/party', async (req, res) => {
     res.json(await townAction(req, (draft) => setParty(draft, parseParty(req.body))))

@@ -7,6 +7,7 @@ import {
   STARTERS,
   STARTER_LEVEL,
   TOWER_FLOORS,
+  TOWN_WILD_EXP,
   TRAINERS,
   activeOf,
   chooseAiAction,
@@ -18,7 +19,7 @@ import {
   legalActions,
   randomGenome,
   randomInt,
-  regionTrainers,
+  regionOpen,
   resolve,
   speciesOf,
   statsOf,
@@ -27,14 +28,18 @@ import {
   type Element,
   type Genome,
   type Rarity,
+  type Region,
   type Rng,
   type RuleId,
   type TeamInit,
+  type Trainer,
+  type TrainerId,
 } from '../shared/src/index.ts'
-import { errorOf, traitBalance, within } from './sim-traits.ts'
+import { errorOf, loadoutBalance, within } from './sim-traits.ts'
 
 const GAMES = 4000
 const GUARDIAN_GAMES = 1000
+const PACE_RUNS = 200
 
 const COUNTERS: Record<Element, { good: Element; bad: Element }> = {
   fire: { good: 'water', bad: 'wood' },
@@ -217,85 +222,87 @@ for (const regionId of MARK_REGIONS) {
   )
 }
 
-console.log('Progression estimate from Lv.18 through all 4 regions (target <= 10 wild grinds per region)')
-{
+/**
+ * How much repeat fighting the story asks for. A party of three starts at Lv.5, takes each fight as soon
+ * as it is ready for it, and otherwise grinds the strongest wild area it can handle. QR scans are left
+ * out: they depend on the codes a player has at hand, and each one is a different monster.
+ */
+const ROUTE: readonly TrainerId[] = [
+  'rookie', 'ranger', 'market1', 'market2', 'market3', 'champion', 'marketGuardian',
+  'harbor1', 'harbor2', 'harbor3', 'harborGuardian',
+  'arcade1', 'arcade2', 'arcade3', 'arcadeGuardian',
+  'mountain1', 'mountain2', 'mountain3', 'mountainGuardian',
+  ...TOWER_FLOORS,
+]
+
+/** The average level at which the party is ready. Tower floors after the first allow no grinding. */
+function readyAt(id: TrainerId): number {
+  const top = Math.max(...TRAINERS[id].team.map((member) => member.level))
+  if (id === 'towerGuardian') return top - 2
+  if (TRAINERS[id].region === 'tower') return 0
+  return top - (TRAINERS[id].kind === 'guardian' ? 1.5 : 2)
+}
+
+/** Wild fights in each area during each stretch that ends at a guardian. */
+function walkStory(rng: Rng): Map<string, number> {
   const party = [STARTERS.fire, STARTERS.water, STARTERS.wood].map((genome) => ({
     genome,
-    level: 18,
+    level: STARTER_LEVEL,
     exp: 0,
-    hp: statsOf(genome, 18).hp,
+    hp: statsOf(genome, STARTER_LEVEL).hp,
   }))
-  const avg = () => party.reduce((s, m) => s + m.level, 0) / party.length
-  const award = (foes: ReadonlyArray<{ genome: Genome; level: number }>, isTrainer: boolean, expScale = 1) => {
-    // Rotate lowest-level member to lead each battle.
-    let lead = 0
-    for (let i = 1; i < party.length; i++) if (party[i]!.level < party[lead]!.level) lead = i
+  const avg = () => party.reduce((sum, member) => sum + member.level, 0) / party.length
+  const award = (foes: ReadonlyArray<{ genome: Genome; level: number }>, trainer: boolean, scale = 1) => {
+    // The lowest member leads and takes full experience.
+    const lead = party.reduce((low, member) => (member.level < low.level ? member : low))
     for (const foe of foes) {
-      const full = Math.floor(expReward(foe.genome, foe.level, isTrainer) * expScale)
-      party.forEach((member, idx) => {
-        gainExp(member, idx === lead ? full : Math.floor(full / 2))
-      })
+      const full = Math.floor(expReward(foe.genome, foe.level, trainer) * scale)
+      for (const member of party) gainExp(member, member === lead ? full : Math.floor(full / 2))
     }
   }
 
-  for (const regionId of MARK_REGIONS) {
-    const region = REGIONS[regionId]
-    const guardian = TRAINERS[region.guardian]
-    const maxLv = Math.max(...guardian.team.map((m) => m.level))
-    const targetAvg = maxLv - 1.5
-    const startAvg = avg()
-
-    const trainers = regionTrainers(regionId).filter((id) => TRAINERS[id].kind === 'trainer')
-    for (const id of trainers) {
-      const trainer = TRAINERS[id]
-      award(trainer.team, true, 'expScale' in trainer ? trainer.expScale : 1)
-    }
-    const afterTrainers = avg()
-
-    let wildFights = 0
-    const [minW, maxW] = region.wild!
-    while (avg() < targetAvg && wildFights < 50) {
-      const level = randomInt(rng, minW, maxW)
+  const beaten: string[] = []
+  const grinds = new Map<string, number>()
+  let stretch: Array<[string, number]> = []
+  for (const id of ROUTE) {
+    const fights = new Map<string, number>()
+    while (avg() < readyAt(id)) {
+      const area = MARK_REGIONS.filter(
+        (region) => regionOpen({ trainersBeaten: beaten }, region) && avg() >= REGIONS[region].wild![0] - 1,
+      ).at(-1)
+      const [low, high] = area ? REGIONS[area].wild! : [2, 6]
+      const scale = area ? ((REGIONS[area] as Region).wildExp ?? 1) : TOWN_WILD_EXP
       const rarity: Rarity = rng() < 0.6 / 0.9 ? 'common' : 'rare'
-      award([{ genome: genomeOf(rarity, rng), level }], false)
-      wildFights += 1
+      award([{ genome: genomeOf(rarity, rng), level: randomInt(rng, low, high + 1) }], false, scale)
+      const name = area ?? 'town'
+      fights.set(name, (fights.get(name) ?? 0) + 1)
+      if (fights.get(name)! > 500) throw new Error(`stuck before ${id}`)
     }
-    const beforeGuardian = avg()
-    award(guardian.team, true, 'expScale' in guardian ? guardian.expScale : 1)
-    const afterGuardian = avg()
-    const ok = wildFights <= 10
-    if (!ok) failed = true
-    console.log(
-      `  ${regionId.padEnd(8)} start ${startAvg.toFixed(1)} -> 3 trainers ${afterTrainers.toFixed(1)} -> +${String(wildFights).padStart(2)} wild -> pre-guardian ${beforeGuardian.toFixed(1)} (target ${targetAvg.toFixed(1)}) -> post ${afterGuardian.toFixed(1)} ${ok ? 'OK' : 'MISS'}`,
-    )
+    stretch.push(...fights)
+    const trainer: Trainer = TRAINERS[id]
+    award(trainer.team, true, trainer.expScale ?? 1)
+    beaten.push(id)
+    if (trainer.kind !== 'guardian') continue
+    for (const [area, count] of stretch) {
+      const key = `${id}:${area}`
+      grinds.set(key, (grinds.get(key) ?? 0) + count)
+    }
+    stretch = []
   }
+  return grinds
+}
 
-  // Signal Tower progression: floors 1-4 should carry the party from post-mountain (~Lv.42) to boss target (Lv.48) with <= 10 extra wild fights.
-  const towerStart = avg()
-  const bossMax = Math.max(...TRAINERS.towerGuardian.team.map((m) => m.level))
-  const towerTarget = bossMax - 2
-  const towerPreFloors = TOWER_FLOORS.slice(0, 4)
-  for (const id of towerPreFloors) {
-    const trainer = TRAINERS[id]
-    award(trainer.team, true, 'expScale' in trainer ? trainer.expScale : 1)
+console.log('Wild fights needed per stretch, from Lv.5 (target <= 10 in any one area between guardians)')
+{
+  const runs = Array.from({ length: PACE_RUNS }, (_, index) => walkStory(createRng(1 + index)))
+  const keys = [...new Set(runs.flatMap((run) => [...run.keys()]))]
+  for (const key of keys) {
+    const counts = runs.map((run) => run.get(key) ?? 0).sort((a, b) => a - b)
+    const worst = counts.at(-1)!
+    if (worst > 10) failed = true
+    const [guardian, area] = key.split(':')
+    console.log(`  up to ${guardian!.padEnd(16)} ${area!.padEnd(8)} median ${String(median(counts)).padStart(2)}, worst ${String(worst).padStart(2)} ${worst <= 10 ? 'OK' : 'MISS'}`)
   }
-  const afterFloors = avg()
-  let towerWild = 0
-  const [minM, maxM] = REGIONS.mountain.wild!
-  while (avg() < towerTarget && towerWild < 50) {
-    const level = randomInt(rng, minM, maxM)
-    const rarity: Rarity = rng() < 0.6 / 0.9 ? 'common' : 'rare'
-    award([{ genome: genomeOf(rarity, rng), level }], false)
-    towerWild += 1
-  }
-  const preBoss = avg()
-  award(TRAINERS.towerGuardian.team, true, TRAINERS.towerGuardian.expScale)
-  const postBoss = avg()
-  const towerProgOk = towerWild <= 10
-  if (!towerProgOk) failed = true
-  console.log(
-    `  ${'tower'.padEnd(8)} start ${towerStart.toFixed(1)} -> 4 floors ${afterFloors.toFixed(1)} -> +${String(towerWild).padStart(2)} wild -> pre-boss ${preBoss.toFixed(1)} (target ${towerTarget.toFixed(1)}) -> post ${postBoss.toFixed(1)} ${towerProgOk ? 'OK' : 'MISS'}`,
-  )
 }
 
 console.log('Signal Tower 5-floor gauntlet (mixed team, avg boss-2, 5 potionBig, no heal between floors; target 35-60%)')
@@ -347,65 +354,7 @@ console.log('Signal Tower 5-floor gauntlet (mixed team, avg boss-2, 5 potionBig,
   console.log(`  floors: ${rates.join(' | ')} -> full clear ${(fullRate * 100).toFixed(1)}±${(100 * errorOf(fullRate, GUARDIAN_GAMES)).toFixed(1)}% ${ok ? 'OK' : 'MISS'}`)
 }
 
-console.log('Early game report only (Lv.5 -> Lv.18, no pass/fail target)')
-{
-  const runEarly = (mode: 'trainers+scan' | 'trainers+grass' | 'scan-only' | 'grass-only') => {
-    const party = [STARTERS.fire, STARTERS.water, STARTERS.wood].map((genome) => ({
-      genome,
-      level: STARTER_LEVEL,
-      exp: 0,
-      hp: statsOf(genome, STARTER_LEVEL).hp,
-    }))
-    const avg = () => party.reduce((s, m) => s + m.level, 0) / party.length
-    const award = (foes: ReadonlyArray<{ genome: Genome; level: number }>, isTrainer: boolean) => {
-      let lead = 0
-      for (let i = 1; i < party.length; i++) if (party[i]!.level < party[lead]!.level) lead = i
-      for (const foe of foes) {
-        const full = expReward(foe.genome, foe.level, isTrainer)
-        party.forEach((member, idx) => {
-          gainExp(member, idx === lead ? full : Math.floor(full / 2))
-        })
-      }
-    }
-    let trainerFights = 0
-    let scanFights = 0
-    let grassFights = 0
-    if (mode === 'trainers+scan' || mode === 'trainers+grass') {
-      award(TRAINERS.rookie.team, true)
-      trainerFights += 1
-      award(TRAINERS.ranger.team, true)
-      trainerFights += 1
-    }
-    const afterTrainers = avg()
-    while (avg() < 18 && scanFights + grassFights < 500) {
-      if (mode === 'trainers+scan' || mode === 'scan-only') {
-        const highest = Math.max(...party.map((m) => m.level))
-        const level = Math.min(50, Math.max(2, highest + randomInt(rng, -2, 1)))
-        award([{ genome: randomGenome(rng), level }], false)
-        scanFights += 1
-      } else {
-        const level = randomInt(rng, 2, 6)
-        const rarity: Rarity = rng() < 0.6 / 0.9 ? 'common' : 'rare'
-        award([{ genome: genomeOf(rarity, rng), level }], false)
-        grassFights += 1
-      }
-    }
-    return { trainerFights, afterTrainers, scanFights, grassFights, finalAvg: avg() }
-  }
-  const ts = runEarly('trainers+scan')
-  const tg = runEarly('trainers+grass')
-  const so = runEarly('scan-only')
-  const go = runEarly('grass-only')
-  console.log(
-    `  3-monster party (rookie+ranger = ${ts.trainerFights} town trainers -> avg Lv.${ts.afterTrainers.toFixed(1)}):`,
-  )
-  console.log(`    town trainers + same-level QR scans: ${ts.trainerFights} trainers + ${ts.scanFights} scans -> Lv.${ts.finalAvg.toFixed(1)}`)
-  console.log(`    town trainers + town grass (Lv.2-6): ${tg.trainerFights} trainers + ${tg.grassFights} grass -> Lv.${tg.finalAvg.toFixed(1)}`)
-  console.log(`    pure same-level QR scans only:       ${so.scanFights} scans -> Lv.${so.finalAvg.toFixed(1)}`)
-  console.log(`    pure town grass (Lv.2-6) only:       ${go.grassFights} grass -> Lv.${go.finalAvg.toFixed(1)}`)
-}
-
-if (!(await traitBalance())) failed = true
+if (!(await loadoutBalance())) failed = true
 
 if (failed) {
   console.error('balance target missed')

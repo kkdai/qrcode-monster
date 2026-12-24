@@ -145,4 +145,6 @@ export type ErrorCode =
   | 'region_locked'
   | 'floor_locked'
   | 'item_locked'
+  | 'no_gear'
+  | 'not_enough_shards'
   | 'server_error'

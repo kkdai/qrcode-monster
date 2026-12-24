@@ -5,6 +5,7 @@ import { BackupScene } from './scenes/backup.ts'
 import { BattleScene } from './scenes/battle.ts'
 import { BootScene } from './scenes/boot.ts'
 import { DexScene } from './scenes/dex.ts'
+import { GearScene } from './scenes/gear.ts'
 import { IntroScene } from './scenes/intro.ts'
 import { LobbyScene } from './scenes/lobby.ts'
 import { MenuScene } from './scenes/menu.ts'
@@ -32,7 +33,7 @@ app.game = new Phaser.Game({
   backgroundColor: '#14121f',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   input: { keyboard: false },
-  scene: [BootScene, TitleScene, IntroScene, TownScene, MenuScene, BackupScene, ScanScene, BattleScene, PartyScene, PresetsScene, StorageScene, DexScene, QuestsScene, ShopScene, LobbyScene, OverlayScene],
+  scene: [BootScene, TitleScene, IntroScene, TownScene, MenuScene, BackupScene, ScanScene, BattleScene, PartyScene, PresetsScene, StorageScene, GearScene, DexScene, QuestsScene, ShopScene, LobbyScene, OverlayScene],
 })
 
 app.onBattleFound = () => {

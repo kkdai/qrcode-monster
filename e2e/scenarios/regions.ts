@@ -43,7 +43,12 @@ await scenario(async ({ dataDir, open, step }) => {
   await game.step('right')
   await game.step('right')
   await game.until('entered market', async () => (await game.position()).map === 'market')
-  await game.waitFor('skip')
+  // The town visit told about traits, so the next map load tells about gear, ahead of the story.
+  await game.sees(/新功能/)
+  assert.deepEqual(await game.ids(), ['next'], 'the news stands alone')
+  await game.shot('regions-02-market-news')
+  await game.advance('skip')
+  await game.sees(/你到夜市街啦/)
   await game.shot('regions-02-market-enter')
   await game.tap('skip')
   await game.waitFor('scan')

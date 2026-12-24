@@ -170,8 +170,13 @@ await scenario(async ({ url, dataDir, step, open }) => {
   await page.reload()
   await game.tap('start')
   await game.waitScene('town')
-  // Grown monsters bring the one-time traits explanation.
+  // Grown monsters bring the one-time traits explanation, and the next visit the one about gear.
   await game.sees(/覺醒了特性/)
+  await game.advance('party')
+  await page.reload()
+  await game.tap('start')
+  await game.waitScene('town')
+  await game.sees(/新功能/)
   await game.advance('party')
 
   // Open Party and export all 4 rarity cards in zh-TW.
