@@ -1,13 +1,10 @@
 import { MARK_REGIONS, type RegionId } from '@qrm/shared'
-import { MAPS, type MapId } from './art/map.ts'
+import { MAPS, VINE_ARRANGEMENTS, type MapId, type Mechanisms } from './art/map.ts'
 
 const WORLD_KEY = 'qrm.world'
 
-export interface WorldProgress {
+export interface WorldProgress extends Mechanisms {
   visited: MapId[]
-  marketPuzzle: boolean
-  /** Two-bit mask (bit 0 = lever A, bit 1 = lever B) controlling harbor tide gates. */
-  harborTide: number
   storiesSeen: string[]
   marksShown: RegionId[]
 }
@@ -16,6 +13,8 @@ const DEFAULT_WORLD = (): WorldProgress => ({
   visited: ['town'],
   marketPuzzle: false,
   harborTide: 0,
+  arcadeSwitches: 0,
+  mountainVines: 0,
   storiesSeen: [],
   marksShown: [],
 })
@@ -38,6 +37,8 @@ export function loadWorld(playerId: string | undefined): WorldProgress {
     visited: Array.isArray(saved.visited) ? saved.visited.filter((id): id is MapId => Object.hasOwn(MAPS, id)) : ['town'],
     marketPuzzle: Boolean(saved.marketPuzzle),
     harborTide: typeof saved.harborTide === 'number' ? saved.harborTide & 3 : 0,
+    arcadeSwitches: typeof saved.arcadeSwitches === 'number' ? saved.arcadeSwitches & 7 : 0,
+    mountainVines: Number.isInteger(saved.mountainVines) ? Math.abs(saved.mountainVines!) % VINE_ARRANGEMENTS : 0,
     storiesSeen: Array.isArray(saved.storiesSeen) ? saved.storiesSeen.filter((s): s is string => typeof s === 'string') : [],
     marksShown: Array.isArray(saved.marksShown) ? saved.marksShown.filter((id): id is RegionId => MARK_REGIONS.includes(id)) : [],
   }

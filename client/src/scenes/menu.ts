@@ -1,6 +1,8 @@
+import { dexTitleOf } from '@qrm/shared'
 import { app } from '../app.ts'
 import { monsterImage, shadowTexture } from '../art/monsters.ts'
-import { t } from '../i18n.ts'
+import { heroTitle } from '../hero.ts'
+import { getLanguage, t } from '../i18n.ts'
 import { BaseScene, SAFE, WIDTH } from '../ui/base.ts'
 import { backdrop, fadeIn, goTo, header } from '../ui/screen.ts'
 import { COLORS, button, label, panel } from '../ui/widgets.ts'
@@ -24,7 +26,12 @@ export class MenuScene extends BaseScene {
 
     const count = Object.keys(player.monsters).length
     const top = SAFE.top + 68
-    panel(this, 12, top, WIDTH - 24, 176)
+    // Both kinds of title get their own labelled line under the summary, so neither hides the other.
+    const hero = heroTitle(player)
+    const dex = dexTitleOf(Object.keys(player.families).length)?.[getLanguage()]
+    const titles = [hero ? t('heroTitleLine', { title: hero }) : null, dex ? t('dexTitleLine', { title: dex }) : null].filter((line): line is string => line !== null)
+    const extra = titles.length * 24
+    panel(this, 12, top, WIDTH - 24, 176 + extra)
 
     const lead = player.monsters[player.party[0]!]
     if (lead) {
@@ -42,8 +49,10 @@ export class MenuScene extends BaseScene {
     const divider = this.add.graphics()
     divider.fillStyle(COLORS.panelShade).fillRect(24, top + 126, WIDTH - 48, 2)
 
+    titles.forEach((line, index) => label(this, WIDTH / 2, top + 134 + index * 24, line, { size: 14, color: 0x8a6400, align: 'center' }))
+
     const status = t(player.hasBackup ? 'backupDone' : 'backupNone')
-    label(this, WIDTH / 2, top + 138, t('backupStatus', { status }), {
+    label(this, WIDTH / 2, top + 138 + extra, t('backupStatus', { status }), {
       size: 14,
       color: player.hasBackup ? COLORS.green : COLORS.accent,
       align: 'center',
@@ -53,7 +62,7 @@ export class MenuScene extends BaseScene {
     const backupButton = button(this, {
       id: 'backup',
       x: 24,
-      y: top + 194,
+      y: top + 194 + extra,
       w: WIDTH - 48,
       h: 56,
       size: 16,

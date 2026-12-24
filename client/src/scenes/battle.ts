@@ -1,4 +1,4 @@
-import { moveOf, type Action, type BattleEvent, type BattleView, type Element, type RegionId, type RuleId, type Side } from '@qrm/shared'
+import { REGIONS, moveOf, type Action, type BattleEvent, type BattleView, type Element, type RegionId, type RuleId, type Side } from '@qrm/shared'
 import { app, type BattleMessage } from '../app.ts'
 import { CLINIC_DOOR } from '../art/map.ts'
 import { sound } from '../audio.ts'
@@ -62,9 +62,9 @@ export class BattleScene extends BaseScene {
   }
 
   private build(view: BattleView) {
-    const inferred: RegionId | null =
-      app.battleRegion ?? (view.rule === 'hearth' ? 'market' : view.rule === 'fog' ? 'harbor' : null)
-    arena(this, view.kind, inferred)
+    // After a reload the region is only known from the guardian's rule.
+    const ruled = (Object.keys(REGIONS) as RegionId[]).find((region) => REGIONS[region].rule === view.rule)
+    arena(this, view.kind, app.battleRegion ?? ruled ?? null)
     this.foe = new Actor(this, 'foe')
     this.you = new Actor(this, 'you')
     this.dots = this.add.graphics()
@@ -149,6 +149,7 @@ export class BattleScene extends BaseScene {
         // A lost party always wakes up outside the town clinic.
         if (message.rewards.whiteout !== null) {
           localStorage.setItem('qrm.position', JSON.stringify({ map: 'town', x: CLINIC_DOOR.x, y: CLINIC_DOOR.y, facing: 'down' }))
+          if (app.battleRegion === 'tower') app.notice = 'towerReset'
         }
         app.battleRegion = null
         return goTo(this, 'town')
