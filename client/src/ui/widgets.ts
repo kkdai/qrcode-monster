@@ -53,6 +53,13 @@ export function label(scene: Phaser.Scene, x: number, y: number, text: string, o
   return object
 }
 
+/** Drops to the smaller crisp size, for the few names too long for their box even at the readable minimum. */
+export function squeeze(text: Phaser.GameObjects.Text, maxWidth: number, maxHeight = Infinity) {
+  text.setFontSize(fontSize(14))
+  if (text.width > maxWidth || text.height > maxHeight) text.setFontSize(12)
+  return text
+}
+
 /** A framed box with a drop shadow and a pixel-notched border. */
 export function panel(scene: Phaser.Scene, x: number, y: number, w: number, h: number, fill = COLORS.panel, border = COLORS.ink) {
   const g = scene.add.graphics()

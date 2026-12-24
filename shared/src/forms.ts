@@ -8,6 +8,8 @@ export type Plan =
   | 'mantis' | 'flytrap' | 'pineapple' | 'panda' | 'boar' | 'pheasant' | 'mole' | 'scarecrow'
   | 'skylantern' | 'frycart' | 'bento' | 'scooter' | 'coil' | 'puffer' | 'steamer' | 'mooncake'
   | 'umbrella' | 'boots' | 'scoopbasin' | 'watertank' | 'dragonboat' | 'zongzi' | 'shavedice' | 'slippers'
+  | 'neonsign' | 'transbox' | 'metro' | 'busstop' | 'shutter' | 'streetlamp' | 'mailbox' | 'clawbooth'
+  | 'banyan' | 'arecapalm' | 'grille' | 'pomelo' | 'pigeonloft' | 'wicker' | 'stonelion' | 'lotus'
 
 export type Ears = 'none' | 'pointed' | 'long' | 'round' | 'floppy' | 'fin'
 export type Tail = 'none' | 'flame' | 'bushy' | 'tufts' | 'curl' | 'stub' | 'plug' | 'bolt' | 'leaf' | 'long' | 'paddle'

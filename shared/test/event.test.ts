@@ -67,7 +67,6 @@ describe('event families', () => {
     for (let i = 0; i < 50; i++) {
       const plain = randomGenome(rng)
       const element = speciesOf(plain).element
-      if (THIRD_GENERATION[element].length === 0) continue
       const event = plain + EVENT_SUFFIX
       expect(speciesOf(event).base).toEqual(speciesOf(plain).base)
       expect(speciesOf(event).rarity).toBe(speciesOf(plain).rarity)

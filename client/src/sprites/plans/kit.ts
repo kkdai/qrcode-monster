@@ -1,7 +1,7 @@
 import type { Form, Stage } from '@qrm/shared'
 import type { Anchors } from '../parts.ts'
 import type { Pen } from '../pen.ts'
-import type { Point } from '../raster.ts'
+import { ellipse, polygon, type Point } from '../raster.ts'
 
 /**
  * One body plan. Each stage has its own geometry, not a scaled copy: stage one is a round
@@ -12,6 +12,8 @@ export interface Template {
   anchors: readonly [Anchors, Anchors, Anchors]
   body(pen: Pen, form: Form): void
   face(pen: Pen, at: Anchors): void
+  /** The design shows its element itself, so the shared element motif would only cover it. */
+  ownsElement?: boolean
   /** Floating creatures get no feet and a detached shadow. */
   floats?: boolean
 }
@@ -34,4 +36,26 @@ export function snoutFace(pen: Pen, a: Anchors, front: (x0: number, y0: number, 
   pen.eyes(y, rx * 0.5)
   pen.mouth(y + ry * 0.68)
   pen.blush(y + ry * 0.45, rx * 0.77)
+}
+
+export const box = (x0: number, y0: number, x1: number, y1: number) => polygon([x0, y0], [x1, y0], [x1, y1], [x0, y1])
+
+/** A rectangle with its corners taken off, for boxes and tins. */
+export const tin = (x0: number, y0: number, x1: number, y1: number, r = 2.5) =>
+  polygon([x0 + r, y0], [x1 - r, y0], [x1, y0 + r], [x1, y1 - r], [x1 - r, y1], [x0 + r, y1], [x0, y1 - r], [x0, y0 + r])
+
+/** Eyes, mouth and cheeks at a chosen height, spacing and centre for each stage. */
+export const stagedFace = (y: number[], gap: number[], x: number[] = [24, 24, 24]) => (pen: Pen) => {
+  const i = pen.stage - 1
+  pen.faceAt(x[i]!, () => {
+    pen.eyes(y[i]!, gap[i]!)
+    pen.mouth(y[i]! + 7)
+    pen.blush(y[i]! + 5, gap[i]! + 3.5)
+  })
+}
+
+export const wheel = (pen: Pen, x: number, y: number, r: number) => {
+  pen.part(ellipse(x, y, r, r), 'hard')
+  pen.mark(ellipse(x, y, r * 0.55, r * 0.55), 'belly')
+  pen.mark(ellipse(x, y, r * 0.2, r * 0.2), 'hard', 'line')
 }

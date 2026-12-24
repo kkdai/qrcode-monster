@@ -70,7 +70,7 @@ function compose(genome: Genome, stage: Stage, back: boolean, fit: number, measu
   if (stage === 3) regaliaOver(pen, form)
   individual(pen, genome, anchors)
   onHead(pen, form, anchors)
-  element(pen, genome, anchors)
+  if (!template.ownsElement) element(pen, genome, anchors)
   template.face(pen, anchors)
   details(pen, form, anchors)
   if (back) {

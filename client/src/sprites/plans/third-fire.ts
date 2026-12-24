@@ -1,25 +1,10 @@
 import { flame } from '../parts.ts'
 import type { Material, Pen } from '../pen.ts'
 import { above, below, both, curve, ellipse, minus, polygon, union, type Point, type Shape } from '../raster.ts'
-import { anchors, byStage, type Template } from './kit.ts'
-
-const box = (x0: number, y0: number, x1: number, y1: number) => polygon([x0, y0], [x1, y0], [x1, y1], [x0, y1])
-
-/** A rectangle with its corners taken off, for boxes and tins. */
-const tin = (x0: number, y0: number, x1: number, y1: number, r = 2.5) =>
-  polygon([x0 + r, y0], [x1 - r, y0], [x1, y0 + r], [x1, y1 - r], [x1 - r, y1], [x0 + r, y1], [x0, y1 - r], [x0, y0 + r])
+import { anchors, byStage, box, stagedFace, tin, wheel, type Template } from './kit.ts'
 
 const puff = (pen: Pen, x: number, y: number, r: number) =>
   pen.part(union(ellipse(x, y, r, r), ellipse(x - r, y + r * 0.4, r * 0.7, r * 0.7), ellipse(x + r, y + r * 0.4, r * 0.7, r * 0.7)), 'belly', true)
-
-const face = (y: number[], gap: number[], x: number[] = [24, 24, 24]) => (pen: Pen) => {
-  const i = pen.stage - 1
-  pen.faceAt(x[i]!, () => {
-    pen.eyes(y[i]!, gap[i]!)
-    pen.mouth(y[i]! + 7)
-    pen.blush(y[i]! + 5, gap[i]! + 3.5)
-  })
-}
 
 /** A sky lantern: a broad rounded crown of paper that tapers to a narrow mouth with a flame under it. */
 function paperLantern(pen: Pen, x: number, top: number, half: number, bottom: number, mouth: number) {
@@ -37,6 +22,7 @@ function paperLantern(pen: Pen, x: number, top: number, half: number, bottom: nu
 }
 
 export const skylantern: Template = {
+  ownsElement: true,
   anchors: [
     anchors([24, 20], 13, 12, [32, 34], [24, 28]),
     anchors([24, 16], 13, 12, [32, 32], [24, 26]),
@@ -49,13 +35,15 @@ export const skylantern: Template = {
       flame(pen, 24, 42, 3.2)
       paperLantern(pen, 24, 7, 15, 37, 6)
     } else if (stage === 2) {
-      // Wish ribbons stream from the mouth.
-      pen.pair(curve([18, 33], [7, 34], [8, 46], 1.6, 1.4), 'belly')
+      // Flat wish ribbons hang from the mouth, forked at the ends.
+      pen.pair(polygon([13, 31], [19, 31], [13, 46], [11.5, 41], [7, 44]), 'belly')
+      pen.mark(union(box(12, 35, 17, 36.4), box(31, 35, 36, 36.4)), 'accent')
       flame(pen, 24, 39, 4.6)
       paperLantern(pen, 24, 0, 17, 33, 6.5)
     } else {
       // Two small lanterns follow the great one, which trails red banners.
-      pen.pair(curve([15, 28], [2, 32], [5, 46], 1.8, 2.8), 'accent')
+      pen.pair(polygon([12, 26], [20, 30], [10, 46], [8, 40], [2, 43]), 'accent')
+      pen.pair(box(10, 33, 14, 34.6), 'glow', true)
       for (const x of [4.5, 43.5]) {
         flame(pen, x, 19, 1.8)
         paperLantern(pen, x, 3, 5.4, 16, 2.4)
@@ -69,7 +57,7 @@ export const skylantern: Template = {
       pen.mark(union(curve([24, top], [24, top + 8], [24, top + 18], 1), curve([15, top + 9], [24, top + 12], [33, top + 9], 1)), 'belly')
     }
   },
-  face: face([20, 15, 17], [6, 6.5, 7]),
+  face: stagedFace([20, 15, 17], [6, 6.5, 7]),
 }
 
 const nugget = (pen: Pen, x: number, y: number, r: number) => {
@@ -77,13 +65,8 @@ const nugget = (pen: Pen, x: number, y: number, r: number) => {
   pen.mark(ellipse(x - r * 0.25, y - r * 0.25, r * 0.35, r * 0.3), 'glow')
 }
 
-const wheel = (pen: Pen, x: number, y: number, r: number, tyre: Material = 'hard') => {
-  pen.part(ellipse(x, y, r, r), tyre)
-  pen.mark(ellipse(x, y, r * 0.55, r * 0.55), 'belly')
-  pen.mark(ellipse(x, y, r * 0.2, r * 0.2), 'hard', 'line')
-}
-
 export const frycart: Template = {
+  ownsElement: true,
   anchors: [
     anchors([24, 30], 12, 11, [33, 40], [24, 38]),
     anchors([24, 28], 13, 10, [34, 38], [24, 32]),
@@ -127,7 +110,7 @@ export const frycart: Template = {
     wheel(pen, 11, 41, 5.6)
     wheel(pen, 37, 41, 5.6)
   },
-  face: face([29, 28, 28], [6, 6, 6]),
+  face: stagedFace([29, 28, 28], [6, 6, 6]),
 }
 
 /** One tray of a lunch box: square shouldered, with a lip along the top and a clasp. */
@@ -147,6 +130,7 @@ function meal(pen: Pen, x0: number, x1: number, y: number) {
 }
 
 export const bento: Template = {
+  ownsElement: true,
   anchors: [
     anchors([24, 31], 14, 10, [37, 39], [24, 37]),
     anchors([24, 24], 14, 10, [37, 36], [24, 34]),
@@ -174,6 +158,7 @@ export const bento: Template = {
       pen.pair(box(3, 10, 6, 36), 'hard')
       pen.part(box(3, 6, 45, 9.5), 'hard')
       pen.part(box(19, 2, 29, 7), 'glow')
+      for (const x of [3.5, 44.5]) flame(pen, x, 4, 2.4)
       meal(pen, 9, 39, 16)
       tray(pen, 9, 16, 39, 30)
       tray(pen, 8, 30, 40, 38, 'accent')
@@ -184,10 +169,11 @@ export const bento: Template = {
       pen.mark(union(box(21, y, 27, y + 10), box(17, y + 3, 31, y + 6)), 'belly')
     }
   },
-  face: face([31, 21, 22], [7, 7, 6.5]),
+  face: stagedFace([31, 21, 22], [7, 7, 6.5]),
 }
 
 export const scooter: Template = {
+  ownsElement: true,
   anchors: [
     anchors([17, 25], 11, 11, [37, 34], [32, 33]),
     anchors([15, 22], 10, 10, [37, 33], [30, 31]),
@@ -241,7 +227,7 @@ export const scooter: Template = {
     }
     if (pen.back) pen.mark(tin(...byStage(stage, [28, 29, 40, 35], [30, 27, 39, 32], [29, 26, 40, 32]) as [number, number, number, number]), 'belly')
   },
-  face: face([26, 22, 20], [5.5, 5, 5.5], [17, 15, 15]),
+  face: stagedFace([26, 22, 20], [5.5, 5, 5.5], [17, 15, 15]),
 }
 
 /** A spiral groove: the line that winds between the turns of a mosquito coil. */
@@ -271,6 +257,7 @@ const smoke = (pen: Pen, x: number, y: number, h: number) =>
   pen.part(union(curve([x, y], [x - 5, y - h * 0.3], [x, y - h * 0.55], 1.4, 1.8), curve([x, y - h * 0.55], [x + 5, y - h * 0.8], [x + 1, y - h], 1.8, 1)), 'belly', true)
 
 export const coil: Template = {
+  ownsElement: true,
   anchors: [
     anchors([24, 26], 11, 10, [34, 40], [24, 38]),
     anchors([24, 12], 10, 9, [34, 40], [24, 35]),
@@ -319,7 +306,7 @@ export const coil: Template = {
       pen.mark(spiral(24, y, 1, r, 1.6, 0.9), 'accent')
     }
   },
-  face: face([25, 11, 15], [5.5, 5, 5.5]),
+  face: stagedFace([25, 11, 15], [5.5, 5, 5.5]),
 }
 
 /** Popped rice flying. */
@@ -328,6 +315,7 @@ const kernels = (pen: Pen, list: ReadonlyArray<readonly [number, number, number]
 }
 
 export const puffer: Template = {
+  ownsElement: true,
   anchors: [
     anchors([23, 30], 12, 11, [34, 38], [24, 36]),
     anchors([19, 29], 11, 11, [36, 38], [27, 32]),
@@ -375,7 +363,7 @@ export const puffer: Template = {
       pen.mark(ellipse(x, y, 2, 2), 'glow')
     }
   },
-  face: face([28, 27, 28], [6, 5.5, 6], [24, 19, 24]),
+  face: stagedFace([28, 27, 28], [6, 5.5, 6], [24, 19, 24]),
 }
 
 /** One bamboo basket: a drum with two woven bands. */
@@ -393,6 +381,7 @@ function lid(pen: Pen, y: number, half: number, rise: number) {
 }
 
 export const steamer: Template = {
+  ownsElement: true,
   anchors: [
     anchors([24, 30], 13, 10, [35, 40], [24, 37]),
     anchors([24, 20], 12, 10, [35, 40], [24, 34]),
@@ -434,7 +423,7 @@ export const steamer: Template = {
       pen.mark(union(curve([14, y - 4], [24, y], [34, y - 4], 0.9), curve([14, y + 3], [24, y + 7], [34, y + 3], 0.9)), 'belly')
     }
   },
-  face: face([30, 20, 27], [6, 5.5, 6]),
+  face: stagedFace([30, 20, 27], [6, 5.5, 6]),
 }
 
 /** A mooncake: a golden fluted round with a pressed frame on top. */
@@ -452,6 +441,7 @@ function cake(pen: Pen, y: number, rx: number, ry: number) {
 }
 
 export const mooncake: Template = {
+  ownsElement: true,
   anchors: [
     anchors([24, 28], 13, 12, [35, 38], [24, 36]),
     anchors([24, 22], 13, 12, [35, 36], [24, 31]),
@@ -485,5 +475,5 @@ export const mooncake: Template = {
       pen.mark(union(ellipse(24, y, 3.6, 3.6), ...[[0, -6], [6, 0], [0, 6], [-6, 0]].map(([dx, dy]) => ellipse(24 + dx!, y + dy!, 2.4, 2.4))), 'hard')
     }
   },
-  face: face([27, 21, 22], [6, 6.5, 6.5]),
+  face: stagedFace([27, 21, 22], [6, 6.5, 6.5]),
 }

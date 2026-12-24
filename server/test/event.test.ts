@@ -58,4 +58,38 @@ describe('event monsters on the server', () => {
     })
     expect(await server.call('POST', '/api/dex/claim', me.token)).toMatchObject({ status: 400, body: { error: 'bad_request' } })
   })
+  it.each([
+    ['fire', 'water'],
+    ['electric', 'wood'],
+  ] as const)('plays an online match with %s against %s', async (mine, theirs) => {
+    server = await testServer({ pvpTurnMs: 60_000 })
+    const sides = []
+    for (const element of [mine, theirs]) {
+      const player = await server.createPlayer(element, 'fire')
+      const genome = familyGenome(element, FAMILIES_PER_ELEMENT)
+      await server.edit(player.id, (save) => {
+        save.monsters.ev = { id: 'ev', genome, level: 25, exp: 0, hp: statsOf(genome, 25).hp, caughtAt: 0 }
+        save.party = ['ev']
+      })
+      const client = await server.connect(player.token)
+      await client.next('ready')
+      sides.push({ client, genome })
+    }
+    const [a, b] = [sides[0]!.client, sides[1]!.client]
+    a.send({ type: 'pvp.create' })
+    const { code } = await a.next('pvp.waiting')
+    b.send({ type: 'pvp.join', code: code! })
+    let view: BattleView = (await a.next('battle.state')).view
+    await b.next('battle.state')
+    expect([view.you.party[0]!.genome, view.foe.active.genome]).toEqual(sides.map((side) => side.genome))
+    while (view.phase !== 'over') {
+      for (const client of [a, b]) {
+        client.send({ type: 'battle.action', battleId: view.battleId, turn: view.turn, action: { type: 'move', move: 'tackle' } })
+      }
+      view = (await a.next('battle.turn')).view
+      await b.next('battle.turn')
+    }
+    const results = [(await a.next('battle.end')).result, (await b.next('battle.end')).result]
+    expect(results.sort()).toEqual(['lose', 'win'])
+  })
 })

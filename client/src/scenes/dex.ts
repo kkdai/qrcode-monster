@@ -25,7 +25,7 @@ import { ApiError } from '../net.ts'
 import { BOTTOM, BaseScene, HEIGHT, SAFE, WIDTH } from '../ui/base.ts'
 import { say } from '../ui/dialog.ts'
 import { backdrop, fadeIn, goTo, header } from '../ui/screen.ts'
-import { COLORS, button, label, panel } from '../ui/widgets.ts'
+import { COLORS, button, label, panel, squeeze } from '../ui/widgets.ts'
 
 type Tab = 'family' | 'event' | 'qr'
 
@@ -81,7 +81,13 @@ export class DexScene extends BaseScene {
 
   private buildSummary() {
     const player = app.player!
-    const count = dexCounts(player.families).base
+    const counts = dexCounts(player.families)
+    // Event families have no title or milestones: the number is all there is to say.
+    if (this.tab === 'event') {
+      label(this, 12, SUMMARY_Y + 2, `${counts.event}/${TOTAL_EVENT_FAMILIES}`, { size: 16, color: 0xffffff })
+      return
+    }
+    const count = counts.base
     const title = dexTitleOf(count)?.[getLanguage()]
     const claimable = dexClaimableCount(count, player.dexClaimed)
     const heading = title ? `${count}/${TOTAL_FAMILIES}　${title}` : `${count}/${TOTAL_FAMILIES}`
@@ -200,7 +206,7 @@ export class DexScene extends BaseScene {
         align: 'center',
         wrap: 75,
       })
-      cell.container.add([monster, caption])
+      cell.container.add([monster, squeeze(caption, 83, 30)])
     })
   }
 
@@ -237,14 +243,13 @@ export class DexScene extends BaseScene {
       const sprite = track(this.add.image(colX + 50, colY + 82, monsterTexture(this, genome, stage)).setScale(1.5).setDepth(83))
       if (!unlocked) sprite.setTintFill(0x2a2440)
       const stageName = unlocked ? names[stage - 1]![language] : t('unknown')
-      track(
-        label(this, colX + 50, colY + 134, stageName, {
-          size: 14,
-          color: unlocked ? COLORS.ink : 0x6a6080,
-          align: 'center',
-          wrap: 90,
-        }).setDepth(83),
-      )
+      const caption = label(this, colX + 50, colY + 134, stageName, {
+        size: 14,
+        color: unlocked ? COLORS.ink : 0x6a6080,
+        align: 'center',
+        wrap: 90,
+      })
+      track(squeeze(caption, 94).setDepth(83))
       if (i < 2) {
         track(label(this, colX + 105, colY + 82, '›', { size: 18, color: 0x5a5078, align: 'center' }).setOrigin(0.5).setDepth(83))
       }
@@ -311,6 +316,6 @@ export class DexScene extends BaseScene {
     const cell = button(this, { id: `dex-${i}`, x, y, w: 112, h: 114, onPress: () => void say(this, info) })
     const monster = monsterImage(this, 56, 82, genome, 1, 2)
     if (!caught) monster.setTintFill(0x2a2440)
-    cell.container.add([monster, label(this, 56, 86, name, { size: 12, align: 'center' })])
+    cell.container.add([monster, squeeze(label(this, 56, 86, name, { size: 12, align: 'center' }), 110)])
   }
 }

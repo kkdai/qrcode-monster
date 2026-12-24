@@ -1,20 +1,9 @@
 import type { Pen } from '../pen.ts'
 import { above, below, both, curve, ellipse, minus, polygon, union, type Point } from '../raster.ts'
-import { anchors, byStage, type Template } from './kit.ts'
-
-const box = (x0: number, y0: number, x1: number, y1: number) => polygon([x0, y0], [x1, y0], [x1, y1], [x0, y1])
+import { anchors, byStage, box, stagedFace, type Template } from './kit.ts'
 
 const drop = (pen: Pen, x: number, y: number, r: number) =>
   pen.part(union(ellipse(x, y, r, r), polygon([x - r * 0.95, y - r * 0.2], [x, y - r * 2.4], [x + r * 0.95, y - r * 0.2])), 'glow')
-
-const face = (y: number[], gap: number[], x: number[] = [24, 24, 24]) => (pen: Pen) => {
-  const i = pen.stage - 1
-  pen.faceAt(x[i]!, () => {
-    pen.eyes(y[i]!, gap[i]!)
-    pen.mouth(y[i]! + 7)
-    pen.blush(y[i]! + 5, gap[i]! + 3.5)
-  })
-}
 
 /** A dome of umbrella cloth with a scalloped hem and pale panels. */
 function canopy(pen: Pen, y: number, half: number, rise: number, scallops: number) {
@@ -28,6 +17,7 @@ function canopy(pen: Pen, y: number, half: number, rise: number, scallops: numbe
 }
 
 export const umbrella: Template = {
+  ownsElement: true,
   anchors: [
     anchors([24, 28], 11, 10, [31, 38], [24, 36]),
     anchors([24, 28], 11, 10, [32, 36], [24, 34]),
@@ -65,7 +55,7 @@ export const umbrella: Template = {
     }
     if (pen.back) pen.mark(union(curve([24, 24], [24, 32], [24, 38], 1), curve([17, 30], [24, 34], [31, 30], 1)), 'accent')
   },
-  face: face([27, 27, 27], [5.5, 5.5, 5.5]),
+  face: stagedFace([27, 27, 27], [5.5, 5.5, 5.5]),
 }
 
 /** A rain boot seen from the side, toe to the left. */
@@ -86,6 +76,7 @@ const hood = (pen: Pen, y: number, rx: number, ry: number) => {
 }
 
 export const boots: Template = {
+  ownsElement: true,
   anchors: [
     anchors([26, 22], 12, 11, [36, 38], [26, 34]),
     anchors([24, 14], 11, 10, [33, 28], [24, 24]),
@@ -126,7 +117,7 @@ export const boots: Template = {
       else pen.mark(union(curve([24, 5], [24, 14], [24, 21], 1), curve([16, 11], [24, 16], [32, 11], 1)), 'main')
     }
   },
-  face: face([21, 14, 14], [5.5, 5.5, 5.5], [26.5, 24, 24]),
+  face: stagedFace([21, 14, 14], [5.5, 5.5, 5.5], [26.5, 24, 24]),
 }
 
 /** A goldfish with a fan tail. `dir` is where the nose points. */
@@ -143,18 +134,23 @@ function basin(pen: Pen, y: number, half: number, floor: number) {
   pen.part(ellipse(24, y, half - 2, 2.4), 'glow', true)
 }
 
-/** The paper scoop: a ring on a handle. */
-const scoopNet = (pen: Pen, from: Point, at: Point, r: number) => {
-  pen.part(curve(from, [from[0], at[1] + r], [at[0], at[1] + r - 1], 1.1), 'hard', true)
-  pen.part(ellipse(at[0], at[1], r, r), 'accent')
-  pen.part(ellipse(at[0], at[1], r - 1.8, r - 1.8), 'belly', true)
+/** The paper scoop: a flat paper ring on a long straight grip, held in a fist. */
+const scoopNet = (pen: Pen, hand: Point, at: Point, r: number) => {
+  const [hx, hy] = hand
+  const [x, y] = at
+  const butt: Point = [hx + (hx - x) * 0.28, hy + (hy - y) * 0.28]
+  pen.part(curve(butt, hand, at, 1.6), 'hard')
+  pen.part(ellipse(x, y, r, r * 0.62, Math.atan2(y - hy, x - hx) + Math.PI / 2), 'accent')
+  pen.part(ellipse(x, y, r - 1.8, r * 0.62 - 1.5, Math.atan2(y - hy, x - hx) + Math.PI / 2), 'belly', true)
+  pen.part(ellipse(hx, hy, 3, 2.8), 'main')
 }
 
 export const scoopbasin: Template = {
+  ownsElement: true,
   anchors: [
     anchors([24, 33], 14, 10, [37, 38], [24, 38]),
     anchors([24, 32], 13, 10, [37, 38], [24, 38]),
-    anchors([24, 19], 12, 11, [33, 32], [24, 30]),
+    anchors([18, 21], 12, 11, [33, 32], [24, 30]),
   ],
   body(pen) {
     const stage = pen.stage
@@ -164,32 +160,45 @@ export const scoopbasin: Template = {
       basin(pen, 24, 18, 43)
       pen.front(ellipse(24, 35, 11, 7))
     } else if (stage === 2) {
+      // One scoop raised high with a catch over it, the other held out low.
       pen.pair(ellipse(14, 44, 4.6, 2.4), 'hard')
-      scoopNet(pen, [12, 34], [7, 13], 7)
-      pen.mirrored(() => scoopNet(pen, [12, 34], [7, 13], 7))
-      fish(pen, 21, 16, 4.6, -1)
-      fish(pen, 28, 5, 3.6, 1)
-      basin(pen, 23, 18, 43)
-      pen.front(ellipse(24, 34, 12, 8))
+      fish(pen, 19, 16, 4.2, -1)
+      basin(pen, 24, 15, 43)
+      pen.front(ellipse(24, 34, 11, 8))
+      pen.part(curve([36, 32], [44, 32], [43, 26], 2.4), 'main')
+      scoopNet(pen, [43, 26], [37, 5], 7.5)
+      pen.part(curve([12, 33], [7, 38], [6, 36], 2.4), 'main')
+      scoopNet(pen, [6, 36], [4, 19], 5.5)
     } else {
-      // The master of the night-market pool: a great goldfish leaping out of it, tail first to the sky.
-      pen.part(polygon([24, 9], [8, -2], [12, 8], [6, 13], [22, 13], [26, 13], [42, 13], [36, 8], [40, -2]), 'accent')
-      pen.pair(polygon([14, 21], [0, 17], [3, 25], [1, 32], [15, 29]), 'accent')
-      pen.part(union(ellipse(24, 21, 13, 13), polygon([15, 29], [33, 29], [30, 40], [18, 40])), 'hard')
-      pen.front(ellipse(24, 23, 10, 8.5))
-      for (const [x, y] of [[20, 11], [28, 11], [24, 8.5], [15, 15], [33, 15]] as const) pen.mark(minus(ellipse(x, y, 2.6, 2.6), ellipse(x, y - 1.4, 2.6, 2.6)), 'accent')
-      pen.pair(curve([16, 26], [8, 26], [7, 33], 1.2, 0.8), 'accent', true)
-      basin(pen, 36, 22, 46)
+      // The master of the night-market pool: a great goldfish in profile, veils of tail behind it.
+      pen.part(polygon([29, 20], [38, 2], [47, 0], [43, 9], [48, 14], [41, 19], [48, 26], [43, 30], [47, 38], [37, 36]), 'accent')
+      for (const to of [[44, 5], [45, 15], [45, 26], [43, 34]] as const) pen.mark(curve([31, 21], [37, (21 + to[1]) / 2], to, 0.6), 'belly')
+      pen.part(polygon([13, 10], [20, -3], [27, 1], [31, -1], [33, 13]), 'accent')
+      // A round goldfish belly tapering into the root of the tail.
+      pen.part(union(ellipse(19, 22, 15, 13.5), polygon([25, 10], [36, 18], [36, 24], [25, 34])), 'hard')
+      pen.front(ellipse(16, 25, 10.5, 8.5))
+      for (const [x, y] of [[29, 16], [29, 23], [29, 30], [24, 12]] as const) pen.mark(minus(ellipse(x, y, 3, 3), ellipse(x - 1.4, y, 3, 3)), 'hard', 'dark')
+      pen.part(polygon([23, 26], [33, 31], [30, 36], [22, 31]), 'accent')
+      // Puckered lips reaching out in front.
+      pen.part(ellipse(4, 25, 3.8, 4.2), 'accent')
+      pen.mark(ellipse(3, 25, 1.8, 2.2), 'hard', 'line')
       drop(pen, 3, 9, 2.4)
-      drop(pen, 45, 9, 2.4)
-      fish(pen, 39, 35, 2.8, -1)
+      basin(pen, 37, 21, 46)
+      fish(pen, 39, 40, 2.4, -1)
     }
     if (pen.back) {
-      const y = byStage(stage, 35, 34, 18)
+      const y = byStage(stage, 35, 34, 19)
       for (const [x, dy] of [[17, 0], [24, 4], [31, 0]] as const) pen.mark(minus(ellipse(x, y + dy, 3.4, 3.4), ellipse(x, y + dy - 1.4, 3.4, 3.4)), 'glow')
     }
   },
-  face: face([32, 31, 20], [6.5, 6.5, 6]),
+  face(pen) {
+    if (pen.stage < 3) return stagedFace([32, 31, 0], [6.5, 6.5, 0])(pen)
+    // The lips are the mouth.
+    pen.faceAt(17, () => {
+      pen.eyes(19, 6.5)
+      pen.blush(25, 9)
+    })
+  },
 }
 
 /** A rooftop water tank: a banded steel drum with a domed cap. */
@@ -201,6 +210,7 @@ function drum(pen: Pen, y0: number, y1: number, half: number, cap: number) {
 }
 
 export const watertank: Template = {
+  ownsElement: true,
   anchors: [
     anchors([24, 26], 13, 12, [35, 36], [24, 34]),
     anchors([24, 20], 12, 11, [35, 30], [24, 28]),
@@ -243,7 +253,7 @@ export const watertank: Template = {
       for (let y = y0 + 2; y < y1; y += 3.5) pen.mark(box(19, y, 29, y + 1.2), 'hard')
     }
   },
-  face: face([25, 20, 22], [6, 6, 6.5]),
+  face: stagedFace([25, 20, 22], [6, 6, 6.5]),
 }
 
 /** Choppy water under a hull. */
@@ -254,6 +264,7 @@ const waves = (pen: Pen, y: number, from: number, to: number) => {
 }
 
 export const dragonboat: Template = {
+  ownsElement: true,
   anchors: [
     anchors([17, 25], 10, 9, [36, 34], [30, 37]),
     anchors([14, 18], 10, 9, [38, 33], [28, 37]),
@@ -305,7 +316,7 @@ export const dragonboat: Template = {
       for (const dy of [-5, 0, 5]) pen.mark(polygon([x - 3, y + dy], [x, y + dy - 3.5], [x + 3, y + dy]), 'accent')
     }
   },
-  face: face([24, 17, 15], [5, 5, 5.5], [18, 14, 15]),
+  face: stagedFace([24, 17, 15], [5, 5, 5.5], [18, 14, 15]),
 }
 
 /** A leaf-wrapped dumpling: a soft pyramid with a fold down one side and a string round it. */
@@ -324,6 +335,7 @@ const knot = (pen: Pen, x: number, y: number, s: number) => {
 }
 
 export const zongzi: Template = {
+  ownsElement: true,
   anchors: [
     anchors([24, 30], 11, 11, [34, 40], [24, 39]),
     anchors([24, 28], 11, 11, [35, 40], [24, 38]),
@@ -366,7 +378,7 @@ export const zongzi: Template = {
       pen.mark(union(curve([24, y - 8], [22, y + 4], [16, y + 14], 0.9), curve([24, y - 8], [26, y + 4], [32, y + 14], 0.9)), 'belly')
     }
   },
-  face: face([29, 27, 27], [6, 6, 6.5]),
+  face: stagedFace([29, 27, 27], [6, 6, 6.5]),
 }
 
 /** A footed glass bowl. */
@@ -387,6 +399,7 @@ const fruit = (pen: Pen, x: number, y: number, r: number, material: 'accent' | '
 }
 
 export const shavedice: Template = {
+  ownsElement: true,
   anchors: [
     anchors([24, 24], 13, 11, [35, 38], [24, 37]),
     anchors([24, 23], 13, 11, [35, 38], [24, 37]),
@@ -429,61 +442,72 @@ export const shavedice: Template = {
       for (const [x, y] of [[18, 22], [29, 26], [25, 16]] as const) pen.mark(ellipse(x, y, 2.4, 2), 'accent')
     }
   },
-  face: face([23, 22, 22], [6, 6, 6.5]),
+  face: stagedFace([23, 22, 22], [6, 6, 6.5]),
 }
 
-/** A rubber slipper stood on its heel: broad at the toe, with a pale footbed and a thick Y strap. */
+/** A rubber slipper from above: broad toe, pinched waist, round heel, a thick blue sole and a Y strap. */
 function slipper(pen: Pen, x: number, y: number, rx: number, ry: number, angle = 0) {
   const up = (dx: number, dy: number): Point => [x + dx * Math.cos(angle) - dy * Math.sin(angle), y + dx * Math.sin(angle) + dy * Math.cos(angle)]
-  const sole = (inset: number) => {
-    const [tx, ty] = up(0, -ry * 0.36)
-    const [hx, hy] = up(0, ry * 0.44)
+  const sole = (inset: number, drop = 0) => {
+    const at = (dx: number, dy: number): Point => [up(dx, dy)[0] + drop, up(dx, dy)[1] + drop]
+    const [tx, ty] = at(0, -ry * 0.48)
+    const [hx, hy] = at(0, ry * 0.5)
+    const w = rx * 0.72 - inset
     return union(
-      ellipse(tx, ty, rx - inset, ry * 0.64 - inset, angle),
-      ellipse(hx, hy, rx * 0.84 - inset, ry * 0.56 - inset, angle),
+      ellipse(tx, ty, rx - inset, ry * 0.52 - inset, angle),
+      ellipse(hx, hy, rx * 0.84 - inset, ry * 0.49 - inset, angle),
+      polygon(at(-w, -ry * 0.4), at(w, -ry * 0.4), at(w, ry * 0.45), at(-w, ry * 0.45)),
     )
   }
+  // The thickness of the sole shows along one side.
+  pen.part(sole(0, 1.8), 'main')
   pen.part(sole(0), 'main')
-  pen.part(sole(2.2), 'belly', true)
-  const post = up(0, -ry * 0.82)
-  for (const side of [-1, 1]) pen.part(curve(post, up(side * rx * 0.55, -ry * 0.55), up(side * (rx - 2.8), -ry * 0.04), 1.7, 2.4), 'accent', true)
-  pen.part(ellipse(post[0], post[1], 1.8, 1.8), 'hard', true)
+  pen.part(sole(2), 'belly', true)
+  const post = up(0, -ry * 0.7)
+  for (const side of [-1, 1]) pen.mark(curve(post, up(side * rx * 0.25, -ry * 0.3), up(side * rx, -ry * 0.05), 1.7, 2.6), 'main')
+  pen.mark(ellipse(post[0], post[1], 2, 2), 'main', 'line')
 }
 
 export const slippers: Template = {
+  ownsElement: true,
   anchors: [
-    anchors([24, 29], 11, 13, [32, 40], [24, 37]),
-    anchors([24, 28], 12, 11, [34, 40], [24, 37]),
-    anchors([24, 24], 12, 12, [34, 32], [24, 30]),
+    anchors([23, 32], 11, 11, [32, 40], [24, 37]),
+    anchors([24, 22], 12, 11, [34, 34], [24, 28]),
+    anchors([24, 22], 13, 12, [34, 32], [24, 28]),
   ],
   body(pen) {
     const stage = pen.stage
     if (stage === 1) {
+      // One slipper seen from above, lying a little askew, toe up.
       pen.pair(ellipse(17, 45, 4, 2), 'hard')
-      slipper(pen, 24, 23, 15, 22)
+      slipper(pen, 24, 23, 16.5, 22, 0.3)
     } else if (stage === 2) {
-      // The pair stands up behind like two great ears.
-      slipper(pen, 11, 17, 10, 17, -0.45)
-      slipper(pen, 37, 17, 10, 17, 0.45)
-      pen.pair(ellipse(16, 44, 4.6, 2.4), 'main')
-      pen.pair(curve([14, 33], [4, 33], [4, 41], 2.4, 2), 'accent')
-      pen.part(ellipse(24, 31, 13.5, 12.5))
-      pen.front(ellipse(24, 34, 10, 8.5))
+      // It now wears the pair, each far bigger than its feet.
+      pen.pair(curve([13, 22], [3, 20], [3, 11], 2.6, 2.4), 'accent')
+      pen.part(ellipse(24, 22, 12.5, 12), 'main')
+      pen.front(ellipse(24, 24, 10, 8.5))
+      // Worn, so the toes point at the viewer.
+      slipper(pen, 14, 37, 8.5, 11.5, Math.PI + 0.3)
+      slipper(pen, 34, 37, 8.5, 11.5, Math.PI - 0.3)
     } else {
-      // King of the surf: a slipper of a body, one brandished in each hand, riding a breaker.
-      slipper(pen, 7, 15, 6.5, 12.5, -0.5)
-      slipper(pen, 41, 15, 6.5, 12.5, 0.5)
-      pen.pair(curve([16, 30], [6, 33], [7, 24], 2.8, 2.4), 'main')
-      slipper(pen, 24, 21, 14, 20)
-      pen.part(polygon([14, 4], [13, -5], [19, 0], [24, -7], [29, 0], [35, -5], [34, 4], [24, 2]), 'hard')
-      pen.part(union(box(2, 38, 46, 46), ...[6, 15, 24, 33].map((x) => ellipse(x, 39, 5.4, 3.4))), 'glow')
-      pen.part(union(curve([42, 43], [52, 30], [41, 25], 5.4, 2.4), curve([41, 25], [34, 24], [37, 31], 2.4, 1)), 'glow')
-      pen.mark(union(curve([4, 43], [16, 40], [28, 43], 0.8), curve([20, 45], [32, 42], [42, 45], 0.8)), 'accent')
+      // King of the surf: a slipper of a body, one held low in each hand, riding a breaker.
+      // One great curl of water behind, a cape streaming from it.
+      pen.part(union(curve([38, 42], [54, 16], [38, 3], 7, 3.4), curve([38, 3], [28, -1], [29, 9], 3.4, 1.4)), 'glow')
+      pen.mark(curve([41, 37], [48, 19], [38, 6], 1), 'belly')
+      pen.part(polygon([17, 17], [2, 12], [7, 19], [0, 23], [8, 27], [2, 33], [18, 32]), 'accent')
+      pen.pair(curve([16, 25], [6, 25], [4, 18], 2.8, 2.4), 'main')
+      pen.pair(ellipse(18, 35, 4, 3), 'main')
+      pen.part(ellipse(24, 22, 13.5, 13.5), 'main')
+      pen.front(ellipse(24, 24, 11, 10))
+      pen.part(polygon([13, 12], [11, 0], [18, 5], [24, -2], [30, 5], [37, 0], [35, 12], [24, 9]), 'hard')
+      // The surfboard is one enormous slipper.
+      slipper(pen, 24, 41, 6, 23, -Math.PI / 2)
+      pen.part(union(box(1, 44, 47, 46), ...[5, 15, 25, 35, 43].map((x) => ellipse(x, 45, 5, 2.6))), 'glow')
     }
     if (pen.back) {
-      const y = byStage(stage, 28, 32, 22)
+      const y = byStage(stage, 28, 24, 22)
       for (let i = -1; i <= 1; i++) pen.mark(curve([17, y + i * 5], [24, y + i * 5 + 2], [31, y + i * 5], 0.8), 'accent')
     }
   },
-  face: face([31, 29, 25], [5.5, 6, 6]),
+  face: stagedFace([31, 21, 22], [5.5, 6, 6]),
 }
