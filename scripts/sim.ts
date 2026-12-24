@@ -31,9 +31,10 @@ import {
   type RuleId,
   type TeamInit,
 } from '../shared/src/index.ts'
+import { errorOf, traitBalance, within } from './sim-traits.ts'
 
 const GAMES = 4000
-const GUARDIAN_GAMES = 400
+const GUARDIAN_GAMES = 1000
 
 const COUNTERS: Record<Element, { good: Element; bad: Element }> = {
   fire: { good: 'water', bad: 'wood' },
@@ -140,7 +141,7 @@ for (const [name, starter] of Object.entries(STARTERS)) {
     byLevel.set(level, [w + won, n + 1])
   }
   const rate = wins / GAMES
-  if (rate <= 0.75) failed = true
+  if (!within(rate, GAMES, 0.75, 1)) failed = true
   const detail = [...byLevel].sort().map(([level, [w, n]]) => `Lv.${level} ${((100 * w) / n).toFixed(0)}%`)
   console.log(`  ${name.padEnd(5)} ${(100 * rate).toFixed(1)}%  (${detail.join(', ')})`)
 }
@@ -156,6 +157,7 @@ function mixedElements(rng: Rng): [Element, Element, Element] {
 
 console.log('Region guardians (3v3, player avg 1.5 lv below guardian max)')
 console.log('  targets: adv 50-80%, gap >= 20pp, mixed >= 30%, mixed+3pot 45-70%, disadv >= 5%')
+console.log('  ±: one standard error; MISS only when more than two of them beyond a target')
 for (const regionId of MARK_REGIONS) {
   const region = REGIONS[regionId]
   const guardianId = region.guardian
@@ -201,11 +203,17 @@ for (const regionId of MARK_REGIONS) {
   const gap = adv - disadv
   // Primary targets: adv 50-80%, gap >= 20pp, (a) mixed >= 30%, (b) mixed+3pot 45-70%.
   // Secondary target (c) disadv >= 5% is reported separately because 2.14x type swing vs 2 main-element foes conflicts with (b).
-  const ok = adv >= 0.5 && adv <= 0.8 && gap >= 0.2 && mixed >= 0.3 && mixedPot >= 0.45 && mixedPot <= 0.7
+  const gapError = Math.hypot(errorOf(adv, GUARDIAN_GAMES), errorOf(disadv, GUARDIAN_GAMES))
+  const ok =
+    within(adv, GUARDIAN_GAMES, 0.5, 0.8) &&
+    gap + 2 * gapError >= 0.2 &&
+    within(mixed, GUARDIAN_GAMES, 0.3, 1) &&
+    within(mixedPot, GUARDIAN_GAMES, 0.45, 0.7)
+  const percent = (rate: number) => `${(rate * 100).toFixed(1)}±${(100 * errorOf(rate, GUARDIAN_GAMES)).toFixed(1)}%`
   if (!ok) failed = true
   const disTag = disadv >= 0.05 ? '' : ' (disadv<5%)'
   console.log(
-    `  ${regionId.padEnd(8)} (${region.rule!.padEnd(8)}) adv ${(adv * 100).toFixed(1)}% | mixed ${(mixed * 100).toFixed(1)}% | mix+3pot ${(mixedPot * 100).toFixed(1)}% | disadv ${(disadv * 100).toFixed(1)}% | gap ${(gap * 100).toFixed(1)}pp ${ok ? 'OK' : 'MISS'}${disTag}`,
+    `  ${regionId.padEnd(8)} (${region.rule!.padEnd(8)}) adv ${percent(adv)} | mixed ${percent(mixed)} | mix+3pot ${percent(mixedPot)} | disadv ${percent(disadv)} | gap ${(gap * 100).toFixed(1)}pp ${ok ? 'OK' : 'MISS'}${disTag}`,
   )
 }
 
@@ -334,9 +342,9 @@ console.log('Signal Tower 5-floor gauntlet (mixed team, avg boss-2, 5 potionBig,
   }
   const rates = cleared.map((n, idx) => `${idx + 1}F ${((100 * n) / GUARDIAN_GAMES).toFixed(1)}%`)
   const fullRate = cleared[TOWER_FLOORS.length - 1]! / GUARDIAN_GAMES
-  const ok = fullRate >= 0.35 && fullRate <= 0.6
+  const ok = within(fullRate, GUARDIAN_GAMES, 0.35, 0.6)
   if (!ok) failed = true
-  console.log(`  floors: ${rates.join(' | ')} -> full clear ${(fullRate * 100).toFixed(1)}% ${ok ? 'OK' : 'MISS'}`)
+  console.log(`  floors: ${rates.join(' | ')} -> full clear ${(fullRate * 100).toFixed(1)}±${(100 * errorOf(fullRate, GUARDIAN_GAMES)).toFixed(1)}% ${ok ? 'OK' : 'MISS'}`)
 }
 
 console.log('Early game report only (Lv.5 -> Lv.18, no pass/fail target)')
@@ -396,6 +404,8 @@ console.log('Early game report only (Lv.5 -> Lv.18, no pass/fail target)')
   console.log(`    pure same-level QR scans only:       ${so.scanFights} scans -> Lv.${so.finalAvg.toFixed(1)}`)
   console.log(`    pure town grass (Lv.2-6) only:       ${go.grassFights} grass -> Lv.${go.finalAvg.toFixed(1)}`)
 }
+
+if (!(await traitBalance())) failed = true
 
 if (failed) {
   console.error('balance target missed')

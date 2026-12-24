@@ -3,8 +3,11 @@ import {
   QUEST_ALL_COINS,
   QUEST_COINS,
   QUEST_DEFS,
+  TRAITS,
+  TRAIT_LEVEL,
   monsterName,
   stageOf,
+  traitOf,
   type BattleResult,
   type Growth,
   type MonsterSave,
@@ -15,6 +18,7 @@ import { app } from '../app.ts'
 import { monsterTexture } from '../art/monsters.ts'
 import { sound } from '../audio.ts'
 import { errorText, getLanguage, t } from '../i18n.ts'
+import { updateWorld } from '../progress.ts'
 import { BOTTOM, EXTRA, HEIGHT, SAFE, WIDTH, type BaseScene } from '../ui/base.ts'
 import { choose, say } from '../ui/dialog.ts'
 import { burst, qrTexture } from '../ui/fx.ts'
@@ -87,6 +91,24 @@ async function evolution(scene: BaseScene, genome: string, growth: Growth, name:
   for (const object of [shade, sprite, code]) object.destroy()
 }
 
+/** The monster lights up and its trait is named. */
+async function awakening(scene: BaseScene, genome: string, level: number, name: string) {
+  const y = HEIGHT / 2 - 80
+  const trait = TRAITS[traitOf(genome)]
+  const shade = scene.add.rectangle(0, 0, WIDTH, HEIGHT, 0x100a28, 0.92).setOrigin(0).setDepth(80)
+  const ring = scene.add.circle(WIDTH / 2, y, 40).setStrokeStyle(6, COLORS.gold).setDepth(81)
+  const sprite = scene.add.image(WIDTH / 2, y, monsterTexture(scene, genome, stageOf(level))).setScale(5).setDepth(82)
+  sound.play('evolve')
+  scene.tweens.add({ targets: ring, scale: 4, alpha: 0, duration: 700, repeat: 2 })
+  await wait(scene, 900)
+  scene.cameras.main.flash(300)
+  burst(scene, WIDTH / 2, y, 'none', 83)
+  sound.play('level')
+  await say(scene, t('awakened', { name, trait: trait.name[getLanguage()] }), 85)
+  await say(scene, trait.description[getLanguage()], 85)
+  for (const object of [shade, ring, sprite]) object.destroy()
+}
+
 async function offerShare(scene: BaseScene, player: PublicPlayer, monsters: MonsterSave[], kind: 'caught' | 'evolved') {
   if (!scene.scene.isActive() || monsters.length === 0) return
   const displayName = (monster: MonsterSave) => monster.nickname ?? monsterName(monster.genome, monster.level, getLanguage())
@@ -147,6 +169,13 @@ export async function showResults(
     if (growth.evolved) {
       await evolution(scene, monster.genome, growth, before, monsterName(monster.genome, growth.to, getLanguage()))
       evolved.push(monster)
+    }
+    if (growth.from < TRAIT_LEVEL && growth.to >= TRAIT_LEVEL) {
+      await awakening(scene, monster.genome, growth.to, named(growth.to))
+      // Watching it happen is the explanation; the town need not repeat it.
+      updateWorld(player.id, (progress) => {
+        if (!progress.storiesSeen.includes('traitsIntro')) progress.storiesSeen.push('traitsIntro')
+      })
     }
   }
   if (evolved.length > 0) {

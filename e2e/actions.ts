@@ -117,7 +117,10 @@ export async function adventurer({ dataDir, open }: Scenario) {
           return id
         })
       })
-      await page.evaluate(([player, world]) => localStorage.setItem('qrm.world', JSON.stringify({ [player!]: JSON.parse(world!) })), [id, JSON.stringify(from.world)])
+      // A seeded save has had the traits explanation, or it would stand in front of everything.
+      const world = { storiesSeen: [] as string[], ...from.world }
+      world.storiesSeen = [...world.storiesSeen, 'traitsIntro']
+      await page.evaluate(([player, seeded]) => localStorage.setItem('qrm.world', JSON.stringify({ [player!]: JSON.parse(seeded!) })), [id, JSON.stringify(world)])
       await restart(from.position)
       await game.waitFor('scan')
     },

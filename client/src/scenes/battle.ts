@@ -1,8 +1,8 @@
-import { REGIONS, moveOf, type Action, type BattleEvent, type BattleView, type Element, type RegionId, type RuleId, type Side } from '@qrm/shared'
+import { REGIONS, TRAITS, moveOf, type Action, type BattleEvent, type BattleView, type Element, type RegionId, type RuleId, type Side } from '@qrm/shared'
 import { app, type BattleMessage } from '../app.ts'
 import { CLINIC_DOOR } from '../art/map.ts'
 import { sound } from '../audio.ts'
-import { errorText, t, trainerName } from '../i18n.ts'
+import { errorText, getLanguage, t, trainerName } from '../i18n.ts'
 import { BaseScene, SAFE } from '../ui/base.ts'
 import { say, toast } from '../ui/dialog.ts'
 import { burst, impact, popNumber, qrTexture } from '../ui/fx.ts'
@@ -328,6 +328,12 @@ export class BattleScene extends BaseScene {
         burst(this, ...actor.centre, 'wood')
         sound.play('heal')
         return this.narrate(t('ruleHit_vines', { name }), 560)
+      case 'trait': {
+        if (event.trait === 'reflector') actor.setStatus('shield', true)
+        this.showTrait(actor, TRAITS[event.trait].name[getLanguage()])
+        sound.play('blip')
+        return this.narrate(t(`traitHit_${event.trait}`, { name }), 700)
+      }
       case 'burnDamage':
         burst(this, ...actor.centre, 'fire')
         sound.play('hit')
@@ -354,6 +360,16 @@ export class BattleScene extends BaseScene {
       case 'forfeit':
         return
     }
+  }
+
+  /** A name strip beside the monster whose trait just fired. */
+  private showTrait(actor: Actor, name: string) {
+    // Both sit in the free column right of centre: under the foe's platform, and above your own card.
+    const y = actor === this.you ? LAYOUTS.you.hud.y - 32 : LAYOUTS.foe.sprite.y + 12
+    const box = this.add.graphics().setDepth(22)
+    drawPanel(box, 204, y, 148, 28, COLORS.gold, COLORS.ink)
+    const text = label(this, 278, y + 14, name, { size: 14, align: 'center' }).setOrigin(0.5).setDepth(23)
+    this.tweens.add({ targets: [box, text], alpha: 0, delay: 1100, duration: 250, onComplete: () => [box, text].forEach((part) => part.destroy()) })
   }
 
   /** The seal frame flies over, closes round the target and shakes before the verdict. */
