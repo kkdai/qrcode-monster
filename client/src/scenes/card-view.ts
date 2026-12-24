@@ -1,13 +1,12 @@
 import {
   REPORT_REASONS,
   TOTAL_FAMILIES,
-  dexTitleOf,
   formatCardName,
   monsterName,
-  seasonTierDef,
   type PublicCard,
   type ReportReason,
 } from '@qrm/shared'
+import { cardTitles } from '../card.ts'
 import { app } from '../app.ts'
 import { monsterImage } from '../art/monsters.ts'
 import { sound } from '../audio.ts'
@@ -107,11 +106,7 @@ export class CardViewScene extends BaseScene {
     this.parts.push(nameLbl)
     curY += nameLbl.height + 4
 
-    const titles: string[] = []
-    if (card.seasonTitle) titles.push(seasonTierDef(card.seasonTitle).title[lang])
-    if (card.heroTitle) titles.push(t('heroTitle'))
-    const dexTitle = dexTitleOf(card.dexCount)?.[lang]
-    if (dexTitle) titles.push(dexTitle)
+    const titles = cardTitles(card)
     if (titles.length > 0) {
       const titleLbl = label(this, WIDTH / 2, curY, titles.join(' ・ '), {
         size: 14,

@@ -6,9 +6,11 @@ import type {
   ApplyPresetResponse,
   BackupResponse,
   CardResponse,
+  ConfigResponse,
   CreatePlayerResponse,
   DexClaimResponse,
   ErrorCode,
+  EventPreview,
   FriendScanResponse,
   FriendsResponse,
   MyCardResponse,
@@ -18,14 +20,17 @@ import type {
   RaidResponse,
   ReleaseResponse,
   RestoreResponse,
+  RoutesResponse,
   SeasonClaimResponse,
   SeasonResponse,
+  FestivalResponse,
 } from '@qrm/shared'
 import { authenticate, hashSecret, issueBackup, issueCredentials, sameHash } from './auth.ts'
 import { ackDefense, ensureCard, fileCardReport, lookupCard, rotateCard, setCardPaused, unblockAll } from './cards.ts'
 import { blockAndRemoveFriend, listFriends, removeFriend, scanCardForFriend, setAcceptInvites } from './friends.ts'
 import type { Config } from './config.ts'
 import { GameError } from './errors.ts'
+import { Events } from './events.ts'
 import {
   applyPreset,
   buy,
@@ -46,6 +51,7 @@ import {
   setParty,
 } from './game.ts'
 import type { Hub } from './hub.ts'
+import { festivalFor, routesFor } from './routes.ts'
 import { createLimiter } from './limit.ts'
 import { RaidCoordinator } from './raid.ts'
 import { SeasonSettler, claimSeasonReward, seasonStatusFor } from './season.ts'
@@ -59,6 +65,7 @@ import {
   parseCreatePlayer,
   parseDefenseAck,
   parseEquip,
+  parseEventPeek,
   parseFriendHandle,
   parseFriendSettings,
   parseFriendsQuery,
@@ -121,8 +128,10 @@ export function createHttp(
   hub: Hub,
   stats: Stats = noopStats,
   raid?: RaidCoordinator,
+  events?: Events,
   seasonSettler?: SeasonSettler,
 ) {
+  const eventPasses = events ?? new Events(store, config.eventPublicKeys, config.now)
   const raidCoordinator = raid ?? new RaidCoordinator({ store, flushMs: 0, now: config.now })
   const app = express()
   app.disable('x-powered-by')
@@ -392,6 +401,22 @@ export function createHttp(
   app.post('/api/raid/claim', async (req, res) => {
     const { id } = await signedIn(req)
     res.json((await raidCoordinator.claimReward(id, config.now())) satisfies RaidClaimResponse)
+  })
+  // Open to visitors without a save, so a rotating QR does not expire while they make one.
+  app.post('/api/event/peek', async (req, res) => {
+    const viewer = req.get('authorization') ? await signedIn(req) : null
+    res.json((await eventPasses.peek(parseEventPeek(req.body), viewer)) satisfies EventPreview)
+  })
+  app.get('/api/config', (_req, res) => {
+    res.json({ origins: config.officialOrigins } satisfies ConfigResponse)
+  })
+  app.get('/api/routes', async (req, res) => {
+    const player = await signedIn(req)
+    res.json((await routesFor(store, player, config.now())) satisfies RoutesResponse)
+  })
+  app.get('/api/festival', async (req, res) => {
+    const player = await signedIn(req)
+    res.json({ festival: festivalFor(player, config.now()) } satisfies FestivalResponse)
   })
   app.get('/api/season', async (req, res) => {
     const viewer = await signedIn(req)

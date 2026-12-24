@@ -1,5 +1,5 @@
 import { FieldValue, Firestore } from '@google-cloud/firestore'
-import { isCardId, upgradeSave, type PlayerSave, type RaidDamageEntry, type RaidWeekRecord } from '@qrm/shared'
+import { EVENT_ID_PATTERN, emptyEventStats, isCardId, upgradeSave, type EventStats, type GameEvent, type GameRoute, type PlayerSave, type RaidDamageEntry, type RaidWeekRecord } from '@qrm/shared'
 import { GameError } from '../errors.ts'
 import {
   STAT_FIELDS,
@@ -10,21 +10,24 @@ import {
   normalizeRaidRecord,
   normalizeStats,
   serializeRaidRecord,
+  type AdminLogEntry,
+  type AdminLogStore,
   type CardReport,
   type DailyStats,
   type StatsDelta,
   type Store,
 } from './types.ts'
 
-export class FirestoreStore implements Store {
+export class FirestoreStore implements Store, AdminLogStore {
   private readonly db: Firestore
 
   constructor(db: Firestore) {
     this.db = db
   }
 
-  static open(databaseId: string) {
-    return new FirestoreStore(new Firestore({ databaseId }))
+  /** Tools pass `projectId`; the server takes it from the environment it runs in. */
+  static open(databaseId: string, projectId?: string) {
+    return new FirestoreStore(new Firestore({ databaseId, ...(projectId ? { projectId } : {}) }))
   }
 
   private ref(id: string) {
@@ -100,6 +103,68 @@ export class FirestoreStore implements Store {
   async listReports(): Promise<CardReport[]> {
     const snapshot = await this.db.collection('reports').get()
     return snapshot.docs.map((doc) => doc.data() as CardReport)
+  }
+
+  async addAdminLog(entry: AdminLogEntry): Promise<void> {
+    await this.db.collection('adminLog').add(entry)
+  }
+
+  async listAdminLog(limit: number): Promise<AdminLogEntry[]> {
+    const snapshot = await this.db.collection('adminLog').orderBy('time', 'desc').limit(limit).get()
+    return snapshot.docs.map((doc) => doc.data() as AdminLogEntry)
+  }
+
+  async getEvent(eventId: string): Promise<GameEvent | null> {
+    if (!EVENT_ID_PATTERN.test(eventId)) return null
+    const data = (await this.db.collection('events').doc(eventId).get()).data()
+    return data ? (data as GameEvent) : null
+  }
+
+  async putEvent(event: GameEvent): Promise<void> {
+    if (!EVENT_ID_PATTERN.test(event.eventId)) throw new GameError('bad_request')
+    await this.db.collection('events').doc(event.eventId).set(event)
+  }
+
+  async listEvents(): Promise<GameEvent[]> {
+    return (await this.db.collection('events').get()).docs.map((doc) => doc.data() as GameEvent)
+  }
+
+  async addEventStats(eventId: string, delta: Partial<EventStats>): Promise<void> {
+    if (!EVENT_ID_PATTERN.test(eventId)) throw new GameError('bad_request')
+    const patch = Object.fromEntries(Object.entries(delta).map(([field, value]) => [field, FieldValue.increment(value)]))
+    await this.db.collection('eventStats').doc(eventId).set(patch, { merge: true })
+  }
+
+  async getEventStats(eventId: string): Promise<EventStats> {
+    if (!EVENT_ID_PATTERN.test(eventId)) return emptyEventStats()
+    const data = (await this.db.collection('eventStats').doc(eventId).get()).data()
+    return { ...emptyEventStats(), ...(data as Partial<EventStats> | undefined) }
+  }
+
+  async getRoute(routeId: string): Promise<GameRoute | null> {
+    if (!EVENT_ID_PATTERN.test(routeId)) return null
+    const data = (await this.db.collection('routes').doc(routeId).get()).data()
+    return data ? (data as GameRoute) : null
+  }
+
+  async putRoute(route: GameRoute): Promise<void> {
+    if (!EVENT_ID_PATTERN.test(route.routeId)) throw new GameError('bad_request')
+    await this.db.collection('routes').doc(route.routeId).set(route)
+  }
+
+  async listRoutes(): Promise<GameRoute[]> {
+    return (await this.db.collection('routes').get()).docs.map((doc) => doc.data() as GameRoute)
+  }
+
+  async addRouteStats(routeId: string, delta: Record<string, number>): Promise<void> {
+    if (!EVENT_ID_PATTERN.test(routeId)) throw new GameError('bad_request')
+    const patch = Object.fromEntries(Object.entries(delta).map(([field, value]) => [field, FieldValue.increment(value)]))
+    await this.db.collection('routeStats').doc(routeId).set(patch, { merge: true })
+  }
+
+  async getRouteStats(routeId: string): Promise<Record<string, number>> {
+    if (!EVENT_ID_PATTERN.test(routeId)) return {}
+    return ((await this.db.collection('routeStats').doc(routeId).get()).data() ?? {}) as Record<string, number>
   }
 
   async getRaid(weekId: string): Promise<RaidWeekRecord | null> {

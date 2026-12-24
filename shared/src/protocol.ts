@@ -1,3 +1,7 @@
+import type { Localized } from './family.ts'
+import type { QuestKind } from './quests.ts'
+import type { PublicRoute, RouteTitle } from './route.ts'
+import type { FestivalId } from './festival.ts'
 import type { Action, BattleEvent, BattleKind, Fighter, Side } from './battle.ts'
 import type { PublicCard } from './card.ts'
 import type { EmoteId, FriendStatus, PublicFriend } from './friends.ts'
@@ -103,6 +107,10 @@ export type BattleSource =
   | { type: 'card'; cardId: string }
   | { type: 'friend'; handle: string }
   | { type: 'raid' }
+  /** `pass` comes from POST /api/event/peek. */
+  | { type: 'event'; pass: string }
+  /** The guaranteed encounter earned by the festival ('festival') or a finished route (its routeId). */
+  | { type: 'bonus'; bonus: string }
 
 export type ClientMessage =
   | { type: 'auth'; token: string }
@@ -237,6 +245,13 @@ export type ErrorCode =
   | 'invite_unavailable'
   | 'invite_no_reply'
   | 'invite_expired'
+  | 'event_invalid'
+  | 'event_expired'
+  | 'event_not_started'
+  | 'event_ended'
+  | 'event_disabled'
+  | 'event_used_up'
+  | 'bonus_unavailable'
   | 'raid_limit'
   | 'raid_defeated'
   | 'raid_nothing_to_claim'
@@ -248,3 +263,30 @@ export type ErrorCode =
   | 'no_gear'
   | 'not_enough_shards'
   | 'server_error'
+
+/** Other official addresses of this service; empty when only the current one exists. */
+export interface ConfigResponse {
+  origins: string[]
+}
+
+export interface RoutesResponse {
+  routes: PublicRoute[]
+  titles: RouteTitle[]
+}
+
+export interface PublicFestival {
+  id: FestivalId
+  name: Localized
+  from: string
+  to: string
+  story: readonly Localized[]
+  quests: Array<{ kind: QuestKind; target: number; progress: number }>
+  featured: { element: Element; family: number }
+  unlocked: boolean
+  claimed: boolean
+  sure: boolean
+}
+
+export interface FestivalResponse {
+  festival: PublicFestival | null
+}

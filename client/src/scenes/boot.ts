@@ -40,6 +40,7 @@ export class BootScene extends BaseScene {
         if (pending === 'invalid') app.pendingRestoreFailed = true
       }
       if (signedIn && app.invite && !app.incomingBackup && !app.hasPendingRestore()) this.scene.start('lobby')
+      else if (signedIn && app.hasEvent() && !app.incomingBackup && !app.hasPendingRestore()) this.scene.start('event')
       else if (signedIn && app.hasIncomingCard() && !app.incomingBackup && !app.hasPendingRestore()) this.scene.start('card-view')
       else this.scene.start('title', { signedIn })
     } catch {

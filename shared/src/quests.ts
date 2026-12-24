@@ -1,4 +1,5 @@
 import { createRng } from './rng.ts'
+import { applyFestivalProgress, type FestivalSave } from './festival.ts'
 
 export type QuestKind = 'scan' | 'catch' | 'win' | 'trainer' | 'levelUp' | 'superHit'
 
@@ -81,10 +82,11 @@ export function questStatuses(player: { id: string; quests: QuestsSave }, day: s
 
 /** Advances today's quests on the player draft and automatically pays any newly completed rewards. */
 export function applyQuestProgress(
-  player: { id: string; coins: number; items: { capsule: number }; quests: QuestsSave },
+  player: { id: string; coins: number; items: { capsule: number }; quests: QuestsSave; festival?: FestivalSave },
   delta: QuestDelta,
   day: string,
 ): QuestReward | null {
+  applyFestivalProgress(player, delta, day)
   if (player.quests.day !== day) {
     player.quests = { day, progress: Array.from({ length: QUEST_COUNT }, () => 0) }
   }

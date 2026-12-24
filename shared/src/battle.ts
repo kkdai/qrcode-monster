@@ -82,6 +82,8 @@ export interface BattleState {
   kind: BattleKind
   /** Why capsules are refused, or null when the opponent can be captured. */
   captureBlock: 'not_wild' | 'already_caught' | 'storage_full' | null
+  /** The next capsule cannot fail: event players are not sent home empty-handed forever. */
+  sureCapture?: boolean
   /** Optional guardian battle rule. null preserves standard battle rules. */
   rule: RuleId | null
   /** Increments after every resolution, so a resent action never applies twice. */
@@ -176,12 +178,14 @@ export function createBattle(init: {
   kind: BattleKind
   teams: [TeamInit, TeamInit]
   captureBlock?: BattleState['captureBlock']
+  sureCapture?: boolean
   rule?: RuleId | null
   maxRounds?: number
 }): BattleState {
   return {
     kind: init.kind,
     captureBlock: init.kind === 'wild' ? (init.captureBlock ?? null) : 'not_wild',
+    ...(init.sureCapture ? { sureCapture: true } : {}),
     rule: init.rule ?? null,
     turn: 1,
     rounds: 0,
@@ -436,7 +440,8 @@ function useCommand(turn: Turn, side: Side, action: Action) {
     const wild = activeOf(state.teams[other(side)])
     const bonus = action.type === 'capsulePlus' ? CAPSULE_PLUS_MULTIPLIER : 1
     const chance = catchChance(wild.genome, wild.hp, statsOf(wild.genome, wild.level).hp, wild.ailment !== null, bonus)
-    const success = rng() < chance
+    // The roll is drawn either way so the rest of the battle's randomness does not shift.
+    const success = rng() < chance || state.sureCapture === true
     events.push({
       type: 'capture',
       success,

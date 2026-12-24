@@ -1,5 +1,7 @@
 import { randomInt as cryptoInt, randomUUID } from 'node:crypto'
 import {
+  EVENT_SURE_AFTER,
+  MAX_MONSTERS,
   PVP_LEVEL,
   RAID_DAILY_ATTEMPTS,
   RAID_ROUNDS,
@@ -8,6 +10,9 @@ import {
   createRng,
   dayOf,
   isPublicNameAllowed,
+  pruneEvents,
+  randomGenome,
+  withFamily,
   seasonRuleOfTimestamp,
   validateSeasonParty,
   weekIdOf,
@@ -26,7 +31,9 @@ import {
 import type { Config } from './config.ts'
 import { sameHash } from './auth.ts'
 import { cloneTeamFor, isBlockedBetween, settleCardAttack, settleCardDefense } from './cards.ts'
-import { planEncounter, resultFor, settleEncounter, type Encounter } from './encounters.ts'
+import { Events, eventGenome } from './events.ts'
+import { planEncounter, resultFor, settleEncounter, type Encounter, type Tally } from './encounters.ts'
+import { bonusOffer } from './routes.ts'
 import { GameError } from './errors.ts'
 import { resolveMutualFriend } from './friends.ts'
 import { markSeen, partyOf, publicPlayer, settlePvp } from './game.ts'
@@ -96,9 +103,12 @@ export class Hub {
   private readonly rng: () => Rng
   private readonly cardChallenges: (key: string) => boolean
   private readonly friendInvites: (key: string) => boolean
+  private readonly eventStarts: (key: string) => boolean
+  private readonly events: Events
   private readonly invites = new Map<string, PendingInvite>()
 
-  constructor(config: Config, store: Store, stats: Stats = noopStats, raid?: RaidCoordinator, season?: SeasonSettler) {
+  constructor(config: Config, store: Store, stats: Stats = noopStats, raid?: RaidCoordinator, events?: Events, season?: SeasonSettler) {
+    this.events = events ?? new Events(store, config.eventPublicKeys, config.now)
     this.config = config
     this.store = store
     this.stats = stats
@@ -107,6 +117,7 @@ export class Hub {
     const seeds = config.seed === null ? null : createRng(config.seed)
     this.rng = () => createRng(seeds ? seeds() * 2 ** 32 : cryptoInt(2 ** 32))
     this.cardChallenges = createLimiter(config.cardChallengePerHour, 3_600_000, config.now)
+    this.eventStarts = createLimiter(config.eventStartPerHour, 3_600_000, config.now)
     this.friendInvites = createLimiter(config.friendInvitePerMinute, 60_000, config.now)
   }
 
@@ -452,6 +463,8 @@ export class Hub {
     if (source.type === 'card') return this.startCardBattle(playerId, source.cardId)
     if (source.type === 'friend') return this.startFriendCloneBattle(playerId, source.handle)
     if (source.type === 'raid') return this.startRaidBattle(playerId)
+    if (source.type === 'event') return this.startEventBattle(playerId, source.pass)
+    if (source.type === 'bonus') return this.startBonusBattle(playerId, source.bonus)
     if (this.inBattle(playerId) || this.waiting.some((entry) => entry.playerId === playerId)) throw new GameError('busy')
     this.starting.add(playerId)
     try {
@@ -467,6 +480,101 @@ export class Hub {
         teams: [team, encounter.foe],
       })
       this.open([playerId, null], state, rng, (final) => this.settlePve(playerId, encounter, final))
+    } finally {
+      this.starting.delete(playerId)
+    }
+  }
+
+  private async startEventBattle(playerId: string, pass: string) {
+    await this.startSpecial(playerId, { type: 'event', pass }, async () => {
+      const event = await this.events.open(pass)
+      const now = this.config.now()
+      // The entry is what marks a participant, so the total needs no list of players.
+      const { player, joined } = await this.store.update(playerId, (draft) => {
+        pruneEvents(draft.events, now)
+        const joined = !draft.events[event.eventId]
+        draft.events[event.eventId] ??= { captures: 0, misses: 0, endsAt: event.endsAt }
+        // The organizer may have extended the event since this record was written.
+        draft.events[event.eventId]!.endsAt = event.endsAt
+        return { player: structuredClone(draft), joined }
+      })
+      if (joined) await this.store.addEventStats(event.eventId, { participants: 1 })
+      const progress = player.events[event.eventId]!
+      if (progress.captures >= event.limit) throw new GameError('event_used_up')
+      return {
+        player,
+        misses: progress.misses,
+        level: event.level,
+        genome: (rng) => eventGenome(event, rng),
+        eventId: event.eventId,
+        tally: (draft) => {
+          const record = (draft.events[event.eventId] ??= { captures: 0, misses: 0, endsAt: event.endsAt })
+          return {
+            open: () => record.captures < event.limit,
+            miss: () => void (record.misses += 1),
+            capture: () => {
+              record.captures += 1
+              record.misses = 0
+            },
+          }
+        },
+      }
+    })
+  }
+
+  private async startBonusBattle(playerId: string, bonus: string) {
+    await this.startSpecial(playerId, { type: 'bonus', bonus }, async () => {
+      const player = await this.snapshot(playerId)
+      const offer = await bonusOffer(this.store, player, bonus, this.config.now())
+      const highest = Math.max(...partyOf(player).map((monster) => monster.level))
+      return {
+        player,
+        misses: offer.misses,
+        level: Math.max(2, highest),
+        genome: (rng) => withFamily(randomGenome(rng), offer.element, offer.family),
+        tally: offer.tally,
+      }
+    })
+  }
+
+  /** An encounter that waits for the player until it is captured, and cannot be missed for ever. */
+  private async startSpecial(
+    playerId: string,
+    source: BattleSource,
+    prepare: () => Promise<{
+      player: PlayerSave
+      misses: number
+      level: number
+      genome(rng: Rng): string
+      eventId?: string
+      tally(draft: PlayerSave): Tally
+    }>,
+  ) {
+    if (this.inBattle(playerId) || this.waiting.some((entry) => entry.playerId === playerId)) throw new GameError('busy')
+    if (!this.eventStarts(playerId)) throw new GameError('rate_limited')
+    this.starting.add(playerId)
+    try {
+      const { player, misses, level, genome, eventId, tally } = await prepare()
+      if (Object.keys(player.monsters).length >= MAX_MONSTERS) throw new GameError('storage_full')
+      const team = teamFor(player, false)
+      if (team.members.every((member) => member.hp === 0)) throw new GameError('party_fainted')
+
+      const rng = this.rng()
+      const sureCapture = misses >= EVENT_SURE_AFTER
+      const lent = sureCapture && player.items.capsule + player.items.capsulePlus === 0
+      if (lent) team.items = { ...player.items, capsule: 1 }
+      const foe = { name: 'wild', ai: true, members: [{ id: 'wild', genome: genome(rng), level }] }
+      const encounter: Encounter = {
+        source,
+        kind: 'wild',
+        foe,
+        captureBlock: null,
+        rule: null,
+        sureCapture,
+        special: { lent, tally },
+      }
+      const state = createBattle({ kind: 'wild', captureBlock: null, sureCapture, teams: [team, foe] })
+      this.open([playerId, null], state, rng, (final) => this.settlePve(playerId, encounter, final, eventId))
     } finally {
       this.starting.delete(playerId)
     }
@@ -621,7 +729,7 @@ export class Hub {
     for (const id of seated) if (!this.connections.has(id)) room.disconnect(id)
   }
 
-  private async settlePve(playerId: string, encounter: Encounter, state: BattleState) {
+  private async settlePve(playerId: string, encounter: Encounter, state: BattleState, eventId?: string) {
     const now = this.config.now()
     const caughtId = randomUUID()
     const { rewards, player, activity } = await this.store.update(playerId, (draft) => ({
@@ -639,6 +747,11 @@ export class Hub {
       },
       now,
     )
+    if (eventId && rewards.caught !== null) {
+      await this.store
+        .addEventStats(eventId, { captures: 1 })
+        .catch((error) => console.error('failed to count an event capture', error))
+    }
     this.release(playerId)
     this.send(playerId, { type: 'battle.end', result: resultFor(state, 0), rewards, player })
   }

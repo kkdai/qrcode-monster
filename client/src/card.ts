@@ -10,6 +10,7 @@ import {
   type PublicCard,
 } from '@qrm/shared'
 import { getLanguage, t } from './i18n.ts'
+import { officialOrigins } from './origins.ts'
 import { SHARE_HEIGHT, SHARE_WIDTH, shareDisplayUrl, spriteBounds } from './share-card.ts'
 import { drawMonster, toImageData } from './sprites/monster.ts'
 import { SIZE } from './sprites/raster.ts'
@@ -19,6 +20,22 @@ import { wrapText } from './ui/wrap.ts'
 export type ParsedCard = { kind: 'valid'; cardId: string } | { kind: 'broken' } | { kind: 'none' }
 
 export const cardUrl = (cardId: string, origin = location.origin) => `${origin.replace(/\/$/, '')}/#card=${cardId}`
+
+/**
+ * The titles a card shows: at most two, the newest route first, then the season, the tower and the dex.
+ * Where two do not fit on one line, callers keep only the first.
+ */
+export function cardTitles(card: Pick<PublicCard, 'routeTitle' | 'seasonTitle' | 'heroTitle' | 'dexCount'>): string[] {
+  const lang = getLanguage()
+  return [
+    card.routeTitle?.[lang],
+    card.seasonTitle ? seasonTierDef(card.seasonTitle).title[lang] : null,
+    card.heroTitle ? t('heroTitle') : null,
+    dexTitleOf(card.dexCount)?.[lang],
+  ]
+    .filter((title): title is string => Boolean(title))
+    .slice(0, 2)
+}
 
 /** Reads `#card=...` from a URL hash. Returns null when the hash is not a trainer card link. */
 export function parseCardHash(hash: string): { kind: 'valid'; cardId: string } | { kind: 'broken' } | null {
@@ -32,7 +49,7 @@ export function parseCardHash(hash: string): { kind: 'valid'; cardId: string } |
  * Recognizes a scanned QR as a trainer card ONLY when it matches this site's origin.
  * Identical `#card=...` QR codes from any other domain fall through as normal wild QR codes.
  */
-export function parseCardScan(raw: string, currentOrigin = location.origin): ParsedCard {
+export function parseCardScan(raw: string, origins: string | string[] = officialOrigins()): ParsedCard {
   const text = raw.trim()
   let parsed: URL
   try {
@@ -40,7 +57,7 @@ export function parseCardScan(raw: string, currentOrigin = location.origin): Par
   } catch {
     return { kind: 'none' }
   }
-  if (parsed.origin !== currentOrigin) return { kind: 'none' }
+  if (![origins].flat().includes(parsed.origin)) return { kind: 'none' }
   if (parsed.pathname !== '/' && parsed.pathname !== '' && parsed.pathname !== '/index.html') return { kind: 'none' }
   const hash = parseCardHash(parsed.hash)
   return hash ?? { kind: 'none' }
@@ -145,17 +162,18 @@ export function renderTrainerCard(card: PublicCard, origin = location.origin): H
   ctx.font = `bold ${nameSize}px ${family}`
   ctx.fillText(displayName, SHARE_WIDTH / 2, headY + 20)
 
-  const titles: string[] = []
-  if (card.seasonTitle) titles.push(seasonTierDef(card.seasonTitle).title[lang])
-  if (card.heroTitle) titles.push(t('heroTitle'))
-  const dexTitle = dexTitleOf(card.dexCount)?.[lang]
-  if (dexTitle) titles.push(dexTitle)
+  const titles = cardTitles(card)
   if (titles.length > 0) {
-    const titleStr = titles.join(' ・ ')
-    const titleSize = fitFontSize(ctx, titleStr, headW - 48, 38, 26, family)
+    let titleStr = titles.join(' ・ ')
+    let titleSize = fitFontSize(ctx, titleStr, headW - 48, 38, 26, family)
+    ctx.font = `bold ${titleSize}px ${family}`
+    if (ctx.measureText(titleStr).width > headW - 48) {
+      titleStr = titles[0]!
+      titleSize = fitFontSize(ctx, titleStr, headW - 48, 38, 26, family)
+    }
     ctx.fillStyle = '#8a6400'
     ctx.font = `bold ${titleSize}px ${family}`
-    ctx.fillText(titleStr, SHARE_WIDTH / 2, headY + 96)
+    ctx.fillText(titleStr, SHARE_WIDTH / 2, headY + 96, headW - 48)
   }
 
   ctx.fillStyle = '#3f5f8a'

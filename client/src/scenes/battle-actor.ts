@@ -3,7 +3,7 @@ import { stageOf, statsOf, monsterName, type Ailment, type Buff, type Genome } f
 import { monsterTexture, raidBossTexture, shadowTexture } from '../art/monsters.ts'
 import { getLanguage, t } from '../i18n.ts'
 import { EXTRA, SAFE, type BaseScene } from '../ui/base.ts'
-import { bar, label, panel, wait, COLORS } from '../ui/widgets.ts'
+import { bar, label, panel, squeeze, wait, COLORS } from '../ui/widgets.ts'
 
 export interface ActorInfo {
   genome: Genome
@@ -118,8 +118,9 @@ export class Actor {
   }
 
   private draw(duration: number) {
-    this.name.setText(this.displayName)
     this.level.setText(this.info.raid ? t('raidBadge') : `Lv.${this.info.level}`)
+    this.name.setText(this.displayName)
+    squeeze(this.name, this.level.x - this.level.width - this.name.x - 2)
     this.gauge.set(this.info.hp / this.maxHp, duration)
     this.numbers.setVisible(this.layout.hud.numbers || Boolean(this.info.raid))
     this.numbers.setText(`${this.info.hp} / ${this.maxHp}`)

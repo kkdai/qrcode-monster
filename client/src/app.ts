@@ -6,10 +6,12 @@ import {
   type BackupResponse,
   type BattleSource,
   type CardResponse,
+  type ConfigResponse,
   type CreatePlayerResponse,
   type DexClaimResponse,
   type EmoteId,
   type ErrorCode,
+  type EventPreview,
   type FriendScanResponse,
   type FriendStatus,
   type FriendsResponse,
@@ -26,21 +28,30 @@ import {
   type ReleaseResponse,
   type ReportReason,
   type RestoreResponse,
+  type RoutesResponse,
+  type FestivalId,
   type SeasonClaimResponse,
   type SeasonResponse,
+  type FestivalResponse,
   type ServerMessage,
   type Side,
   type StarterId,
 } from '@qrm/shared'
 import { isBackupCard, isBackupSecret, parseBackupHash, randomSecret } from './backup.ts'
 import { parseCardHash } from './card.ts'
+import { parseEventHash, type ParsedEvent } from './event.ts'
 import { setLanguage } from './i18n.ts'
+import { setOfficialOrigins } from './origins.ts'
 import { ApiError, Link, api, type LinkState } from './net.ts'
 
 const TOKEN_KEY = 'qrm.token'
 const LANGUAGE_KEY = 'qrm.lang'
 const PENDING_RESTORE_KEY = 'qrm.pendingRestore'
 const CARD_KEY = 'qrm.incomingCard'
+const EVENT_KEY = 'qrm.event'
+
+/** An event link or scan that has not been played yet. `pass` outlives a rotating token. */
+export type IncomingEvent = { kind: 'valid'; token: string; pass?: string } | { kind: 'broken' }
 
 export type Notice = 'battleLost' | 'towerReset' | 'saveFailed' | 'missedWin' | 'missedLose' | 'missedDraw'
 const INVITE_KEY = 'qrm.invite'
@@ -89,6 +100,17 @@ class Queue<T> {
   }
 }
 
+function readEvent(): IncomingEvent | null {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(EVENT_KEY) ?? 'null') as Partial<{ kind: string; token: string; pass: string }> | null
+    if (stored?.kind === 'broken') return { kind: 'broken' }
+    if (stored?.kind !== 'valid' || typeof stored.token !== 'string') return null
+    return { kind: 'valid', token: stored.token, ...(typeof stored.pass === 'string' ? { pass: stored.pass } : {}) }
+  } catch {
+    return null
+  }
+}
+
 class App {
   game!: Phaser.Game
   player: PublicPlayer | null = null
@@ -112,6 +134,10 @@ class App {
   incomingBackup: { kind: 'valid'; card: string } | { kind: 'broken' } | null = null
   /** Public trainer card read from `#card=...` on load; survives intro for new players. */
   incomingCard: { kind: 'valid'; cardId: string } | { kind: 'broken' } | null = null
+  /** The festival the server last reported, so the town can dress up before the next answer. */
+  festivalId: FestivalId | null = null
+  private event: IncomingEvent | null = null
+  private peeking: Promise<unknown> | null = null
   /** Set when startup recovery finishes an interrupted restore, so the town prompts for a new card. */
   justRestored = false
   /** Set when a pending restore fails with `backup_invalid` on startup. */
@@ -124,16 +150,25 @@ class App {
   constructor() {
     const stored = localStorage.getItem(LANGUAGE_KEY) as Language | null
     setLanguage(stored && LANGUAGES.includes(stored) ? stored : 'zh-TW')
+    void api<ConfigResponse>('GET', '/api/config', null).then((config) => setOfficialOrigins(config.origins), () => {})
 
     const url = new URL(location.href)
     let dirty = false
-    const backup = parseBackupHash(url.hash)
+    const event = parseEventHash(url.hash)
+    if (event) {
+      this.setEvent(event)
+      url.hash = ''
+      dirty = true
+      // Fetches the pass at once: a new player is still minutes away from being able to start.
+      if (event.kind === 'valid') this.peeking = this.peekEvent(null).catch(() => {})
+    } else this.event = readEvent()
+    const backup = event ? null : parseBackupHash(url.hash)
     if (backup) {
       this.incomingBackup = backup
       url.hash = ''
       dirty = true
     } else {
-      const card = parseCardHash(url.hash)
+      const card = event ? null : parseCardHash(url.hash)
       if (card) {
         this.incomingCard = card
         sessionStorage.setItem(CARD_KEY, JSON.stringify(card))
@@ -166,6 +201,46 @@ class App {
       dirty = true
     }
     if (dirty) history.replaceState(null, '', url)
+  }
+
+  hasEvent(): boolean {
+    return this.event !== null
+  }
+
+  currentEvent() {
+    return this.event
+  }
+
+  setEvent(event: ParsedEvent) {
+    this.event = event
+    sessionStorage.setItem(EVENT_KEY, JSON.stringify(event))
+  }
+
+  clearEvent() {
+    this.event = null
+    sessionStorage.removeItem(EVENT_KEY)
+  }
+
+  /** Asks the server what the pending event is. Tries the pass first, so one scan counts once. */
+  async peekEvent(token = this.token): Promise<EventPreview> {
+    const first = this.peeking
+    this.peeking = null
+    await first
+    const event = this.event
+    if (event?.kind !== 'valid') throw new ApiError('event_invalid')
+    const ask = (body: object) => api<EventPreview>('POST', '/api/event/peek', token, body)
+    let preview: EventPreview
+    try {
+      preview = await ask(event.pass ? { pass: event.pass } : { token: event.token })
+    } catch (error) {
+      if (!event.pass || !(error instanceof ApiError) || error.code !== 'event_expired') throw error
+      preview = await ask({ token: event.token })
+    }
+    if (this.event === event) {
+      this.event = { ...event, pass: preview.pass }
+      sessionStorage.setItem(EVENT_KEY, JSON.stringify(this.event))
+    }
+    return preview
   }
 
   takeIncomingBackup() {
@@ -376,6 +451,16 @@ class App {
 
   async setAcceptInvites(acceptInvites: boolean): Promise<void> {
     await this.post('/api/friends/settings', { acceptInvites })
+  }
+
+  getRoutes(): Promise<RoutesResponse> {
+    return api<RoutesResponse>('GET', '/api/routes', this.token)
+  }
+
+  async getFestival(): Promise<FestivalResponse['festival']> {
+    const { festival } = await api<FestivalResponse>('GET', '/api/festival', this.token)
+    this.festivalId = festival?.id ?? null
+    return festival
   }
 
   async getRaid(): Promise<PublicRaidStatus> {

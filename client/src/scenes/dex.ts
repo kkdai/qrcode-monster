@@ -2,10 +2,13 @@ import {
   DEX_MILESTONES,
   ELEMENTS,
   FAMILIES_PER_ELEMENT,
-  FAMILY_NAMES,
+  THIRD_GENERATION,
+  TOTAL_EVENT_FAMILIES,
   TOTAL_FAMILIES,
   dexClaimableCount,
+  dexCounts,
   dexTitleOf,
+  familyAt,
   familyGenome,
   monsterName,
   speciesOf,
@@ -22,9 +25,9 @@ import { ApiError } from '../net.ts'
 import { BOTTOM, BaseScene, HEIGHT, SAFE, WIDTH } from '../ui/base.ts'
 import { say } from '../ui/dialog.ts'
 import { backdrop, fadeIn, goTo, header } from '../ui/screen.ts'
-import { COLORS, button, label, panel } from '../ui/widgets.ts'
+import { COLORS, button, label, panel, squeeze } from '../ui/widgets.ts'
 
-type Tab = 'family' | 'qr'
+type Tab = 'family' | 'event' | 'qr'
 
 interface DexData {
   tab?: Tab
@@ -48,7 +51,7 @@ const QR_GRID_Y = SAFE.top + 198
 const PAGER = BOTTOM - 56
 const QR_PER_PAGE = 3 * Math.max(1, Math.floor((PAGER - QR_GRID_Y) / 120))
 
-/** Family collection dex (default tab) and QR scan history tab. */
+/** Family collection dex (default tab), the event dex once one of those is owned, and the QR scan history. */
 export class DexScene extends BaseScene {
   private tab: Tab = 'family'
   private element: Element = 'fire'
@@ -64,20 +67,27 @@ export class DexScene extends BaseScene {
     backdrop(this, 0x6b2f4a, 0x2a1020)
     header(this, t('dex'), () => goTo(this, 'town'))
 
-    this.tab = data?.tab === 'qr' ? 'qr' : 'family'
+    const hasEvent = dexCounts(app.player!.families).event > 0
+    this.tab = data?.tab === 'qr' ? 'qr' : data?.tab === 'event' && hasEvent ? 'event' : 'family'
     this.element = data?.element && ELEMENTS.includes(data.element) ? data.element : 'fire'
     this.page = data?.page ?? 0
     this.claiming = false
 
     this.buildSummary()
     this.buildTabs()
-    if (this.tab === 'family') this.buildFamilyGrid()
-    else this.buildQrLog()
+    if (this.tab === 'qr') this.buildQrLog()
+    else this.buildFamilyGrid()
   }
 
   private buildSummary() {
     const player = app.player!
-    const count = Object.keys(player.families).length
+    const counts = dexCounts(player.families)
+    // Event families have no title or milestones: the number is all there is to say.
+    if (this.tab === 'event') {
+      label(this, 12, SUMMARY_Y + 2, `${counts.event}/${TOTAL_EVENT_FAMILIES}`, { size: 16, color: 0xffffff })
+      return
+    }
+    const count = counts.base
     const title = dexTitleOf(count)?.[getLanguage()]
     const claimable = dexClaimableCount(count, player.dexClaimed)
     const heading = title ? `${count}/${TOTAL_FAMILIES}　${title}` : `${count}/${TOTAL_FAMILIES}`
@@ -117,41 +127,38 @@ export class DexScene extends BaseScene {
   }
 
   private buildTabs() {
-    button(this, {
-      id: 'tab-family',
-      x: 8,
-      y: TAB_Y,
-      w: 168,
-      h: 48,
-      size: 14,
-      text: t('dexTabFamily'),
-      fill: this.tab === 'family' ? COLORS.gold : COLORS.panel,
-      onPress: () => {
-        if (this.tab !== 'family') this.scene.restart({ tab: 'family', element: this.element })
-      },
+    const { event } = dexCounts(app.player!.families)
+    const tabs: Array<[Tab, string]> = [['family', t('dexTabFamily')]]
+    if (event > 0) tabs.push(['event', t('dexTabEvent', { n: event, total: TOTAL_EVENT_FAMILIES })])
+    tabs.push(['qr', t('dexTabQr')])
+    const w = (WIDTH - 16 - (tabs.length - 1) * 8) / tabs.length
+    tabs.forEach(([tab, text], i) => {
+      button(this, {
+        id: `tab-${tab}`,
+        x: 8 + i * (w + 8),
+        y: TAB_Y,
+        w,
+        h: 48,
+        size: 14,
+        text,
+        fill: this.tab === tab ? COLORS.gold : COLORS.panel,
+        onPress: () => {
+          if (this.tab !== tab) this.scene.restart({ tab, element: this.element, page: 0 })
+        },
+      })
     })
-    button(this, {
-      id: 'tab-qr',
-      x: 184,
-      y: TAB_Y,
-      w: 168,
-      h: 48,
-      size: 14,
-      text: t('dexTabQr'),
-      fill: this.tab === 'qr' ? COLORS.gold : COLORS.panel,
-      onPress: () => {
-        if (this.tab !== 'qr') this.scene.restart({ tab: 'qr', element: this.element, page: 0 })
-      },
-    })
+  }
+
+  /** The family numbers an element shows on the current tab. */
+  private familiesShown(element: Element): number[] {
+    const [first, count] = this.tab === 'event' ? [FAMILIES_PER_ELEMENT, THIRD_GENERATION[element].length] : [0, FAMILIES_PER_ELEMENT]
+    return Array.from({ length: count }, (_, i) => first + i)
   }
 
   private buildFamilyGrid() {
     const families = app.player!.families
     ELEMENTS.forEach((element, i) => {
-      let owned = 0
-      for (let f = 0; f < FAMILIES_PER_ELEMENT; f++) {
-        if (families[`${element}-${f}` as FamilyKey]) owned += 1
-      }
+      const owned = this.familiesShown(element).filter((f) => families[`${element}-${f}` as FamilyKey]).length
       const active = element === this.element
       const style = ELEMENT_FILL[element]
       button(this, {
@@ -165,22 +172,23 @@ export class DexScene extends BaseScene {
         fill: active ? style.fill : COLORS.panel,
         color: active ? style.text : COLORS.ink,
         onPress: () => {
-          if (element !== this.element) this.scene.restart({ tab: 'family', element })
+          if (element !== this.element) this.scene.restart({ tab: this.tab, element })
         },
       })
     })
 
     const language = getLanguage()
     const elName = t(`element_${this.element}`)
-    for (let index = 0; index < FAMILIES_PER_ELEMENT; index++) {
-      const col = index % 4
-      const row = Math.floor(index / 4)
+    this.familiesShown(this.element).forEach((index, at) => {
+      const col = at % 4
+      const row = Math.floor(at / 4)
       const x = 8 + col * 87
       const y = FAMILY_GRID_Y + row * 100
       const key = `${this.element}-${index}` as FamilyKey
       const reached = families[key]
       const genome = familyGenome(this.element, index)
-      const name = reached ? FAMILY_NAMES[this.element][index]!.names[0][language] : t('dexUnknownElement', { el: elName })
+      const hidden = this.tab === 'event' ? t('dexEventOnly') : t('dexUnknownElement', { el: elName })
+      const name = reached ? familyAt(this.element, index).names[0][language] : hidden
 
       const cell = button(this, {
         id: `fam-${index}`,
@@ -198,8 +206,8 @@ export class DexScene extends BaseScene {
         align: 'center',
         wrap: 75,
       })
-      cell.container.add([monster, caption])
-    }
+      cell.container.add([monster, squeeze(caption, 83, 30)])
+    })
   }
 
   private showFamilyDetail(element: Element, index: number, reached: Stage | undefined) {
@@ -215,10 +223,10 @@ export class DexScene extends BaseScene {
 
     const genome = familyGenome(element, index)
     const language = getLanguage()
-    const names = FAMILY_NAMES[element][index]!.names
+    const names = familyAt(element, index).names
     const status = reached ? t('dexCaughtMark') : t('dexUncaughtMark')
     track(
-      label(this, WIDTH / 2, top + 14, `${t(`element_${element}`)} #${index + 1}　${status}`, {
+      label(this, WIDTH / 2, top + 14, `${t(`element_${element}`)} #${(index % FAMILIES_PER_ELEMENT) + 1}　${status}`, {
         size: 16,
         align: 'center',
       }).setDepth(82),
@@ -235,14 +243,13 @@ export class DexScene extends BaseScene {
       const sprite = track(this.add.image(colX + 50, colY + 82, monsterTexture(this, genome, stage)).setScale(1.5).setDepth(83))
       if (!unlocked) sprite.setTintFill(0x2a2440)
       const stageName = unlocked ? names[stage - 1]![language] : t('unknown')
-      track(
-        label(this, colX + 50, colY + 134, stageName, {
-          size: 14,
-          color: unlocked ? COLORS.ink : 0x6a6080,
-          align: 'center',
-          wrap: 90,
-        }).setDepth(83),
-      )
+      const caption = label(this, colX + 50, colY + 134, stageName, {
+        size: 14,
+        color: unlocked ? COLORS.ink : 0x6a6080,
+        align: 'center',
+        wrap: 90,
+      })
+      track(squeeze(caption, 94).setDepth(83))
       if (i < 2) {
         track(label(this, colX + 105, colY + 82, '›', { size: 18, color: 0x5a5078, align: 'center' }).setOrigin(0.5).setDepth(83))
       }
@@ -309,6 +316,6 @@ export class DexScene extends BaseScene {
     const cell = button(this, { id: `dex-${i}`, x, y, w: 112, h: 114, onPress: () => void say(this, info) })
     const monster = monsterImage(this, 56, 82, genome, 1, 2)
     if (!caught) monster.setTintFill(0x2a2440)
-    cell.container.add([monster, label(this, 56, 86, name, { size: 12, align: 'center' })])
+    cell.container.add([monster, squeeze(label(this, 56, 86, name, { size: 12, align: 'center' }), 110)])
   }
 }

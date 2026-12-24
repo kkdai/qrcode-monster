@@ -1,11 +1,10 @@
 import {
   MAX_FRIENDS,
   TOTAL_FAMILIES,
-  dexTitleOf,
   formatCardName,
-  seasonTierDef,
   type PublicFriend,
 } from '@qrm/shared'
+import { cardTitles } from '../card.ts'
 import { app } from '../app.ts'
 import { monsterImage } from '../art/monsters.ts'
 import { sound } from '../audio.ts'
@@ -197,14 +196,11 @@ export class FriendsScene extends BaseScene {
         const dexLbl = label(this, WIDTH - 20, cardY + 11, dexLine, { size: 14, color: 0x3f5f8a, align: 'right' })
         this.parts.push(nameLbl, dexLbl)
 
-        const titles: string[] = []
-        if (friend.seasonTitle) titles.push(seasonTierDef(friend.seasonTitle).title[lang])
-        if (friend.heroTitle) titles.push(t('heroTitle'))
-        const dexTitle = dexTitleOf(friend.dexCount)?.[lang]
-        if (dexTitle) titles.push(dexTitle)
+        const titles = cardTitles(friend)
         if (titles.length > 0) {
           const titleLbl = label(this, 20, cardY + 32, '', { size: 14, color: 0x8a6400 })
-          fitSingleLine(titleLbl, titles.join(' ・ '), WIDTH - 44)
+          titleLbl.setText(titles.join(' ・ '))
+          if (titleLbl.width > WIDTH - 44) fitSingleLine(titleLbl, titles[0]!, WIDTH - 44)
           this.parts.push(titleLbl)
         } else if (friend.paused) {
           this.parts.push(label(this, 20, cardY + 32, t('friendPausedTag'), { size: 14, color: 0x6a6080 }))

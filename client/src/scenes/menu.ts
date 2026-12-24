@@ -1,4 +1,4 @@
-import { dexTitleOf } from '@qrm/shared'
+import { dexCounts, dexTitleOf } from '@qrm/shared'
 import { app } from '../app.ts'
 import { monsterImage, shadowTexture } from '../art/monsters.ts'
 import { heroTitle } from '../hero.ts'
@@ -28,7 +28,7 @@ export class MenuScene extends BaseScene {
     const top = SAFE.top + 68
     // Both kinds of title get their own labelled line under the summary, so neither hides the other.
     const hero = heroTitle(player)
-    const dex = dexTitleOf(Object.keys(player.families).length)?.[getLanguage()]
+    const dex = dexTitleOf(dexCounts(player.families).base)?.[getLanguage()]
     const titles = [hero ? t('heroTitleLine', { title: hero }) : null, dex ? t('dexTitleLine', { title: dex }) : null].filter((line): line is string => line !== null)
     const extra = titles.length * 24
     panel(this, 12, top, WIDTH - 24, 176 + extra)
@@ -93,6 +93,30 @@ export class MenuScene extends BaseScene {
       fill: 0xdcf0ff,
       text: t('friendsMenuBtn', { n: player.friends.count }),
       onPress: () => goTo(this, 'friends'),
+    })
+
+    button(this, {
+      id: 'routes',
+      x: 24,
+      y: top + 400 + extra,
+      w: (WIDTH - 54) / 2,
+      h: 48,
+      size: 14,
+      fill: 0xd8f0e0,
+      text: t('routesTitle'),
+      onPress: () => goTo(this, 'routes'),
+    })
+
+    button(this, {
+      id: 'festival',
+      x: WIDTH / 2 + 3,
+      y: top + 400 + extra,
+      w: (WIDTH - 54) / 2,
+      h: 48,
+      size: 14,
+      fill: 0xffe0d0,
+      text: t('festivalTitle'),
+      onPress: () => goTo(this, 'festival'),
     })
 
     const backupButton = button(this, {

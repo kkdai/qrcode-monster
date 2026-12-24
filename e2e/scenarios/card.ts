@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import jsQR from 'jsqr'
 import { PNG } from 'pngjs'
-import { STARTERS, statsOf } from '../../shared/src/index.ts'
+import { FAMILIES_PER_ELEMENT, STARTERS, familyGenome, statsOf } from '../../shared/src/index.ts'
 import { newPlayer, save, scanText } from '../actions.ts'
 import { SCREENSHOTS, type Game, type Viewport } from '../driver.ts'
 import { VIEWS, scenario } from '../harness.ts'
@@ -64,7 +64,8 @@ await scenario(async ({ url, dataDir, step, open }) => {
   const seededParty = [
     { id: stored.party[0] as string, genome: STARTERS.fire, level: 25 },
     { id: 'party-water', genome: STARTERS.water, level: 28 },
-    { id: 'party-wood', genome: STARTERS.wood, level: 32 },
+    // An event monster, so the card page and the card image both draw one.
+    { id: 'party-wood', genome: familyGenome('wood', FAMILIES_PER_ELEMENT), level: 32 },
   ]
   for (const m of seededParty) {
     stored.monsters[m.id] = { id: m.id, genome: m.genome, level: m.level, exp: 0, hp: statsOf(m.genome, m.level).hp, caughtAt: 1 }

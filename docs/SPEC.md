@@ -66,7 +66,7 @@ v1 的 React client 與 JS server 全部移除，不保留相容層，也不搬�
 只存無法推導的資料。種族、屬性、稀有度、外觀、能力值、招式、進化階段、特性全由 `genome` 與 `level` 推導。
 
 ```ts
-type Genome = string            // 64 個小寫 hex
+type Genome = string            // 64 個小寫 hex；活動怪獸（只由伺服器發出）後面多固定的 `g3`
 interface MonsterSave { id: string; genome: Genome; level: number; exp: number; hp: number; nickname?: string; locked?: boolean; caughtAt: number; gear?: GearId; moves?: MoveId[] }
 interface PartyPreset { name: string; ids: string[] }
 interface PlayerSave {
@@ -121,6 +121,22 @@ interface PlayerSave {
 - 第一世代的家族共用 18 種體型，靠部件與王者裝飾區分。第二世代每個家族有自己的體型。
 - 加入第二世代後，約一半的 QR 會遇到新家族。初始怪獸、已公開的範例 QR，以及當時玩家持有的怪獸維持原樣。
 - 既有家族的順序與數量不可更動。再擴充時新增世代。
+
+#### 第三世代：活動家族（`third.ts`）
+
+主題是台灣的城市與節日，每屬性 8 個家族（編號 16–23，鍵為 `fire-16`…`wood-23`）。32 個家族都已畫好，但還沒有任何取得方法。
+
+- genome 為 64 hex 加後綴 `g3`（`isMonsterGenome` 認兩種）。掃描入口只用 `isGenome`，所以 QR 與玩家送來的 genome 都不可能是活動怪獸。家族由第 7 byte `% 8` 決定；能力、稀有度、招式、特性與一般怪獸同規則。
+- 不計入 64 家族的進度、里程碑與稱號（`dexCounts`）。玩家擁有第一隻後，圖鑑多一個「活動圖鑑 n/32」分頁，未收服的只顯示剪影與「活動限定」；這個分頁上方只顯示 n/32，沒有里程碑與稱號。
+
+| 屬性 | 活動家族（第一階名稱） |
+|---|---|
+| 火 | 祈光燈、酥酥丁、熱便當、噗噗仔、盤盤煙、米香砰、小蒸籠、酥月丸 |
+| 水 | 小花傘、啪嗒鞋、撈魚盆、小水塔、小划舟、小肉粽、剉冰球、夾腳仔 |
+| 電 | 霓閃閃、小電箱、小車廂、小站牌、捲捲門、小路燈、小郵筒、夾夾樂 |
+| 木 | 榕鬚仔、小棕苗、窗花盆、小柚丸、小鴿籠、小竹簍、小石獅、小蓮蓬 |
+
+過長的怪獸名稱在圖鑑格子、圖鑑卡片、掃描記錄與戰鬥 HUD 改用 12px（`squeeze`），其餘維持 14px。
 
 ### 等級
 
@@ -201,10 +217,49 @@ Lv.20 覺醒，由 `genome` 第 31 byte（其他推導都沒用到）`% 12` 決�
 | 已掃過的 QR | 未捕捉可再挑戰。已捕捉則成為訓練對手，不可再捕捉。每個 QR 每天一次。 |
 | 草叢 | 小鎮每步 12% 遇敵，等級 2 到 6；區域草叢依區間等級（70% 主屬性），稀有度最高 rare，可捕捉。 |
 | 訓練家 | 小鎮 3 位（Lv.5／10／18）與四個區域各 3 位訓練家＋1 位守護者。區域未開放不可挑戰。首勝有獎金，守護者首勝較高。 |
+| 官方活動 QR | 見下節。怪獸由伺服器決定，收服規則同野生怪。 |
 | PvP | 房號或快速配對。雙方等級統一為 25，HP 全滿，戰後不影響存檔 HP。特性有效；裝備無效、不套用自選招式、沒有第五招（`createBattle` 統一處理）。 |
 
 全隊倒下時送回治療所並補滿，損失 10% 金幣，不會失去怪獸。
 每日計數以 Asia/Taipei 日期計算，由伺服器判定。
+
+### 官方活動 QR
+
+- 內容是 `<本站 origin>/#event=<token>`。token 為 base64url：版本 1、kid、8 bytes eventId、（輪替活動）4 bytes 時段序號、Ed25519 簽章，共 99 或 104 字元。簽章內容前面固定加 `qrm:event:v1\n`。放在 `#` 後面，不會進伺服器 log。
+- 只有官方網址的 `#event=` 才當活動 QR；其他網域照一般 QR。官方網址＝目前網址＋`OFFICIAL_ORIGINS`（逗號分隔，經 `GET /api/config` 給客戶端；Cloud Run 有兩個網址時把另一個填進去），名片與備份的判斷用同一份；沒設定時備份連結不限網域。本站的活動 QR 壞掉或被改過會說明原因，絕不退回當一般 QR。
+- 活動資料：三語言名稱、開始／結束時間、每人收服上限、出現的家族與權重、等級、停用、是否輪替。genome 由伺服器亂數產生，活動家族加 `g3`；客戶端不能指定。
+- `POST /api/event/peek` 驗章後回傳活動資訊與 10 分鐘有效的 `pass`；`battle.start` 用 `event{pass}`，開打時再檢查停用、時間、次數。未登入也能 peek，輪替 QR 才不會在建角色時過期。伺服器重啟後舊 pass 失效，客戶端改用 token 重問。
+- **次數＝可收服幾隻**：只有收服成功扣次數，在結算時檢查並扣，兩台裝置不會超過。逃走、斷線什麼都不記；打完但沒收服記一次失手。累計 3 次失手後，下一次丟封印框必定成功，沒有就借一個（沒用掉會收回）。每人每小時最多開 30 場（`EVENT_START_PER_HOUR`）。
+- 拒絕原因：`event_invalid`、`event_expired`、`event_not_started`、`event_ended`、`event_disabled`、`event_used_up`（另有 `storage_full`、`party_fainted`、`rate_limited`）。
+- 輪替 QR 每 30 秒一個時段，接受前後各一個時段。
+- 進度存在玩家存檔 `events`（最多 20 筆，結束超過 30 天的在下次開打時清掉，讓延長活動不會重算次數），不回傳客戶端。活動只記總數（掃描人次、參加人數、收服數），沒有玩家名單。
+- 金鑰：伺服器只要公鑰 `EVENT_PUBLIC_KEYS="kid:公鑰,kid:公鑰:off"`（`:off` 停用），沒設定時遊戲照常、活動 QR 一律不正確。私鑰只有發行工具從 `EVENT_SIGNING_KEY` 讀，放 Secret Manager，不進 repo、不上伺服器。
+- 活動頁列出可能遇到的家族剪影（收服過的顯示彩色）；不能玩時顯示空狀態圖與返回鍵。
+- 發行工具 `npm run event -- keygen|create|list|disable|qr`，預設用本機 FileStore，加 `--project` 才碰 Firestore。`qr` 產生可列印的 SVG／PNG；輪替活動則持續更新 `live.html` 給現場螢幕。
+
+**威脅模型**：簽章防偽造與竄改（不能自己做活動 QR、改 eventId 或時段）。它**不**防拍照轉傳：靜態 QR 的照片任何人、任何地點都能用；輪替 QR 只把可用時間縮到約一分鐘，拿到照片的人可在一分鐘內換到 10 分鐘的 pass，pass 也沒有綁定玩家。防線是每人收服上限、活動期間與停用開關。私鑰外洩時停用該 kid 並換新鑰匙。
+
+### 活動管理頁（只在本機開）
+
+- `npm run admin` 在操作者電腦啟動，只聽 127.0.0.1；遊戲伺服器沒有任何管理 API。預設用本機 FileStore，`--project` 才用操作者自己的 Google Cloud 權限讀寫 Firestore（此時 `--origin` 必填），畫面頂端標示「線上」，每次改動都要再確認（API 要帶專案名稱）。
+- 一次性 token 放在網址 `#` 後，每個 API 請求以 `Authorization` 帶上；檢查 `Host`、`Origin`，不開 CORS。私鑰從 `--key` 檔案或 `EVENT_SIGNING_KEY` 讀，只留在本機程序。
+- 只顯示活動與路線的總數。管理端用到的 Store 型別不含任何玩家存檔操作。
+- 已開始的活動只能停用或延長（結束 30 天內）。操作紀錄（時間、動作、對象 ID）附加寫入 `admin-log/`（Firestore `adminLog`），頁面顯示最近 100 筆。
+
+### 集章路線
+
+- 路線（`routes/`）＝5–10 個活動 QR：`routeId`、三語言名稱、各站名稱與 `eventId`、起訖時間、完成稱號、指定的一個怪獸家族。
+- 已登入者 peek 到任一站的活動 QR 就蓋章（不需收服，收服次數用完也算），同站只蓋一次，不限順序、不收 GPS。`peek` 回傳 `stamps`，畫面先播蓋章動畫。
+- 走完得永久稱號（存檔 `titles`，上限 100）與一次保證相遇：`battle.start` 用 `bonus{bonus: routeId}`，收服為止；跑掉不記，打完沒收服累計 3 次後必中。路線結束後未領的相遇仍保留。
+- 進度在存檔 `routes`（最多 20 筆；已結束且沒有可領的清掉）。重送不重複蓋章、給稱號或計數。統計只有各站蓋章數與完成人數。
+- 名片（名片圖、名片頁、好友列表）最多顯示 2 個稱號，順序：最近取得的路線、對戰季、滿塔、圖鑑；並排放不下的地方只留第一個。
+- 發行工具 `npm run event -- route create|list|qr`，`qr` 一次輸出整條路線的可列印 QR（輪替活動不能列印）。
+
+### 節日活動
+
+- 資料表在 `shared/src/festival.ts`（和對戰季的 `season.ts` 無關，存檔欄位是 `festival`）：春節（前後 7 天）、中元（前後 7 天）、中秋（前 9 後 4 天）、耶誕（12/18–12/31），以台北日期判定。農曆節日明列 2027–2030，來源寫在該檔註解；之後的年份要補表。
+- 每季：小鎮屋簷換裝（純裝飾、不影響碰撞）、3 個限定委託（勝場、收服、掃描、升級，整季累計，新手第一天就能做）、3–4 句故事、完成後指定主打家族的相遇（`bonus{bonus: 'festival'}`，規則同路線，檔期結束過期）。隔年同季重新可取得。沒有倒數或錯過懲罰。
+- 時間只看伺服器（`GET /api/festival`）。測試用 `TEST_NOW`（ISO 時間）只在非 production 生效；非 production 要用同一台伺服器送客戶端檔案時設 `SERVE_CLIENT=1`。
 
 ### 每日委託與家族圖鑑
 
@@ -266,7 +321,7 @@ Lv.20 覺醒，由 `genome` 第 31 byte（其他推導都沒用到）`% 12` 決�
 | Scan | 相機預覽加動態定位框、選擇圖片、手動輸入文字、範例 QR（自動辨識備份卡並進入還原流程） |
 | Battle | 敵右上、我左下、雙方血條、我方能量、訊息框、2×2 指令選單、招式選單顯示屬性、威力、能量與剋制提示；即時 PvP 提供 8 個原創像素表情貼（3 秒冷卻）與靜音對方切換 |
 | Party | 隊伍 3 格與倉庫預覽，查看詳細（含特性名稱與說明，未滿 20 級顯示「Lv.20 覺醒」預告）、鎖定、換位、命名、放生（顯示碎片與限制；史詩／傳說二次確認）、分享 1080×1350 怪獸卡 PNG（收服／進化後亦提供一次點擊可略過的分享選擇；圖上 QR 僅指向遊戲首頁，不含原始 QR 或 genome），並可進入「隊伍組合」（3 組命名／儲存／清空／一鍵套用）與「倉庫管理」（屬性／稀有度／未鎖定篩選、排序、120 隻流暢捲動、像素碎片條、詳細頁特性預覽與最多 20 隻批次放生）。舊玩家進地圖時分次說明特性與裝備（每次進地圖最多一則，只記在本機） |
-| Dex | 「家族」（預設，四屬性 64 格、三階段詳細、稱號與里程碑領獎）與「QR 紀錄」雙分頁 |
+| Dex | 「家族」（預設，四屬性 64 格、三階段詳細、稱號與里程碑領獎）與「QR 紀錄」雙分頁；擁有活動怪獸後中間多「活動圖鑑」分頁 |
 | Quests | 三張每日委託卡、進度條、全完成獎勵與台北午夜倒數 |
 | Shop | 商品、持有數、金幣 |
 | Gear | 一頁 4 件、共 10 件裝備：效果、成本、差額、持有數；有指定怪獸時可裝上與拆下 |
@@ -308,11 +363,13 @@ REST（除建立外需 `Authorization: Bearer <id>.<secret>`）：
 | POST | `/api/dex/claim` | 領取所有已達成而未領的家族圖鑑里程碑 |
 | POST / GET | `/api/card`、`/api/card/rotate`、`/api/card/pause`、`/api/card/defense/ack`、`/api/card/unblock-all`、`/api/cards/:cardId`、`/api/cards/:cardId/report`、`/api/cards/:cardId/block`、`/api/cards/:cardId/friend` | 訓練家名片發卡、換卡、暫停、防守通知扣除確認、解除全部封鎖、公開查詢、固定原因檢舉、雙向封鎖（同步移除好友）與掃名片加好友 |
 | GET / POST | `/api/friends`、`/api/friends/settings`、`/api/friends/:handle/remove` | 好友清單與待對方掃你列表、接收邀請開關、移除好友 |
+| POST | `/api/event/peek` `{token}` 或 `{pass}` | 驗證活動 QR，回活動資訊與 `pass`（可不登入） |
+| GET | `/api/config`（免登入）、`/api/routes`、`/api/festival` | 官方網址清單、集章路線與稱號、目前節日 |
 | GET / POST | `/api/raid`、`/api/raid/claim` | 每週巨獸共用狀態查詢與一次領取獎勵 |
 
 WebSocket `/ws`：
 
-- 客戶端：`auth`、`battle.start`（`scan{genome}`、`grass`、`trainer{id}`、`card{cardId}`、`friend{handle}`、`raid`）、`pvp.create`、`pvp.join{code}`、`pvp.quick`、`pvp.cancel`、`battle.action{battleId, turn, action}`、`battle.emote{battleId, emote}`、`friend.invite{handle}`、`friend.inviteAccept{inviteId}`、`friend.inviteDecline{inviteId}`。
+- 客戶端：`auth`、`battle.start`（`scan{genome}`、`grass`、`trainer{id}`、`card{cardId}`、`friend{handle}`、`raid`、`event{pass}`、`bonus{bonus}`）、`pvp.create`、`pvp.join{code}`、`pvp.quick`、`pvp.cancel`、`battle.action{battleId, turn, action}`、`battle.emote{battleId, emote}`、`friend.invite{handle}`、`friend.inviteAccept{inviteId}`、`friend.inviteDecline{inviteId}`。
 - 伺服器：`ready`、`pvp.waiting{code}`、`battle.state{view}`、`battle.turn{events, view}`、`battle.end{result, rewards, player}`、`battle.emote{battleId, side, emote}`、`friend.invite{inviteId, fromName, fallbackCode, ttlMs}`、`friend.inviteExpired{inviteId}`、`error{code}`。
 
 規則：

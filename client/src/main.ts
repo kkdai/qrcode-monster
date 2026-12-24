@@ -6,6 +6,7 @@ import { BattleScene } from './scenes/battle.ts'
 import { BootScene } from './scenes/boot.ts'
 import { CardViewScene } from './scenes/card-view.ts'
 import { DexScene } from './scenes/dex.ts'
+import { EventScene } from './scenes/event.ts'
 import { FriendsScene } from './scenes/friends.ts'
 import { GearScene } from './scenes/gear.ts'
 import { IntroScene } from './scenes/intro.ts'
@@ -17,6 +18,8 @@ import { PartyScene } from './scenes/party.ts'
 import { PresetsScene } from './scenes/presets.ts'
 import { QuestsScene } from './scenes/quests.ts'
 import { RaidScene } from './scenes/raid.ts'
+import { RoutesScene } from './scenes/routes.ts'
+import { FestivalScene } from './scenes/festival.ts'
 import { ScanScene } from './scenes/scan.ts'
 import { ShopScene } from './scenes/shop.ts'
 import { StorageScene } from './scenes/storage.ts'
@@ -37,7 +40,7 @@ app.game = new Phaser.Game({
   backgroundColor: '#14121f',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   input: { keyboard: false },
-  scene: [BootScene, TitleScene, IntroScene, TownScene, MenuScene, RaidScene, MyCardScene, FriendsScene, CardViewScene, BackupScene, ScanScene, BattleScene, PartyScene, PresetsScene, StorageScene, GearScene, DexScene, QuestsScene, ShopScene, LobbyScene, OverlayScene],
+  scene: [BootScene, TitleScene, IntroScene, TownScene, MenuScene, RaidScene, RoutesScene, FestivalScene, MyCardScene, FriendsScene, CardViewScene, EventScene, BackupScene, ScanScene, BattleScene, PartyScene, PresetsScene, StorageScene, GearScene, DexScene, QuestsScene, ShopScene, LobbyScene, OverlayScene],
 })
 
 app.onBattleFound = () => {

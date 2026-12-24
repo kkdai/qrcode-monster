@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -166,7 +167,12 @@ try {
   console.log('smoke passed')
 } finally {
   for (const socket of sockets) socket.terminate()
-  server.kill()
+  // The server writes on its way out; removing the folder under it fails with ENOTEMPTY.
+  if (server.exitCode === null && server.signalCode === null) {
+    const exited = once(server, 'exit')
+    server.kill()
+    await exited
+  }
   await rm(dataDir, { recursive: true, force: true })
 }
 

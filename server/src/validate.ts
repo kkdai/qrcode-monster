@@ -2,6 +2,8 @@ import {
   GEARS,
   ITEM_PRICES,
   LOADOUT_SIZE,
+  EVENT_ID_PATTERN,
+  EVENT_TOKEN_PATTERN,
   MAX_BATCH_RELEASE,
   MOVES,
   PRESET_COUNT,
@@ -185,6 +187,14 @@ export function parseFriendsQuery(query: Record<string, unknown>): { tab: Friend
   return { tab, page, pageSize }
 }
 
+/** Exactly one of the token from the QR or the pass handed out for it. */
+export function parseEventPeek(body: unknown): { token: string } | { pass: string } {
+  const { token, pass } = fields(body)
+  if (typeof pass === 'string' && pass.length <= 64) return { pass }
+  if (typeof token !== 'string' || !EVENT_TOKEN_PATTERN.test(token)) throw new GameError('event_invalid')
+  return { token }
+}
+
 const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/
 const CARD_PATTERN = /^([0-9a-f]{32})\.([A-Za-z0-9_-]{43})$/
 
@@ -235,6 +245,12 @@ function parseSource(value: unknown): BattleSource {
     return { type: 'friend', handle: source.handle }
   }
   if (source.type === 'raid') return { type: 'raid' }
+  if (source.type === 'bonus') {
+    const bonus = text(source.bonus, 16)
+    if (bonus !== 'festival' && !EVENT_ID_PATTERN.test(bonus)) throw new GameError('bad_request')
+    return { type: 'bonus', bonus }
+  }
+  if (source.type === 'event') return { type: 'event', pass: text(source.pass, 64) }
   throw new GameError('bad_request')
 }
 

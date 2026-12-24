@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Config } from './config.ts'
+import { Events } from './events.ts'
 import { createHttp } from './http.ts'
 import { Hub } from './hub.ts'
 import { RaidCoordinator } from './raid.ts'
@@ -19,9 +20,10 @@ const STATS_CLOSE_MS = 2500
 export async function startServer(config: Config, store: Store = openStore(config), stats?: Stats) {
   const tracker = stats ?? new DailyStatsTracker({ store, flushMs: config.statsFlushMs, now: config.now })
   const raid = new RaidCoordinator({ store, flushMs: config.raidFlushMs, now: config.now })
+  const events = new Events(store, config.eventPublicKeys, config.now)
   const season = new SeasonSettler(store)
-  const hub = new Hub(config, store, tracker, raid, season)
-  const server = createServer(createHttp(config, store, hub, tracker, raid, season))
+  const hub = new Hub(config, store, tracker, raid, events, season)
+  const server = createServer(createHttp(config, store, hub, tracker, raid, events, season))
   const closeSockets = attachWebSocket(server, config, store, hub)
   await new Promise<void>((done) => server.listen(config.port, done))
   return {

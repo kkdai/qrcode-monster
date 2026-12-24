@@ -1,8 +1,8 @@
-import { TOTAL_FAMILIES, dayOf, dexTitleOf, formatCardName, seasonTierDef, type PublicCard } from '@qrm/shared'
+import { TOTAL_FAMILIES, dayOf, formatCardName, type PublicCard } from '@qrm/shared'
 import { app } from '../app.ts'
 import { monsterImage } from '../art/monsters.ts'
 import { sound } from '../audio.ts'
-import { cardUrl, renderTrainerCard } from '../card.ts'
+import { cardTitles, cardUrl, renderTrainerCard } from '../card.ts'
 import { errorText, getLanguage, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
 import { BOTTOM, BaseScene, SAFE, WIDTH } from '../ui/base.ts'
@@ -84,11 +84,7 @@ export class MyCardScene extends BaseScene {
     curY += nameLbl.height + 4
 
     const extraLabels: Phaser.GameObjects.Text[] = []
-    const titles: string[] = []
-    if (card.seasonTitle) titles.push(seasonTierDef(card.seasonTitle).title[lang])
-    if (card.heroTitle) titles.push(t('heroTitle'))
-    const dexTitle = dexTitleOf(card.dexCount)?.[lang]
-    if (dexTitle) titles.push(dexTitle)
+    const titles = cardTitles(card)
     if (titles.length > 0) {
       const titleLbl = label(this, 22, curY, titles.join(' ・ '), { size: 14, color: 0x8a6400, wrap: WIDTH - 44 }).setDepth(1)
       extraLabels.push(titleLbl)

@@ -1,3 +1,4 @@
+import type { Localized } from './family.ts'
 import type { Genome } from './genome.ts'
 import type { CardFrameId, SeasonTierId } from './season.ts'
 
@@ -80,6 +81,8 @@ export interface PublicCard {
   fallbackCode: string
   dexCount: number
   heroTitle: boolean
+  /** The most recently earned stamp route title. */
+  routeTitle?: Localized | null
   seasonTitle?: SeasonTierId | null
   frame?: CardFrameId
   party: CardMonster[]

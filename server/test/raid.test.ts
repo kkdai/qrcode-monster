@@ -185,6 +185,16 @@ describe('weekly raid titan', () => {
       deleteCard: (c) => fileStore.deleteCard(c),
       addReport: (r) => fileStore.addReport(r),
       listReports: () => fileStore.listReports(),
+      getEvent: (id) => fileStore.getEvent(id),
+      putEvent: (e) => fileStore.putEvent(e),
+      listEvents: () => fileStore.listEvents(),
+      addEventStats: (id, d) => fileStore.addEventStats(id, d),
+      getEventStats: (id) => fileStore.getEventStats(id),
+      getRoute: (id) => fileStore.getRoute(id),
+      putRoute: (r) => fileStore.putRoute(r),
+      listRoutes: () => fileStore.listRoutes(),
+      addRouteStats: (id, d) => fileStore.addRouteStats(id, d),
+      getRouteStats: (id) => fileStore.getRouteStats(id),
       getRaid: (w) => fileStore.getRaid(w),
       async applyRaidBatch(w, m, e, n) {
         if (failMode === 'before-write') throw new Error('disk unavailable')

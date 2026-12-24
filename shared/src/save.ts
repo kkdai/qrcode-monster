@@ -1,3 +1,6 @@
+import { EVENT_ID_PATTERN, pruneEvents, type EventProgress } from './event.ts'
+import { MAX_ROUTE_STOPS, MAX_ROUTE_TITLES, pruneRoutes, type RouteProgress, type RouteTitle } from './route.ts'
+import type { FestivalSave } from './festival.ts'
 import {
   MAX_BLOCKED_PLAYERS,
   emptyCardSave,
@@ -34,11 +37,11 @@ import {
   type SeasonRewardSnapshot,
 } from './season.ts'
 import { GEAR_IDS, type GearId } from './gear.ts'
-import { isGenome, type Genome } from './genome.ts'
+import { isMonsterGenome, type Genome } from './genome.ts'
 import { isLoadout, type MoveId } from './moves.ts'
 import { QUEST_COUNT, type QuestsSave } from './quests.ts'
 import { TOWER_FLOORS, marksOf } from './regions.ts'
-import { familyKeyOf, stageOf, type Element, type FamilyKey, type Stage } from './species.ts'
+import { familyKeyOf, isEventFamily, stageOf, type Element, type FamilyKey, type Stage } from './species.ts'
 import { PRESET_COUNT, type PartyPreset, type Shards } from './storage.ts'
 
 // Present in every supported runtime, but not part of the ES lib this package compiles against.
@@ -124,12 +127,20 @@ export interface PlayerSave {
   card: PlayerCardSave
   friends: PlayerFriendsSave
   raid: PlayerRaidSave
+  /** Progress in events still running, keyed by eventId. Internal only. */
+  events: Record<string, EventProgress>
+  /** The ranked battle season. */
   season: PlayerSeasonSave
+  /** The running festival's quests; unrelated to the battle season. */
+  festival: FestivalSave
+  /** Stamp routes in progress, keyed by routeId. */
+  routes: Record<string, RouteProgress>
+  titles: RouteTitle[]
   pvp: { wins: number; losses: number }
   createdAt: number
 }
 
-export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash' | 'lastSeenDay' | 'card' | 'friends' | 'raid' | 'season'> & {
+export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash' | 'lastSeenDay' | 'card' | 'friends' | 'raid' | 'events' | 'season'> & {
   hasBackup: boolean
   card: PublicCardState
   friends: PublicFriendsState
@@ -142,6 +153,13 @@ export function recordFamily(player: Pick<PlayerSave, 'families'>, genome: Genom
   const key = familyKeyOf(genome)
   const current = player.families[key]
   if (!current || stage > current) player.families[key] = stage
+}
+
+/** How many families count towards the base dex and, separately, the event dex. */
+export function dexCounts(families: PlayerSave['families']): { base: number; event: number } {
+  const keys = Object.keys(families) as FamilyKey[]
+  const event = keys.filter(isEventFamily).length
+  return { base: keys.length - event, event }
 }
 
 /** Highest unlocked dex title derived from collected family count, or null below the first milestone. */
@@ -257,7 +275,7 @@ export function upgradeSave(raw: unknown): PlayerSave {
       if (!GEAR_IDS.includes(record.gear as GearId)) delete record.gear
       const { genome, level, moves } = record
       const usable =
-        typeof genome === 'string' && isGenome(genome) && typeof level === 'number' && Array.isArray(moves) && isLoadout(genome, level, moves as MoveId[])
+        isMonsterGenome(genome) && typeof level === 'number' && Array.isArray(moves) && isLoadout(genome, level, moves as MoveId[])
       if (!usable) delete record.moves
     }
   }
@@ -318,6 +336,44 @@ export function upgradeSave(raw: unknown): PlayerSave {
       byDefender: normalizePairMap(rawAtk.byDefender),
     },
   }
+
+  const events: Record<string, EventProgress> = {}
+  if (copy.events && typeof copy.events === 'object' && !Array.isArray(copy.events)) {
+    for (const [id, value] of Object.entries(copy.events as Record<string, unknown>)) {
+      if (!EVENT_ID_PATTERN.test(id) || !value || typeof value !== 'object') continue
+      const record = value as Record<string, unknown>
+      events[id] = { captures: nonNegInt(record.captures), misses: nonNegInt(record.misses), endsAt: nonNegInt(record.endsAt) }
+    }
+    pruneEvents(events, 0)
+  }
+
+  const rawFestival = (copy.festival ?? {}) as unknown as Partial<Record<string, unknown>>
+  const festival: FestivalSave = {
+    key: typeof rawFestival.key === 'string' ? rawFestival.key : '',
+    progress: [0, 1, 2].map((index) => nonNegInt(Array.isArray(rawFestival.progress) ? rawFestival.progress[index] : 0)),
+    misses: nonNegInt(rawFestival.misses),
+    claimed: rawFestival.claimed === true,
+  }
+
+  const routes: Record<string, RouteProgress> = {}
+  if (copy.routes && typeof copy.routes === 'object' && !Array.isArray(copy.routes)) {
+    for (const [id, value] of Object.entries(copy.routes as Record<string, unknown>)) {
+      if (!EVENT_ID_PATTERN.test(id) || !value || typeof value !== 'object') continue
+      const record = value as Record<string, unknown>
+      const stamps = Array.isArray(record.stamps) ? record.stamps : []
+      routes[id] = {
+        stamps: [...new Set(stamps.filter((stamp): stamp is string => typeof stamp === 'string' && EVENT_ID_PATTERN.test(stamp)))].slice(0, MAX_ROUTE_STOPS),
+        endsAt: nonNegInt(record.endsAt),
+        completed: record.completed === true,
+        misses: nonNegInt(record.misses),
+        claimed: record.claimed === true,
+      }
+    }
+    pruneRoutes(routes, 0)
+  }
+  const titles = (Array.isArray(copy.titles) ? copy.titles : [])
+    .filter((entry) => entry && typeof entry.routeId === 'string' && entry.title)
+    .slice(-MAX_ROUTE_TITLES)
 
   const rawFriends =
     copy.friends && typeof copy.friends === 'object' && !Array.isArray(copy.friends)
@@ -473,7 +529,11 @@ export function upgradeSave(raw: unknown): PlayerSave {
     card,
     friends,
     raid,
+    events,
     season,
+    festival,
+    routes,
+    titles,
   }
 }
 

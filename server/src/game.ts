@@ -17,8 +17,10 @@ import {
   emptyItems,
   emptyPresets,
   emptyRaidSave,
+  emptyFestivalSave,
   emptySeasonSave,
   emptyShards,
+  dexCounts,
   familyKeyOf,
   gearOwned,
   gearShortfall,
@@ -84,13 +86,17 @@ export function newPlayer(init: {
     card: emptyCardSave(),
     friends: emptyFriendsSave(),
     raid: emptyRaidSave(),
+    events: {},
     season: emptySeasonSave(),
+    festival: emptyFestivalSave(),
+    routes: {},
+    titles: [],
     pvp: { wins: 0, losses: 0 },
     createdAt: init.now,
   }
 }
 
-export function publicPlayer({ tokenHash: _secret, backupHash, lastSeenDay: _seen, card, friends, raid, season, ...player }: PlayerSave): PublicPlayer {
+export function publicPlayer({ tokenHash: _secret, backupHash, lastSeenDay: _seen, card, friends, raid, season, events: _events, ...player }: PlayerSave): PublicPlayer {
   return {
     ...player,
     card: publicCardState(card),
@@ -271,7 +277,7 @@ export function applyPreset(player: PlayerSave, slot: number): { missing: number
 }
 
 export function claimDexMilestones(player: PlayerSave): { claimed: number; coins: number; capsules: number } {
-  const count = Object.keys(player.families).length
+  const count = dexCounts(player.families).base
   const eligible = DEX_MILESTONES.filter((milestone) => count >= milestone.count).length
   if (eligible <= player.dexClaimed) throw new GameError('bad_request')
   let coins = 0

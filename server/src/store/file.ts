@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { isCardId, upgradeSave, type PlayerSave, type RaidDamageEntry, type RaidWeekRecord } from '@qrm/shared'
+import { EVENT_ID_PATTERN, emptyEventStats, isCardId, upgradeSave, type EventStats, type GameEvent, type GameRoute, type PlayerSave, type RaidDamageEntry, type RaidWeekRecord } from '@qrm/shared'
 import { GameError } from '../errors.ts'
 import {
   STAT_FIELDS,
@@ -13,13 +13,17 @@ import {
   normalizeRaidRecord,
   normalizeStats,
   serializeRaidRecord,
+  type AdminLogEntry,
+  type AdminLogStore,
   type CardReport,
   type DailyStats,
   type StatsDelta,
   type Store,
 } from './types.ts'
 
-export class FileStore implements Store {
+type DataFolder = 'events' | 'event-stats' | 'routes' | 'route-stats'
+
+export class FileStore implements Store, AdminLogStore {
   private readonly dir: string
   private readonly queues = new Map<string, Promise<unknown>>()
 
@@ -190,6 +194,107 @@ export class FileStore implements Store {
       }
     }
     return reports
+  }
+
+  async addAdminLog(entry: AdminLogEntry): Promise<void> {
+    const dir = join(this.dir, 'admin-log')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, `${String(entry.time).padStart(15, '0')}-${randomUUID()}.json`), JSON.stringify(entry), { flag: 'wx' })
+  }
+
+  async listAdminLog(limit: number): Promise<AdminLogEntry[]> {
+    const dir = join(this.dir, 'admin-log')
+    let names: string[]
+    try {
+      names = await readdir(dir)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
+    }
+    const newest = names.filter((name) => name.endsWith('.json')).sort().reverse().slice(0, limit)
+    return Promise.all(newest.map(async (name) => JSON.parse(await readFile(join(dir, name), 'utf8')) as AdminLogEntry))
+  }
+
+  private eventPath(folder: DataFolder, eventId: string) {
+    if (!EVENT_ID_PATTERN.test(eventId)) throw new GameError('bad_request')
+    return join(this.dir, folder, `${eventId}.json`)
+  }
+
+  private async readEventFile<T>(folder: DataFolder, eventId: string): Promise<T | null> {
+    try {
+      return JSON.parse(await readFile(this.eventPath(folder, eventId), 'utf8')) as T
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    }
+  }
+
+  private async writeEventFile(folder: DataFolder, eventId: string, value: object) {
+    const file = this.eventPath(folder, eventId)
+    await mkdir(join(this.dir, folder), { recursive: true })
+    const temp = `${file}.${randomUUID()}.tmp`
+    await writeFile(temp, JSON.stringify(value))
+    await rename(temp, file)
+  }
+
+  async getEvent(eventId: string): Promise<GameEvent | null> {
+    return EVENT_ID_PATTERN.test(eventId) ? this.readEventFile('events', eventId) : null
+  }
+
+  putEvent(event: GameEvent): Promise<void> {
+    return this.writeEventFile('events', event.eventId, event)
+  }
+
+  private async listDataFiles<T>(folder: DataFolder): Promise<T[]> {
+    let names: string[]
+    try {
+      names = await readdir(join(this.dir, folder))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
+    }
+    const found = await Promise.all(names.filter((name) => name.endsWith('.json')).map((name) => this.readEventFile<T>(folder, name.slice(0, -5))))
+    return found.filter((entry) => entry !== null)
+  }
+
+  listEvents(): Promise<GameEvent[]> {
+    return this.listDataFiles('events')
+  }
+
+  async getRoute(routeId: string): Promise<GameRoute | null> {
+    return EVENT_ID_PATTERN.test(routeId) ? this.readEventFile('routes', routeId) : null
+  }
+
+  putRoute(route: GameRoute): Promise<void> {
+    return this.writeEventFile('routes', route.routeId, route)
+  }
+
+  listRoutes(): Promise<GameRoute[]> {
+    return this.listDataFiles('routes')
+  }
+
+  addRouteStats(routeId: string, delta: Record<string, number>): Promise<void> {
+    return this.enqueue(`route:${routeId}`, async () => {
+      const current = await this.getRouteStats(routeId)
+      for (const [field, value] of Object.entries(delta)) current[field] = (current[field] ?? 0) + value
+      await this.writeEventFile('route-stats', routeId, current)
+    })
+  }
+
+  async getRouteStats(routeId: string): Promise<Record<string, number>> {
+    return (await this.readEventFile<Record<string, number>>('route-stats', routeId)) ?? {}
+  }
+
+  addEventStats(eventId: string, delta: Partial<EventStats>): Promise<void> {
+    return this.enqueue(`event:${eventId}`, async () => {
+      const current = await this.getEventStats(eventId)
+      for (const [field, value] of Object.entries(delta)) current[field as keyof EventStats] += value
+      await this.writeEventFile('event-stats', eventId, current)
+    })
+  }
+
+  async getEventStats(eventId: string): Promise<EventStats> {
+    return { ...emptyEventStats(), ...(await this.readEventFile<Partial<EventStats>>('event-stats', eventId)) }
   }
 
   async getRaid(weekId: string): Promise<RaidWeekRecord | null> {

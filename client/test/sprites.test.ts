@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { ELEMENTS, FAMILIES_PER_ELEMENT, FAMILY_NAMES, familyGenome, withFamily, type Genome, type Stage } from '../../shared/src/index.ts'
+import { ELEMENTS, FAMILIES_PER_ELEMENT, FAMILY_NAMES, THIRD_GENERATION, familyGenome, withFamily, type Genome, type Stage } from '../../shared/src/index.ts'
 import { drawMonster } from '../src/sprites/monster.ts'
 import { SIZE } from '../src/sprites/raster.ts'
 
 const byte = (value: number) => value.toString(16).padStart(2, '0')
 
+/** Every family number of an element, event ones included. */
+const familiesOf = (element: (typeof ELEMENTS)[number]) =>
+  Array.from({ length: FAMILY_NAMES[element].length + THIRD_GENERATION[element].length }, (_, family) => family)
+
 /** Every family, with the other bytes varied by `variant`. */
 const genomes: Genome[] = ELEMENTS.flatMap((element) =>
-  FAMILY_NAMES[element].flatMap((_, family) =>
+  familiesOf(element).flatMap((family) =>
     [1, 2, 3].map((variant) => {
       const rest = Array.from({ length: 32 }, (_, i) => byte((variant * 53 + i * 29 + family * 7) % 256))
       return withFamily(rest.join(''), element, family)
@@ -41,13 +45,45 @@ describe('monster sprites', () => {
     }
   })
 
-  it('leaves at least 4px padding inside the dex detail stage card for all 64 families at stage 3', () => {
+  it('gives every event family its own silhouette, growing with each stage', () => {
+    const outline = (genome: Genome, stage: Stage) => drawMonster(genome, stage).pixels.map((color) => (color >= 0 ? 1 : 0))
+    const area = (mask: Int32Array) => mask.reduce((sum, on) => sum + on, 0)
+    const all = ELEMENTS.flatMap((element) => familiesOf(element).map((family) => familyGenome(element, family)))
+    const events = ELEMENTS.flatMap((element) =>
+      THIRD_GENERATION[element].map((_, i) => familyGenome(element, FAMILIES_PER_ELEMENT + i)),
+    )
+    for (const genome of events) {
+      const [one, two, three] = stages.map((stage) => area(outline(genome, stage)))
+      expect(two, genome.slice(0, 16)).toBeGreaterThan(one! * 1.2)
+      expect(three, genome.slice(0, 16)).toBeGreaterThan(two! * 1.05)
+    }
+    for (const stage of stages) {
+      const masks = all.map((genome) => [genome, outline(genome, stage)] as const)
+      for (const genome of events) {
+        const mine = outline(genome, stage)
+        for (const [other, mask] of masks) {
+          if (other === genome) continue
+          // Pixels covered by one silhouette and not the other, as a share of what either covers.
+          // The first two generations share body plans and go far lower, so only event families are held to this.
+          let differ = 0
+          let either = 0
+          mine.forEach((on, at) => {
+            differ += on ^ mask[at]!
+            either += on | mask[at]!
+          })
+          expect(differ / either, `${genome.slice(0, 16)} vs ${other.slice(0, 16)} at stage ${stage}`).toBeGreaterThan(0.1)
+        }
+      }
+    }
+  })
+
+  it('leaves at least 4px padding inside the dex detail stage card for every family at stage 3', () => {
     const innerWidth = 100 - 8 // 100px card minus 4px border on each side
     const scale = 1.5
     const halfCanvas = (SIZE * scale) / 2
     const centerX = innerWidth / 2
     for (const element of ELEMENTS) {
-      for (let i = 0; i < FAMILIES_PER_ELEMENT; i++) {
+      for (const i of familiesOf(element)) {
         const { pixels } = drawMonster(familyGenome(element, i), 3, false)
         let minX = SIZE
         let maxX = -1

@@ -1,5 +1,8 @@
 import {
   RAID_MAX_TRACKED_PLAYERS,
+  type EventStats,
+  type GameEvent,
+  type GameRoute,
   type PlayerSave,
   type RaidDamageEntry,
   type RaidWeekRecord,
@@ -57,6 +60,20 @@ export interface CardReport {
   createdAt: number
 }
 
+/** One organizer action. Never holds keys or tokens. */
+export interface AdminLogEntry {
+  time: number
+  action: 'create-event' | 'update-event' | 'extend-event' | 'disable-event' | 'create-route' | 'export-qr'
+  targetId: string
+}
+
+/** Only the local admin tool writes and reads this; the game server never does. */
+export interface AdminLogStore {
+  addAdminLog(entry: AdminLogEntry): Promise<void>
+  /** Newest first. */
+  listAdminLog(limit: number): Promise<AdminLogEntry[]>
+}
+
 export interface Store {
   create(player: PlayerSave): Promise<void>
   get(id: string): Promise<PlayerSave | null>
@@ -79,6 +96,18 @@ export interface Store {
   addReport(report: CardReport): Promise<void>
   /** Reads all stored abuse reports for read-only moderation tooling. */
   listReports(): Promise<CardReport[]>
+  getEvent(eventId: string): Promise<GameEvent | null>
+  putEvent(event: GameEvent): Promise<void>
+  listEvents(): Promise<GameEvent[]>
+  /** Atomically adds to an event's totals. */
+  addEventStats(eventId: string, delta: Partial<EventStats>): Promise<void>
+  getEventStats(eventId: string): Promise<EventStats>
+  getRoute(routeId: string): Promise<GameRoute | null>
+  putRoute(route: GameRoute): Promise<void>
+  listRoutes(): Promise<GameRoute[]>
+  /** Totals only: stamps per stop (keyed by eventId) and `done` for completions. */
+  addRouteStats(routeId: string, delta: Record<string, number>): Promise<void>
+  getRouteStats(routeId: string): Promise<Record<string, number>>
   /** Reads one weekly raid titan record, or null when that week has no record yet. */
   getRaid(weekId: string): Promise<RaidWeekRecord | null>
   /** Atomically applies a deduplicated batch of raid damage entries for one week. */
