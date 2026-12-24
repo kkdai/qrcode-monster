@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { app } from '../app.ts'
 import { BaseScene, HEIGHT, WIDTH } from './base.ts'
 
 /**
@@ -11,6 +12,7 @@ export function installTestHooks(game: Phaser.Game) {
   Object.assign(window, {
     qrm: {
       scene: () => active().map((scene) => scene.scene.key).join(','),
+      linkState: () => app.linkState,
       texts: () => {
         const shown = (object: Phaser.GameObjects.GameObject): string[] => {
           if ('visible' in object && !object.visible) return []

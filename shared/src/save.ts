@@ -21,6 +21,7 @@ export interface MonsterSave {
 export interface PlayerSave {
   id: string
   tokenHash: string
+  backupHash?: string
   name: string
   coins: number
   items: Record<ItemId, number>
@@ -33,7 +34,7 @@ export interface PlayerSave {
   createdAt: number
 }
 
-export type PublicPlayer = Omit<PlayerSave, 'tokenHash'>
+export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash'> & { hasBackup: boolean }
 
 export const STARTERS = {
   fire: '0000000f0f0f0f000001a3c5e7092b4d6f8192a3b4c5d6e7f8091a2b3c4d5e6f',

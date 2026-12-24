@@ -1,20 +1,24 @@
 import type Phaser from 'phaser'
 import {
   LANGUAGES,
+  type BackupResponse,
   type BattleSource,
   type CreatePlayerResponse,
   type ErrorCode,
   type Language,
   type PlayerResponse,
   type PublicPlayer,
+  type RestoreResponse,
   type ServerMessage,
   type StarterId,
 } from '@qrm/shared'
+import { isBackupCard, isBackupSecret, parseBackupHash, randomSecret } from './backup.ts'
 import { setLanguage } from './i18n.ts'
 import { ApiError, Link, api, type LinkState } from './net.ts'
 
 const TOKEN_KEY = 'qrm.token'
 const LANGUAGE_KEY = 'qrm.lang'
+const PENDING_RESTORE_KEY = 'qrm.pendingRestore'
 
 export type Notice = 'battleLost' | 'saveFailed' | 'missedWin' | 'missedLose' | 'missedDraw'
 const INVITE_KEY = 'qrm.invite'
@@ -80,21 +84,108 @@ class App {
   onLobby: (problem?: ErrorCode | 'network') => void = () => {}
   /** Room code from a share link, kept until it is joined, even across the intro or a reload. */
   invite: string | null = sessionStorage.getItem(INVITE_KEY)
+  /** Backup card read from `#backup=...` on load; kept only in memory and stripped from the URL. */
+  incomingBackup: { kind: 'valid'; card: string } | { kind: 'broken' } | null = null
+  /** Set when startup recovery finishes an interrupted restore, so the town prompts for a new card. */
+  justRestored = false
+  /** Set when a pending restore fails with `backup_invalid` on startup. */
+  pendingRestoreFailed = false
 
   constructor() {
     const stored = localStorage.getItem(LANGUAGE_KEY) as Language | null
     setLanguage(stored && LANGUAGES.includes(stored) ? stored : 'zh-TW')
 
     const url = new URL(location.href)
-    const room = url.searchParams.get('room')?.trim().toUpperCase()
-    if (room === undefined) return
-    if (/^[A-Z0-9]{5}$/.test(room)) {
-      this.invite = room
-      sessionStorage.setItem(INVITE_KEY, room)
+    let dirty = false
+    const backup = parseBackupHash(url.hash)
+    if (backup) {
+      this.incomingBackup = backup
+      url.hash = ''
+      dirty = true
     }
-    // A later reload must not try the same room again.
-    url.searchParams.delete('room')
-    history.replaceState(null, '', url)
+    const room = url.searchParams.get('room')?.trim().toUpperCase()
+    if (room !== undefined) {
+      if (/^[A-Z0-9]{5}$/.test(room)) {
+        this.invite = room
+        sessionStorage.setItem(INVITE_KEY, room)
+      }
+      // A later reload must not try the same room again.
+      url.searchParams.delete('room')
+      dirty = true
+    }
+    if (dirty) history.replaceState(null, '', url)
+  }
+
+  takeIncomingBackup() {
+    const backup = this.incomingBackup
+    this.incomingBackup = null
+    return backup
+  }
+
+  hasPendingRestore(): boolean {
+    return this.readPendingRestore() !== null
+  }
+
+  discardPendingRestore() {
+    localStorage.removeItem(PENDING_RESTORE_KEY)
+  }
+
+  private readPendingRestore(): { card: string; secret: string } | null {
+    const raw = localStorage.getItem(PENDING_RESTORE_KEY)
+    if (!raw) return null
+    try {
+      const parsed = JSON.parse(raw) as { card?: unknown; secret?: unknown }
+      if (typeof parsed.card === 'string' && typeof parsed.secret === 'string' && isBackupCard(parsed.card) && isBackupSecret(parsed.secret)) {
+        return { card: parsed.card, secret: parsed.secret }
+      }
+    } catch {
+      // Corrupt entry: discard it.
+    }
+    localStorage.removeItem(PENDING_RESTORE_KEY)
+    return null
+  }
+
+  async createBackup(): Promise<string> {
+    const { card, player } = await api<BackupResponse>('POST', '/api/backup', this.token)
+    this.player = player
+    return card
+  }
+
+  /** Persists `{ card, secret }` before sending so a lost response can retry with the same secret. */
+  async restore(card: string, existingSecret?: string): Promise<void> {
+    const secret = existingSecret ?? randomSecret()
+    localStorage.setItem(PENDING_RESTORE_KEY, JSON.stringify({ card, secret }))
+    try {
+      const { token, player } = await api<RestoreResponse>('POST', '/api/restore', null, { card, secret })
+      localStorage.removeItem(PENDING_RESTORE_KEY)
+      localStorage.setItem(TOKEN_KEY, token)
+      this.token = token
+      this.player = player
+      this.inBattle = false
+      this.battle.clear()
+      this.lobby = { waiting: null, offered: false }
+      this.linkState = 'online'
+      this.connect()
+    } catch (error) {
+      if (error instanceof ApiError && (error.code === 'backup_invalid' || error.code === 'bad_request')) {
+        localStorage.removeItem(PENDING_RESTORE_KEY)
+      }
+      throw error
+    }
+  }
+
+  async finishPendingRestore(): Promise<'restored' | 'invalid' | 'none'> {
+    const pending = this.readPendingRestore()
+    if (!pending) return 'none'
+    try {
+      await this.restore(pending.card, pending.secret)
+      return 'restored'
+    } catch (error) {
+      if (error instanceof ApiError && (error.code === 'backup_invalid' || error.code === 'bad_request')) {
+        return 'invalid'
+      }
+      throw error
+    }
   }
 
   takeInvite(): string | null {
@@ -126,12 +217,16 @@ class App {
     return true
   }
 
-  async register(name: string, starter: StarterId) {
+  async register(name: string, starter: StarterId): Promise<'created' | 'restored'> {
+    // Finish any interrupted restore first so a lost response never strands the player's old save.
+    const pending = await this.finishPendingRestore()
+    if (pending === 'restored') return 'restored'
     const { token, player } = await api<CreatePlayerResponse>('POST', '/api/players', null, { name, starter })
     localStorage.setItem(TOKEN_KEY, token)
     this.token = token
     this.player = player
     this.connect()
+    return 'created'
   }
 
   async refresh() {

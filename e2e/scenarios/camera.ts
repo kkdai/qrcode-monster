@@ -78,11 +78,12 @@ await scenario(async ({ url, step, work, server, open }) => {
     await scanText(game, 'restart')
     await game.waitFor('fight')
     await server.stop()
-    await page.waitForTimeout(700)
+    await game.sees(/重新連線/)
     await game.shot('30-disconnected')
     // Refused connections are logged by the browser itself while the server is down.
     const before = errors.length
     await server.start()
+    await game.waitOnline()
     await game.waitScene('town')
     await game.waitFor('next')
     await page.waitForTimeout(900)

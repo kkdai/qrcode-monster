@@ -69,7 +69,7 @@ v1 的 React client 與 JS server 全部移除，不保留相容層，也不搬�
 type Genome = string            // 64 個小寫 hex
 interface MonsterSave { id: string; genome: Genome; level: number; exp: number; hp: number; nickname?: string; caughtAt: number }
 interface PlayerSave {
-  id: string; tokenHash: string; name: string; coins: number
+  id: string; tokenHash: string; backupHash?: string; name: string; coins: number
   items: { potion: number; capsule: number }
   party: string[]                         // 1 到 3 隻，首位先上場
   monsters: Record<string, MonsterSave>   // 上限 120
@@ -159,10 +159,12 @@ interface PlayerSave {
 
 | 場景 | 內容 |
 |---|---|
-| Title | 動態背景、標誌、開始或繼續、語言切換 |
+| Title | 動態背景、標誌、開始或繼續、未登入時提供備份卡還原入口、語言切換 |
 | Intro | 博士對話，取名，三選一初始怪獸並看得到能力與屬性 |
-| Town | 走動地圖：治療所、商店、對戰塔、草叢、3 位訓練家、NPC。有碰撞、轉向、走路動畫、鏡頭跟隨。左下虛擬方向鍵，右下 A 鍵，中央明顯的「掃描」鍵 |
-| Scan | 相機預覽加動態定位框、選擇圖片、手動輸入文字、範例 QR |
+| Town | 走動地圖：治療所、商店、對戰塔、草叢、3 位訓練家、NPC。有碰撞、轉向、走路動畫、鏡頭跟隨。左上名字按鈕開啟選單，左下虛擬方向鍵，右下 A 鍵，中央明顯的「掃描」鍵 |
+| Menu | 玩家名字、金幣、怪獸數、對戰勝敗、備份狀態與備份卡入口 |
+| Backup | 備份卡說明與警語、產生含 QR（`#backup=`）的 PNG 卡片、分享或下載與長按儲存 |
+| Scan | 相機預覽加動態定位框、選擇圖片、手動輸入文字、範例 QR（自動辨識備份卡並進入還原流程） |
 | Battle | 敵右上、我左下、雙方血條、我方能量、訊息框、2×2 指令選單、招式選單顯示屬性、威力、能量與剋制提示 |
 | Party | 隊伍 3 格與倉庫，查看詳細、換位、命名、放生（要確認，至少保留 1 隻） |
 | Dex | 已遇見與捕捉的 QR 怪獸，未捕捉顯示剪影 |
@@ -194,7 +196,9 @@ REST（除建立外需 `Authorization: Bearer <id>.<secret>`）：
 |---|---|---|
 | GET | `/api/health` | 健康檢查 |
 | POST | `/api/players` `{name, starter}` | 建立訪客，回傳 token 與存檔 |
-| GET | `/api/me` | 讀取存檔 |
+| GET | `/api/me` | 讀取存檔（公開格式含 `hasBackup`，不含 hash） |
+| POST | `/api/backup` | 產生一次性備份碼（取代舊碼），回傳 `{card, player}` |
+| POST | `/api/restore` `{card, secret}` | 免登入以備份碼換發新 token 並踢除舊連線（同 `secret` 可安全重送；每 IP 獨立限速） |
 | POST | `/api/heal`、`/api/shop` `{item, qty}`、`/api/party` `{ids}` | 小鎮操作 |
 | POST | `/api/monsters/:id/nickname`、`/api/monsters/:id/release` | 怪獸管理 |
 
@@ -236,6 +240,6 @@ token secret 為 32 bytes 亂數，伺服器只存 SHA-256。每 IP 限制建立
 
 ## 10. POC 不做
 
-帳號登入與跨裝置轉移、交易、排行榜、公會、付費、推播、多區域、水平擴充。
+帳號登入、交易、排行榜、公會、付費、推播、多區域、水平擴充。
 
-已知限制：玩家能自行產生 QR 尋找傳說怪。POC 只用每日上限減緩，正式版可加入地點或活動簽章 QR。訪客 token 存在瀏覽器，清除網站資料就會失去進度。
+已知限制：玩家能自行產生 QR 尋找傳說怪。POC 只用每日上限減緩，正式版可加入地點或活動簽章 QR。訪客 token 存在瀏覽器，清除網站資料後須透過備份卡還原進度。

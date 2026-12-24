@@ -8,7 +8,9 @@ import { BaseScene, EXTRA, SAFE, WIDTH } from '../ui/base.ts'
 import { choose, say } from '../ui/dialog.ts'
 import { prompt } from '../ui/input.ts'
 import { elementChip, moveName, statLine } from '../ui/monster-info.ts'
+import { finishRestoredUi } from '../ui/restore.ts'
 import { backdrop, fadeIn, goTo, loading } from '../ui/screen.ts'
+import { sound } from '../audio.ts'
 import { button, label, panel } from '../ui/widgets.ts'
 
 export class IntroScene extends BaseScene {
@@ -73,7 +75,14 @@ export class IntroScene extends BaseScene {
     const close = this.openModal()
     const stop = loading(this)
     try {
-      await app.register(name, starter)
+      const outcome = await app.register(name, starter)
+      if (outcome === 'restored') {
+        stop()
+        close()
+        sound.play('heal')
+        await finishRestoredUi(this)
+        return
+      }
       goTo(this, app.invite ? 'lobby' : 'town')
     } catch (error) {
       stop()

@@ -16,10 +16,32 @@ export class BootScene extends BaseScene {
     this.scene.launch('overlay')
     const stop = loading(this)
     try {
+      // Only auto-retry an unfinished restore when this device has no other local token to overwrite.
+      if (!app.token && app.hasPendingRestore()) {
+        const pending = await app.finishPendingRestore()
+        if (!this.scene.isActive() || app.inBattle) return
+        if (pending === 'restored') {
+          app.justRestored = true
+          this.scene.start('town')
+          return
+        }
+        if (pending === 'invalid') app.pendingRestoreFailed = true
+      }
       const signedIn = await app.resume()
       // A running battle replaces this scene from the socket's ready message.
       if (!this.scene.isActive() || app.inBattle) return
-      if (signedIn && app.invite) this.scene.start('lobby')
+      // If the stored token turned out to be invalid, there is no local save left to protect.
+      if (!signedIn && app.hasPendingRestore()) {
+        const pending = await app.finishPendingRestore()
+        if (!this.scene.isActive() || app.inBattle) return
+        if (pending === 'restored') {
+          app.justRestored = true
+          this.scene.start('town')
+          return
+        }
+        if (pending === 'invalid') app.pendingRestoreFailed = true
+      }
+      if (signedIn && app.invite && !app.incomingBackup && !app.hasPendingRestore()) this.scene.start('lobby')
       else this.scene.start('title', { signedIn })
     } catch {
       stop()
