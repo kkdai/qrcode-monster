@@ -182,6 +182,7 @@ export function legalActions(state: BattleState, side: Side): Action[] {
     if (state.captureBlock === null && team.items.capsulePlus > 0) actions.push({ type: 'capsulePlus' })
     actions.push({ type: 'run' })
   }
+  if (state.kind === 'trainer' && !team.ai) actions.push({ type: 'forfeit' })
   return actions
 }
 
@@ -209,6 +210,14 @@ interface RuleHooks {
   onSwitch?(turn: Turn, side: Side): void
   modifyDamage?(turn: Turn, target: Side, amount: number): number
   onRoundEnd?(turn: Turn): void
+}
+
+export const NOISE_CYCLE = ['hearth', 'fog', 'overload'] as const
+export type NoiseSubRule = (typeof NOISE_CYCLE)[number]
+
+/** Sub-rule active during a 1-indexed combat round of a `noise` battle. */
+function noiseSubRuleAtRound(round: number): NoiseSubRule {
+  return NOISE_CYCLE[Math.floor((round - 1) / 3) % NOISE_CYCLE.length]!
 }
 
 const RULES: Record<RuleId, RuleHooks> = {
@@ -257,6 +266,15 @@ const RULES: Record<RuleId, RuleHooks> = {
       turn.events.push({ type: 'rule', rule: 'vines', side })
     },
   },
+  noise: {
+    every: 3,
+    modifyDamage(turn, target, amount) {
+      return RULES[noiseSubRuleAtRound(turn.state.rounds)].modifyDamage?.(turn, target, amount) ?? amount
+    },
+    onRoundEnd(turn) {
+      RULES[noiseSubRuleAtRound(turn.state.rounds)].onRoundEnd?.(turn)
+    },
+  },
 }
 
 const ruleOf = (state: BattleState) => (state.rule ? RULES[state.rule] : null)
@@ -266,6 +284,13 @@ export function ruleCountdown(state: Pick<BattleState, 'rule' | 'rounds'>): numb
   if (!state.rule) return null
   const every = RULES[state.rule].every
   return every === null ? null : every - (state.rounds % every)
+}
+
+/** Next rule that will trigger (for `noise`, rotates hearth -> fog -> overload), or null when no rule is active. */
+export function nextRuleOf(state: Pick<BattleState, 'rule' | 'rounds'>): RuleId | null {
+  if (!state.rule) return null
+  if (state.rule !== 'noise') return state.rule
+  return NOISE_CYCLE[Math.floor(state.rounds / 3) % NOISE_CYCLE.length]!
 }
 
 const other = (side: Side): Side => (side === 0 ? 1 : 0)

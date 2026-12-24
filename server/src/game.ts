@@ -54,6 +54,7 @@ export function newPlayer(init: {
     daily: { day: dayOf(init.now), scans: 0, pvp: 0 },
     lastSeenDay: '',
     trainersBeaten: [],
+    towerFloor: 0,
     pvp: { wins: 0, losses: 0 },
     createdAt: init.now,
   }
@@ -99,6 +100,8 @@ export function heal(player: PlayerSave) {
   for (const monster of Object.values(player.monsters)) {
     monster.hp = statsOf(monster.genome, monster.level).hp
   }
+  // Using the clinic (directly or via whiteout) resets any in-progress Signal Tower run.
+  player.towerFloor = 0
 }
 
 export function buy(player: PlayerSave, item: ItemId, qty: number) {

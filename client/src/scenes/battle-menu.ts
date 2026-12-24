@@ -97,6 +97,8 @@ export class BattleMenu {
     ]
     if (view.kind === 'pvp') {
       entries.splice(2, 2, { id: 'forfeit', text: t('forfeit'), fill: 0xe8e0f4, enabled: can('forfeit'), go: () => this.show(view, 'forfeit') })
+    } else if (view.kind === 'trainer' && can('forfeit')) {
+      entries[3] = { id: 'forfeit', text: t('forfeit'), fill: 0xe8e0f4, enabled: true, go: () => this.show(view, 'forfeit') }
     }
     entries.forEach((entry, i) => {
       this.add(button(this.scene, { id: entry.id, x: SLOTS[i]![0], y: SLOTS[i]![1], w: view.kind === 'pvp' && i === 2 ? 344 : 168, h: 58, size: 18, text: entry.text, fill: entry.fill, enabled: entry.enabled, onPress: entry.go }))

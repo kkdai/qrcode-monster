@@ -88,18 +88,24 @@ export class BattleScene extends BaseScene {
       fog: 0xbce0ff,
       overload: 0xffe880,
       vines: 0xc2f0b0,
+      noise: 0xe4ccff,
     }
+    const shown = view.ruleNext ?? view.rule
     this.ruleBox.clear()
     const urgent = view.ruleIn === 1
     // Placed under the foe card and dots (aligned with x=8, w=174) so it never overlaps either sprite on 360x640.
-    drawPanel(this.ruleBox, 8, SAFE.top + 156, 174, 32, urgent ? COLORS.gold : fills[view.rule], COLORS.ink)
-    const rule = t(`rule_${view.rule}`)
+    drawPanel(this.ruleBox, 8, SAFE.top + 156, 174, 32, urgent ? COLORS.gold : fills[shown], COLORS.ink)
+    const rule = t(`rule_${shown}`)
     const caption =
-      view.ruleIn === null
-        ? t('ruleBadgeSwitch', { rule })
-        : view.ruleIn === 1
-          ? t('ruleBadgeNow', { rule })
-          : t('ruleBadgeIn', { rule, n: view.ruleIn })
+      view.rule === 'noise'
+        ? view.ruleIn === 1
+          ? t('ruleNoiseBadgeNow', { rule })
+          : t('ruleNoiseBadgeIn', { rule, n: view.ruleIn ?? 3 })
+        : view.ruleIn === null
+          ? t('ruleBadgeSwitch', { rule })
+          : view.ruleIn === 1
+            ? t('ruleBadgeNow', { rule })
+            : t('ruleBadgeIn', { rule, n: view.ruleIn })
     this.ruleText.setText(caption)
   }
 
