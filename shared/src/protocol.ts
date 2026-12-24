@@ -1,6 +1,7 @@
 import type { Action, BattleEvent, BattleKind, Fighter, Side } from './battle.ts'
 import type { Genome } from './genome.ts'
 import type { Ailment, Buff } from './moves.ts'
+import type { QuestReward } from './quests.ts'
 import type { PublicPlayer, StarterId, TrainerId } from './save.ts'
 import type { Growth } from './stats.ts'
 
@@ -28,6 +29,9 @@ export interface RestoreRequest {
 export interface RestoreResponse {
   token: string
   player: PublicPlayer
+}
+export interface DexClaimResponse extends PlayerResponse {
+  reward: { claimed: number; coins: number; capsules: number }
 }
 
 export type BattleSource = { type: 'scan'; genome: Genome } | { type: 'grass' } | { type: 'trainer'; id: TrainerId }
@@ -81,6 +85,7 @@ export interface Rewards {
   growth: Array<Growth & { id: string }>
   caught: string | null
   firstClear: boolean
+  quests: QuestReward | null
 }
 
 export type ServerMessage =

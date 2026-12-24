@@ -1,7 +1,11 @@
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Firestore } from '@google-cloud/firestore'
 import WebSocket from 'ws'
+import { familyGenome } from '../../shared/src/index.ts'
 import { testServer } from './helpers.ts'
+import { FileStore } from '../src/store/file.ts'
 import { FirestoreStore } from '../src/store/firestore.ts'
 import { newPlayer } from '../src/game.ts'
 
@@ -93,20 +97,52 @@ describe('stores', () => {
     expect((await server.store.get(id))!.coins).toBe(200)
   })
 
-  it('updates Firestore saves inside a transaction', async () => {
+  it('updates Firestore saves inside a transaction and upgrades legacy saves identically to FileStore', async () => {
     const id = 'a'.repeat(32)
-    const docs = new Map<string, string>()
-    const ref = { create: async (data: unknown) => void docs.set(id, JSON.stringify(data)) }
+    const scanned = familyGenome('water', 5)
+    const base = newPlayer({ id, tokenHash: 'h', name: 'n', starter: 'fire', monsterId: 'm', now: 0 })
+    const legacy = {
+      id: base.id,
+      tokenHash: base.tokenHash,
+      name: base.name,
+      coins: base.coins,
+      items: base.items,
+      party: base.party,
+      monsters: { m: { ...base.monsters.m!, level: 12 } },
+      scans: { [scanned]: { caught: true, lastDay: '2026-01-01' } },
+      daily: { day: '2026-01-01', scans: 1, pvp: 0 },
+      trainersBeaten: [],
+      pvp: { wins: 0, losses: 0 },
+      createdAt: 0,
+    }
+
+    const docs = new Map<string, string>([[id, JSON.stringify(legacy)]])
     const read = () => ({ data: () => (docs.has(id) ? JSON.parse(docs.get(id)!) : undefined) })
+    const ref = {
+      create: async (data: unknown) => void docs.set(id, JSON.stringify(data)),
+      get: async () => read(),
+    }
     const fake = {
       collection: () => ({ doc: () => ref }),
       runTransaction: (run: (transaction: unknown) => unknown) =>
         run({ get: async () => read(), set: (_: unknown, data: unknown) => docs.set(id, JSON.stringify(data)) }),
     }
-    const store = new FirestoreStore(fake as unknown as Firestore)
-    await store.create(newPlayer({ id, tokenHash: 'h', name: 'n', starter: 'fire', monsterId: 'm', now: 0 }))
-    expect(await store.update(id, (save) => (save.coins += 5))).toBe(205)
+    const firestore = new FirestoreStore(fake as unknown as Firestore)
+
+    server = await testServer()
+    const fileStore = server.store as FileStore
+    await writeFile(join(server.dataDir, `${id}.json`), JSON.stringify(legacy))
+
+    const fromFile = await fileStore.get(id)
+    const fromFirestore = await firestore.get(id)
+    expect(fromFile).toEqual(fromFirestore)
+    expect(fromFile!.families).toEqual({ 'fire-0': 2, 'water-5': 1 })
+    expect(fromFile!.dexClaimed).toBe(0)
+    expect(fromFile!.quests).toEqual({ day: '2026-01-01', progress: [0, 0, 0] })
+
+    expect(await firestore.update(id, (save) => (save.coins += 5))).toBe(205)
     expect(JSON.parse(docs.get(id)!).coins).toBe(205)
-    await expect(store.update('b'.repeat(32).replace(/b/g, 'z'), () => 1)).rejects.toThrow('not_found')
+    expect(JSON.parse(docs.get(id)!).families).toEqual({ 'fire-0': 2, 'water-5': 1 })
+    await expect(firestore.update('b'.repeat(32).replace(/b/g, 'z'), () => 1)).rejects.toThrow('not_found')
   })
 })

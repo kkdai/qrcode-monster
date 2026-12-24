@@ -1,14 +1,20 @@
 import {
   DAILY_PVP_REWARDS,
+  DEX_MILESTONES,
   ITEM_PRICES,
+  QUEST_COUNT,
   STARTERS,
   STARTER_LEVEL,
+  applyQuestProgress,
   dayOf,
+  familyKeyOf,
+  stageOf,
   statsOf,
   type ItemId,
   type MonsterSave,
   type PlayerSave,
   type PublicPlayer,
+  type QuestReward,
   type StarterId,
 } from '@qrm/shared'
 import { GameError } from './errors.ts'
@@ -40,6 +46,9 @@ export function newPlayer(init: {
       },
     },
     scans: {},
+    families: { [familyKeyOf(genome)]: stageOf(STARTER_LEVEL) },
+    dexClaimed: 0,
+    quests: { day: dayOf(init.now), progress: Array.from({ length: QUEST_COUNT }, () => 0) },
     daily: { day: dayOf(init.now), scans: 0, pvp: 0 },
     trainersBeaten: [],
     pvp: { wins: 0, losses: 0 },
@@ -101,13 +110,46 @@ export function release(player: PlayerSave, id: string) {
   delete player.monsters[id]
 }
 
-export function settlePvp(player: PlayerSave, outcome: 'win' | 'lose' | 'draw', now: number): number {
+export function claimDexMilestones(player: PlayerSave): { claimed: number; coins: number; capsules: number } {
+  const count = Object.keys(player.families).length
+  const eligible = DEX_MILESTONES.filter((milestone) => count >= milestone.count).length
+  if (eligible <= player.dexClaimed) throw new GameError('bad_request')
+  let coins = 0
+  let capsules = 0
+  for (let i = player.dexClaimed; i < eligible; i++) {
+    const milestone = DEX_MILESTONES[i]!
+    coins += milestone.coins
+    capsules += milestone.capsules
+  }
+  const claimed = eligible - player.dexClaimed
+  player.dexClaimed = eligible
+  player.coins += coins
+  player.items.capsule += capsules
+  return { claimed, coins, capsules }
+}
+
+export function settlePvp(
+  player: PlayerSave,
+  outcome: 'win' | 'lose' | 'draw',
+  superHits: number,
+  now: number,
+): { coins: number; quests: QuestReward | null } {
   const daily = today(player, now)
   if (outcome === 'win') player.pvp.wins += 1
   if (outcome === 'lose') player.pvp.losses += 1
-  if (daily.pvp >= DAILY_PVP_REWARDS) return 0
-  daily.pvp += 1
-  const coins = outcome === 'win' ? 100 : 30
-  player.coins += coins
-  return coins
+  let coins = 0
+  if (daily.pvp < DAILY_PVP_REWARDS) {
+    daily.pvp += 1
+    coins = outcome === 'win' ? 100 : 30
+    player.coins += coins
+  }
+  const quests = applyQuestProgress(
+    player,
+    {
+      ...(outcome === 'win' ? { win: 1 } : {}),
+      ...(superHits > 0 ? { superHit: superHits } : {}),
+    },
+    daily.day,
+  )
+  return { coins, quests }
 }

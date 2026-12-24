@@ -1,4 +1,15 @@
-import { monsterName, stageOf, type Growth, type Rewards, type BattleResult, type PublicPlayer } from '@qrm/shared'
+import {
+  QUEST_ALL_CAPSULES,
+  QUEST_ALL_COINS,
+  QUEST_COINS,
+  QUEST_DEFS,
+  monsterName,
+  stageOf,
+  type BattleResult,
+  type Growth,
+  type PublicPlayer,
+  type Rewards,
+} from '@qrm/shared'
 import { app } from '../app.ts'
 import { monsterTexture } from '../art/monsters.ts'
 import { sound } from '../audio.ts'
@@ -107,25 +118,44 @@ export async function showResults(
     if (growth.evolved) await evolution(scene, monster.genome, growth, before, monsterName(monster.genome, growth.to, getLanguage()))
   }
   if (rewards.whiteout !== null) await tell(t('whiteout', { n: rewards.whiteout }))
+  if (rewards.quests) {
+    for (const kind of rewards.quests.completed) {
+      const target = QUEST_DEFS.find((def) => def.kind === kind)!.target
+      sound.play('buy')
+      await tell(t('questDoneMsg', { name: t(`quest_${kind}`, { n: target }), n: QUEST_COINS }))
+    }
+    if (rewards.quests.allDone) {
+      sound.play('level')
+      await tell(t('questAllDoneMsg', { coins: QUEST_ALL_COINS, capsules: QUEST_ALL_CAPSULES }))
+    }
+  }
 }
 
 /** The verdict of a PvP match, with the way to another one. It stays up until the player leaves. */
 export function showMatchResults(scene: BaseScene, result: BattleResult, rewards: Rewards, player: PublicPlayer) {
   sound.play(result === 'win' ? 'level' : 'faint')
-  const top = Math.round((SAFE.top + BOTTOM) / 2) - 180
+  const extra = rewards.quests ? 48 : 0
+  const height = 360 + extra
+  const top = Math.round((SAFE.top + BOTTOM) / 2) - Math.round(height / 2)
   scene.add.rectangle(0, 0, WIDTH, HEIGHT, 0x0c0820, 0.6).setOrigin(0).setDepth(80)
-  panel(scene, 24, top, WIDTH - 48, 360).setDepth(81)
+  panel(scene, 24, top, WIDTH - 48, height).setDepth(81)
   const line = (y: number, text: string, size = 14, color = COLORS.ink) =>
     label(scene, WIDTH / 2, top + y, text, { size, color, align: 'center', wrap: WIDTH - 72 }).setDepth(82)
   const verdict = result === 'win' ? 'win' : result === 'draw' ? 'draw' : 'lose'
   line(22, t(verdict), 36, verdict === 'win' ? COLORS.accent : COLORS.ink)
   line(88, rewards.coins > 0 ? t('matchCoins', { n: rewards.coins }) : t('noCoins'), 14, 0x8a6400)
   line(118, t('record', { w: player.pvp.wins, l: player.pvp.losses }))
-  const status = line(156, '', 14, COLORS.red)
+  if (rewards.quests) {
+    const questLine = rewards.quests.allDone
+      ? t('pvpQuestAll', { coins: rewards.quests.coins, capsules: rewards.quests.capsules })
+      : t('pvpQuestDone', { count: rewards.quests.completed.length, coins: rewards.quests.coins })
+    line(146, questLine, 14, 0x2a8a3a)
+  }
+  const status = line(156 + extra, '', 14, COLORS.red)
   const rematch = button(scene, {
     id: 'rematch',
     x: 60,
-    y: top + 212,
+    y: top + 212 + extra,
     w: WIDTH - 120,
     h: 56,
     text: t('rematch'),
@@ -139,7 +169,7 @@ export function showMatchResults(scene: BaseScene, result: BattleResult, rewards
   const leave = button(scene, {
     id: 'leave',
     x: 60,
-    y: top + 282,
+    y: top + 282 + extra,
     w: WIDTH - 120,
     h: 56,
     text: t('leaveMatch'),

@@ -45,6 +45,8 @@ export interface Team {
   ai: boolean
   /** Experience earned by each member, paid out when the battle ends. */
   earned: number[]
+  /** Number of super-effective move hits landed by this team. */
+  superHits: number
 }
 
 export type EndReason = 'faint' | 'caught' | 'run' | 'forfeit' | 'turns' | 'disconnect'
@@ -115,6 +117,7 @@ function createTeam(init: TeamInit): Team {
     items: { ...(init.items ?? { potion: 0, capsule: 0 }) },
     ai: init.ai ?? false,
     earned: members.map(() => 0),
+    superHits: 0,
   }
 }
 
@@ -267,6 +270,8 @@ function useMove(turn: Turn, side: Side, moveId: MoveId) {
   if (move.power > 0) {
     const crit = rng() < 1 / 16
     let amount = damageOf(attacker, defender, moveId, crit, 0.85 + rng() * 0.15)
+    const eff = effectiveness(move.element, speciesOf(defender.genome).element)
+    if (eff > 1) state.teams[side].superHits += 1
     const shielded = defender.buff?.kind === 'shield'
     if (shielded) {
       amount = Math.max(1, Math.floor(amount / 2))
@@ -278,7 +283,7 @@ function useMove(turn: Turn, side: Side, moveId: MoveId) {
       side: target,
       amount,
       hp: defender.hp,
-      effectiveness: effectiveness(move.element, speciesOf(defender.genome).element),
+      effectiveness: eff,
       crit,
       shielded,
     })

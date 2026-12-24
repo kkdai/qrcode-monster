@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import type { BattleSource } from '@qrm/shared'
+import { QUEST_COUNT, dayOf, questStatuses, type BattleSource } from '@qrm/shared'
 import { app } from '../app.ts'
 import { BUILDINGS, MAP, MAP_HEIGHT, MAP_WIDTH, NPCS, SIGN, SOLID, SPAWN, type Npc } from '../art/map.ts'
 import { personTexture, type Facing } from '../art/people.ts'
@@ -249,6 +249,21 @@ export class TownScene extends BaseScene {
     drawPanel(icon, 10, 18, 24, 24, 0xffffff, COLORS.ink)
     icon.fillStyle(COLORS.ink).fillRect(15, 23, 5, 5).fillRect(24, 23, 5, 5).fillRect(15, 32, 5, 5).fillRect(24, 32, 3, 3)
     scan.container.add(icon)
+
+    const statuses = app.player ? questStatuses(app.player, dayOf(Date.now())) : []
+    const doneQuests = statuses.filter((quest) => quest.done).length
+    const allQuestsDone = statuses.length > 0 && doneQuests >= statuses.length
+    button(this, {
+      id: 'quests',
+      x: 6,
+      y: top + 54,
+      w: 124,
+      h: 48,
+      size: 14,
+      text: allQuestsDone ? t('questsDone') : t('questsBtn', { done: doneQuests, total: QUEST_COUNT }),
+      fill: allQuestsDone ? 0xd8f5d0 : COLORS.panel,
+      onPress: () => goTo(this, 'quests'),
+    })
   }
 
   private step(direction: Facing) {

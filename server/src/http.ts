@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { join, sep } from 'node:path'
 import compression from 'compression'
 import express, { type ErrorRequestHandler, type Request } from 'express'
-import type { BackupResponse, CreatePlayerResponse, ErrorCode, PlayerResponse, PlayerSave, RestoreResponse } from '@qrm/shared'
+import type { BackupResponse, CreatePlayerResponse, DexClaimResponse, ErrorCode, PlayerResponse, PlayerSave, RestoreResponse } from '@qrm/shared'
 import { authenticate, hashSecret, issueBackup, issueCredentials, sameHash } from './auth.ts'
 import type { Config } from './config.ts'
 import { GameError } from './errors.ts'
-import { buy, heal, newPlayer, publicPlayer, release, rename, setParty } from './game.ts'
+import { buy, claimDexMilestones, heal, newPlayer, publicPlayer, release, rename, setParty } from './game.ts'
 import type { Hub } from './hub.ts'
 import { createLimiter } from './limit.ts'
 import type { Store } from './store/types.ts'
@@ -154,6 +154,15 @@ export function createHttp(config: Config, store: Store, hub: Hub) {
   })
   app.post('/api/monsters/:id/release', async (req, res) => {
     res.json(await townAction(req, (draft) => release(draft, req.params.id)))
+  })
+  app.post('/api/dex/claim', async (req, res) => {
+    const { id } = await signedIn(req)
+    const body: DexClaimResponse = await store.update(id, (draft) => {
+      if (hub.inBattle(id)) throw new GameError('in_battle')
+      const reward = claimDexMilestones(draft)
+      return { player: publicPlayer(draft), reward }
+    })
+    res.json(body)
   })
   app.use('/api', () => {
     throw new GameError('not_found')

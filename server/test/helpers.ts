@@ -57,6 +57,7 @@ export async function testServer(overrides: Partial<Config> = {}, wrapStore?: (s
     connect,
     edit,
     store,
+    dataDir,
     base,
     async stop() {
       for (const client of clients) client.close()

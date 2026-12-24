@@ -74,6 +74,9 @@ interface PlayerSave {
   party: string[]                         // 1 到 3 隻，首位先上場
   monsters: Record<string, MonsterSave>   // 上限 120
   scans: Record<Genome, { caught: boolean; lastDay: string }>
+  families: Record<FamilyKey, Stage>      // 收服過的家族與最高進化階段（如 fire-0）
+  dexClaimed: number                      // 已領取的家族圖鑑里程碑數
+  quests: { day: string; progress: number[] }
   daily: { day: string; scans: number; pvp: number }   // pvp：今日已發獎勵場數
   trainersBeaten: string[]
   pvp: { wins: number; losses: number }
@@ -148,6 +151,12 @@ interface PlayerSave {
 全隊倒下時送回治療所並補滿，損失 10% 金幣，不會失去怪獸。
 每日計數以 Asia/Taipei 日期計算，由伺服器判定。
 
+### 每日委託與家族圖鑑
+
+- **每日委託**：每天依玩家 ID 與台北日期決定 3 個不重複委託（掃描新 QR 2 次、收服 1 隻、贏 3 場、打贏訓練家 1 場、升級 1 次／滿級勝場亦算、剋制屬性招式命中 5 次）。進度於戰鬥結算（含 PvP 勝場與剋制命中）同一次 `store.update` 更新，台北午夜重置。完成每項自動給 60 金幣，三項全完成再給 150 金幣與 2 封印框，結果放進 `Rewards`。
+- **家族圖鑑**：記錄收服過的 64 個家族與最高進化階段（`families`）；里程碑為 8／16／32／48／64 個家族，依序給予 200+2／400+4／800+6／1200+8／2000+10（金幣+封印框）與稱號（由收集數推導，不存檔），透過 `POST /api/dex/claim` 一次領取。
+- **存檔升級**：FileStore 與 FirestoreStore 讀取存檔時皆經由純函式 `upgradeSave` 補齊舊存檔缺少的欄位。
+
 ### 經濟
 
 新玩家：200 金幣、3 藥水、5 封印框、1 隻自選 Lv.5 初始怪獸（火、水、木各一，固定 genome）。
@@ -167,7 +176,8 @@ interface PlayerSave {
 | Scan | 相機預覽加動態定位框、選擇圖片、手動輸入文字、範例 QR（自動辨識備份卡並進入還原流程） |
 | Battle | 敵右上、我左下、雙方血條、我方能量、訊息框、2×2 指令選單、招式選單顯示屬性、威力、能量與剋制提示 |
 | Party | 隊伍 3 格與倉庫，查看詳細、換位、命名、放生（要確認，至少保留 1 隻） |
-| Dex | 已遇見與捕捉的 QR 怪獸，未捕捉顯示剪影 |
+| Dex | 「家族」（預設，四屬性 64 格、三階段詳細、稱號與里程碑領獎）與「QR 紀錄」雙分頁 |
+| Quests | 三張每日委託卡、進度條、全完成獎勵與台北午夜倒數 |
 | Shop | 商品、持有數、金幣 |
 | Lobby | 建立房間（顯示 5 碼房號）、輸入房號、快速配對、等待動畫 |
 
@@ -201,6 +211,7 @@ REST（除建立外需 `Authorization: Bearer <id>.<secret>`）：
 | POST | `/api/restore` `{card, secret}` | 免登入以備份碼換發新 token 並踢除舊連線（同 `secret` 可安全重送；每 IP 獨立限速） |
 | POST | `/api/heal`、`/api/shop` `{item, qty}`、`/api/party` `{ids}` | 小鎮操作 |
 | POST | `/api/monsters/:id/nickname`、`/api/monsters/:id/release` | 怪獸管理 |
+| POST | `/api/dex/claim` | 領取所有已達成而未領的家族圖鑑里程碑 |
 
 WebSocket `/ws`：
 
