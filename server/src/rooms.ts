@@ -13,6 +13,7 @@ import {
   type BattleEvent,
   type BattleState,
   type BattleView,
+  type EmoteId,
   type ErrorCode,
   type Fighter,
   type Rng,
@@ -47,6 +48,7 @@ export class BattleRoom {
   private turnTimer: NodeJS.Timeout | undefined
   private deadline: number | null = null
   private readonly away = new Map<Side, { timer: NodeJS.Timeout; until: number }>()
+  private readonly lastEmote = new Map<Side, number>()
   private ended = false
 
   constructor(options: RoomOptions) {
@@ -83,6 +85,19 @@ export class BattleRoom {
       this.advance()
     } else {
       this.sendState(side)
+    }
+    return null
+  }
+
+  /** Broadcasts a fixed pixel sticker in live PvP, enforcing per-player cooldown server-side. */
+  emote(playerId: string, emote: EmoteId, now: number, cooldownMs: number): ErrorCode | null {
+    const side = this.sideOf(playerId)
+    if (side === null || this.ended || this.options.players[1] === null) return 'not_in_battle'
+    const previous = this.lastEmote.get(side)
+    if (previous !== undefined && now - previous < cooldownMs) return 'rate_limited'
+    this.lastEmote.set(side, now)
+    for (const target of this.humans()) {
+      this.options.send(this.options.players[target]!, { type: 'battle.emote', battleId: this.id, side, emote })
     }
     return null
   }

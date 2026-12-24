@@ -55,7 +55,13 @@ export class BattleScene extends BaseScene {
     this.offered = null
     this.forfeited = false
     const run = ++this.run
-    this.onShutdown(() => this.run++)
+    app.onEmote = (side, emote) => {
+      if (this.view && this.pvp) this.pvp.showEmote(side, this.view.side, emote)
+    }
+    this.onShutdown(() => {
+      this.run++
+      app.onEmote = () => {}
+    })
     this.stopLoading = loading(this)
     void this.pump(run)
   }
@@ -79,7 +85,12 @@ export class BattleScene extends BaseScene {
       (action) => this.choose(action),
       (text) => this.message.setText(text),
     )
-    if (view.kind === 'pvp') this.pvp = new PvpHud(this, this.foeName(view))
+    if (view.kind === 'pvp') {
+      this.pvp = new PvpHud(this, this.foeName(view), {
+        emotes: !view.clone,
+        onEmote: (emote) => app.sendEmote(view.battleId, emote),
+      })
+    }
     if (view.rule) {
       this.ruleBox = this.add.graphics().setDepth(20)
       this.ruleText = label(this, 95, SAFE.top + 172, '', { size: 14, align: 'center' }).setOrigin(0.5).setDepth(21)

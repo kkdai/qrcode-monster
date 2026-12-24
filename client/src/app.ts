@@ -8,7 +8,11 @@ import {
   type CardResponse,
   type CreatePlayerResponse,
   type DexClaimResponse,
+  type EmoteId,
   type ErrorCode,
+  type FriendScanResponse,
+  type FriendStatus,
+  type FriendsResponse,
   type Language,
   type MyCardResponse,
   type PlayerResponse,
@@ -19,6 +23,7 @@ import {
   type ReportReason,
   type RestoreResponse,
   type ServerMessage,
+  type Side,
   type StarterId,
 } from '@qrm/shared'
 import { isBackupCard, isBackupSecret, parseBackupHash, randomSecret } from './backup.ts'
@@ -105,6 +110,10 @@ class App {
   justRestored = false
   /** Set when a pending restore fails with `backup_invalid` on startup. */
   pendingRestoreFailed = false
+  /** One-time live PvP invite from a mutual friend, displayed once when in town before expiry. */
+  incomingInvite: { inviteId: string; fromName: string | null; fallbackCode: string; expiresAt: number } | null = null
+  onInvite: () => void = () => {}
+  onEmote: (side: Side, emote: EmoteId) => void = () => {}
 
   constructor() {
     const stored = localStorage.getItem(LANGUAGE_KEY) as Language | null
@@ -345,6 +354,46 @@ class App {
     await this.post(`/api/cards/${cardId}/block`, {})
   }
 
+  async scanCardForFriend(cardId: string): Promise<FriendScanResponse['status']> {
+    const response = await api<FriendScanResponse>('POST', `/api/cards/${cardId}/friend`, this.token, {})
+    this.player = response.player
+    return response.status
+  }
+
+  async getFriends(tab: FriendStatus = 'friend', page = 0, pageSize = 10): Promise<FriendsResponse> {
+    return api<FriendsResponse>('GET', `/api/friends?tab=${tab}&page=${page}&pageSize=${pageSize}`, this.token)
+  }
+
+  async removeFriend(handle: string): Promise<void> {
+    await this.post(`/api/friends/${handle}/remove`, {})
+  }
+
+  async setAcceptInvites(acceptInvites: boolean): Promise<void> {
+    await this.post('/api/friends/settings', { acceptInvites })
+  }
+
+  inviteFriend(handle: string): boolean {
+    return this.send({ type: 'friend.invite', handle })
+  }
+
+  acceptFriendInvite(inviteId: string): boolean {
+    return this.send({ type: 'friend.inviteAccept', inviteId })
+  }
+
+  declineFriendInvite(inviteId: string): boolean {
+    return this.send({ type: 'friend.inviteDecline', inviteId })
+  }
+
+  takeIncomingInvite() {
+    const invite = this.incomingInvite
+    this.incomingInvite = null
+    return invite
+  }
+
+  sendEmote(battleId: string, emote: EmoteId): boolean {
+    return this.send({ type: 'battle.emote', battleId, emote })
+  }
+
   private connect() {
     this.link?.close()
     this.link = new Link(
@@ -437,10 +486,25 @@ class App {
       case 'pvp.offer':
         this.lobby = { ...this.lobby, offered: true }
         return this.onLobby()
+      case 'battle.emote':
+        return this.onEmote(message.side, message.emote)
+      case 'friend.invite':
+        this.incomingInvite = {
+          inviteId: message.inviteId,
+          fromName: message.fromName,
+          fallbackCode: message.fallbackCode,
+          expiresAt: performance.now() + message.ttlMs,
+        }
+        return this.onInvite()
+      case 'friend.inviteExpired':
+        if (this.incomingInvite?.inviteId === message.inviteId) this.incomingInvite = null
+        return
       case 'error':
         if (this.pendingStart) return this.pendingStart.fail(message.code)
         if (!this.inBattle) {
-          if (message.code === 'foe_left' || message.code === 'server_error') this.lobby = { waiting: null, offered: false }
+          if (message.code === 'foe_left' || message.code === 'server_error' || message.code === 'invite_no_reply') {
+            this.lobby = { waiting: null, offered: false }
+          }
           return this.onLobby(message.code)
         }
         // The server closes the room when saving fails, so no battle.end will ever follow.

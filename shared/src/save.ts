@@ -5,6 +5,15 @@ import {
   type PlayerCardSave,
   type PublicCardState,
 } from './card.ts'
+import {
+  MAX_FRIENDS,
+  MAX_PENDING_FRIENDS,
+  emptyFriendsSave,
+  isFriendHandle,
+  type FriendRelationSave,
+  type PlayerFriendsSave,
+  type PublicFriendsState,
+} from './friends.ts'
 import type { Localized } from './family.ts'
 import type { Genome } from './genome.ts'
 import { QUEST_COUNT, type QuestsSave } from './quests.ts'
@@ -88,13 +97,15 @@ export interface PlayerSave {
   /** Signal Tower floors cleared in the current gauntlet run (0 to 4). */
   towerFloor: number
   card: PlayerCardSave
+  friends: PlayerFriendsSave
   pvp: { wins: number; losses: number }
   createdAt: number
 }
 
-export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash' | 'lastSeenDay' | 'card'> & {
+export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash' | 'lastSeenDay' | 'card' | 'friends'> & {
   hasBackup: boolean
   card: PublicCardState
+  friends: PublicFriendsState
 }
 
 /** Records a family and its highest stage reached so far. */
@@ -268,6 +279,44 @@ export function upgradeSave(raw: unknown): PlayerSave {
     },
   }
 
+  const rawFriends =
+    copy.friends && typeof copy.friends === 'object' && !Array.isArray(copy.friends)
+      ? (copy.friends as unknown as Record<string, unknown>)
+      : {}
+  const friendSeen = new Set<string>()
+  const handleSeen = new Set<string>()
+  const friendList: FriendRelationSave[] = []
+  let friendCount = 0
+  let pendingCount = 0
+  if (Array.isArray(rawFriends.list)) {
+    for (const item of rawFriends.list) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+      const record = item as Record<string, unknown>
+      const handle = isFriendHandle(record.handle) ? record.handle : null
+      const playerId = typeof record.playerId === 'string' && /^[0-9a-f]{32}$/.test(record.playerId) ? record.playerId : null
+      const status = record.status === 'friend' || record.status === 'pending' ? record.status : null
+      if (!handle || !playerId || !status) continue
+      if (friendSeen.has(playerId) || handleSeen.has(handle)) continue
+      if (status === 'friend' && friendCount >= MAX_FRIENDS) continue
+      if (status === 'pending' && pendingCount >= MAX_PENDING_FRIENDS) continue
+      friendSeen.add(playerId)
+      handleSeen.add(handle)
+      if (status === 'friend') friendCount += 1
+      else pendingCount += 1
+      friendList.push({
+        handle,
+        playerId,
+        status,
+        addedAt: nonNegInt(record.addedAt),
+      })
+    }
+  }
+  const friends: PlayerFriendsSave = {
+    ...emptyFriendsSave(),
+    acceptInvites: rawFriends.acceptInvites !== false,
+    list: friendList,
+  }
+
   return {
     ...(copy as PlayerSave),
     items,
@@ -279,6 +328,7 @@ export function upgradeSave(raw: unknown): PlayerSave {
     lastSeenDay,
     towerFloor,
     card,
+    friends,
   }
 }
 

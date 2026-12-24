@@ -1,5 +1,6 @@
 import type { Action, BattleEvent, BattleKind, Fighter, Side } from './battle.ts'
 import type { PublicCard } from './card.ts'
+import type { EmoteId, FriendStatus, PublicFriend } from './friends.ts'
 import type { Genome } from './genome.ts'
 import type { Ailment, Buff } from './moves.ts'
 import type { QuestReward } from './quests.ts'
@@ -49,12 +50,26 @@ export interface CardResponse {
 export interface MyCardResponse extends PlayerResponse {
   card: PublicCard
 }
+export interface FriendsResponse {
+  tab: FriendStatus
+  page: number
+  pageSize: number
+  total: number
+  friendCount: number
+  pendingCount: number
+  friends: PublicFriend[]
+  acceptInvites: boolean
+}
+export interface FriendScanResponse extends PlayerResponse {
+  status: 'pending' | 'friend' | 'full'
+}
 
 export type BattleSource =
   | { type: 'scan'; genome: Genome }
   | { type: 'grass'; region?: RegionId }
   | { type: 'trainer'; id: TrainerId }
   | { type: 'card'; cardId: string }
+  | { type: 'friend'; handle: string }
 
 export type ClientMessage =
   | { type: 'auth'; token: string }
@@ -66,6 +81,10 @@ export type ClientMessage =
   /** Asks the opponent of the match that just ended for another. */
   | { type: 'pvp.rematch' }
   | { type: 'battle.action'; battleId: string; turn: number; action: Action }
+  | { type: 'battle.emote'; battleId: string; emote: EmoteId }
+  | { type: 'friend.invite'; handle: string }
+  | { type: 'friend.inviteAccept'; inviteId: string }
+  | { type: 'friend.inviteDecline'; inviteId: string }
 
 export interface FoeView {
   genome: Genome
@@ -125,6 +144,9 @@ export type ServerMessage =
   | { type: 'battle.state'; view: BattleView }
   | { type: 'battle.turn'; events: BattleEvent[]; view: BattleView }
   | { type: 'battle.end'; result: BattleResult; rewards: Rewards; player: PublicPlayer }
+  | { type: 'battle.emote'; battleId: string; side: Side; emote: EmoteId }
+  | { type: 'friend.invite'; inviteId: string; fromName: string | null; fallbackCode: string; ttlMs: number }
+  | { type: 'friend.inviteExpired'; inviteId: string }
   | { type: 'error'; code: ErrorCode }
 
 export type ErrorCode =
@@ -153,6 +175,11 @@ export type ErrorCode =
   | 'preset_empty'
   | 'card_unavailable'
   | 'self_challenge'
+  | 'friends_full'
+  | 'friend_not_found'
+  | 'invite_unavailable'
+  | 'invite_no_reply'
+  | 'invite_expired'
   | 'backup_invalid'
   | 'region_locked'
   | 'floor_locked'

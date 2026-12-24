@@ -81,6 +81,8 @@ export interface PublicCard {
   heroTitle: boolean
   party: CardMonster[]
   isSelf: boolean
+  /** Viewer's own friend status toward this card owner (omitted on self). Never leaks one-way scans from the other side. */
+  friendStatus?: 'none' | 'pending' | 'friend'
 }
 
 export function emptyCardSave(): PlayerCardSave {

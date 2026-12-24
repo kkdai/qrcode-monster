@@ -62,21 +62,33 @@ export class MenuScene extends BaseScene {
     button(this, {
       id: 'trainer-card',
       x: 24,
-      y: top + 190 + extra,
+      y: top + 186 + extra,
       w: WIDTH - 48,
-      h: 54,
+      h: 50,
       size: 16,
       fill: COLORS.gold,
       text: t('trainerCard'),
       onPress: () => goTo(this, 'my-card'),
     })
 
+    button(this, {
+      id: 'friends',
+      x: 24,
+      y: top + 244 + extra,
+      w: WIDTH - 48,
+      h: 50,
+      size: 16,
+      fill: 0xdcf0ff,
+      text: t('friendsMenuBtn', { n: player.friends.count }),
+      onPress: () => goTo(this, 'friends'),
+    })
+
     const backupButton = button(this, {
       id: 'backup',
       x: 24,
-      y: top + 256 + extra,
+      y: top + 302 + extra,
       w: WIDTH - 48,
-      h: 54,
+      h: 50,
       size: 16,
       text: t('backupCard'),
       onPress: () => goTo(this, 'backup'),

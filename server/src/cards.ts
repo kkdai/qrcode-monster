@@ -110,6 +110,7 @@ export function unblockAll(player: PlayerSave) {
 
 export function blockPlayer(player: PlayerSave, targetPlayerId: string) {
   if (player.id === targetPlayerId) throw new GameError('card_unavailable')
+  player.friends.list = player.friends.list.filter((entry) => entry.playerId !== targetPlayerId)
   if (player.card.blocked.includes(targetPlayerId)) return
   if (player.card.blocked.length >= MAX_BLOCKED_PLAYERS) player.card.blocked.shift()
   player.card.blocked.push(targetPlayerId)
@@ -133,7 +134,15 @@ export async function lookupCard(
   if (!isSelf && (owner.card.paused || isBlockedBetween(viewer, owner))) {
     throw new GameError('card_unavailable')
   }
-  return { owner, card: buildPublicCard(owner, cardId, isSelf) }
+  const card = buildPublicCard(owner, cardId, isSelf)
+  if (!isSelf) {
+    const mine = viewer.friends.list.find((entry) => entry.playerId === owner.id)
+    const theirs = owner.friends.list.find((entry) => entry.playerId === viewer.id)
+    if (!mine) card.friendStatus = 'none'
+    else if (mine.status === 'friend' && theirs?.status === 'friend') card.friendStatus = 'friend'
+    else card.friendStatus = 'pending'
+  }
+  return { owner, card }
 }
 
 export async function fileCardReport(

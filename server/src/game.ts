@@ -11,12 +11,14 @@ import {
   applyQuestProgress,
   dayOf,
   emptyCardSave,
+  emptyFriendsSave,
   emptyItems,
   emptyPresets,
   emptyShards,
   familyKeyOf,
   itemUnlocked,
   publicCardState,
+  publicFriendsState,
   releaseBlockOf,
   shardYield,
   stageOf,
@@ -68,13 +70,14 @@ export function newPlayer(init: {
     trainersBeaten: [],
     towerFloor: 0,
     card: emptyCardSave(),
+    friends: emptyFriendsSave(),
     pvp: { wins: 0, losses: 0 },
     createdAt: init.now,
   }
 }
 
-export function publicPlayer({ tokenHash: _secret, backupHash, lastSeenDay: _seen, card, ...player }: PlayerSave): PublicPlayer {
-  return { ...player, card: publicCardState(card), hasBackup: Boolean(backupHash) }
+export function publicPlayer({ tokenHash: _secret, backupHash, lastSeenDay: _seen, card, friends, ...player }: PlayerSave): PublicPlayer {
+  return { ...player, card: publicCardState(card), friends: publicFriendsState(friends), hasBackup: Boolean(backupHash) }
 }
 
 export interface Activity {

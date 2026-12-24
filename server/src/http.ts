@@ -9,6 +9,8 @@ import type {
   CreatePlayerResponse,
   DexClaimResponse,
   ErrorCode,
+  FriendScanResponse,
+  FriendsResponse,
   MyCardResponse,
   PlayerResponse,
   PlayerSave,
@@ -16,7 +18,8 @@ import type {
   RestoreResponse,
 } from '@qrm/shared'
 import { authenticate, hashSecret, issueBackup, issueCredentials, sameHash } from './auth.ts'
-import { ackDefense, blockPlayer, ensureCard, fileCardReport, lookupCard, rotateCard, setCardPaused, unblockAll } from './cards.ts'
+import { ackDefense, ensureCard, fileCardReport, lookupCard, rotateCard, setCardPaused, unblockAll } from './cards.ts'
+import { blockAndRemoveFriend, listFriends, removeFriend, scanCardForFriend, setAcceptInvites } from './friends.ts'
 import type { Config } from './config.ts'
 import { GameError } from './errors.ts'
 import {
@@ -45,6 +48,9 @@ import {
   parseCardReport,
   parseCreatePlayer,
   parseDefenseAck,
+  parseFriendHandle,
+  parseFriendSettings,
+  parseFriendsQuery,
   parseLock,
   parseNickname,
   parseParty,
@@ -112,6 +118,7 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
   const restores = createLimiter(config.restorePerHour, 3_600_000, config.now)
   const cardLookups = createLimiter(config.cardLookupPerMinute, 60_000, config.now)
   const cardReports = createLimiter(config.cardReportPerHour, 3_600_000, config.now)
+  const friendLists = createLimiter(config.friendListPerMinute, 60_000, config.now)
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (!requests(req.ip ?? '')) throw new GameError('rate_limited')
@@ -316,10 +323,34 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
     if (!cardLookups(viewer.id)) throw new GameError('rate_limited')
     const { owner } = await lookupCard(store, viewer, req.params.cardId)
     if (owner.id === viewer.id) throw new GameError('card_unavailable')
-    const player = await store.update(viewer.id, (draft) => {
-      blockPlayer(draft, owner.id)
+    const player = await blockAndRemoveFriend(store, viewer.id, owner.id)
+    res.json({ player } satisfies PlayerResponse)
+  })
+  app.post('/api/cards/:cardId/friend', async (req, res) => {
+    const viewer = await signedIn(req)
+    if (!cardLookups(viewer.id)) throw new GameError('rate_limited')
+    const result = await scanCardForFriend(store, viewer.id, req.params.cardId, config.now())
+    res.json(result satisfies FriendScanResponse)
+  })
+  app.get('/api/friends', async (req, res) => {
+    const viewer = await signedIn(req)
+    if (!friendLists(viewer.id)) throw new GameError('rate_limited')
+    const query = parseFriendsQuery(req.query as Record<string, unknown>)
+    res.json((await listFriends(store, viewer, query)) satisfies FriendsResponse)
+  })
+  app.post('/api/friends/settings', async (req, res) => {
+    const { id } = await signedIn(req)
+    const acceptInvites = parseFriendSettings(req.body)
+    const player = await store.update(id, (draft) => {
+      setAcceptInvites(draft, acceptInvites)
       return publicPlayer(draft)
     })
+    res.json({ player } satisfies PlayerResponse)
+  })
+  app.post('/api/friends/:handle/remove', async (req, res) => {
+    const { id } = await signedIn(req)
+    const handle = parseFriendHandle(req.params.handle)
+    const player = await removeFriend(store, id, handle)
     res.json({ player } satisfies PlayerResponse)
   })
   app.use('/api', () => {

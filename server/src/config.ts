@@ -19,6 +19,10 @@ export interface Config {
   cardLookupPerMinute: number
   cardChallengePerHour: number
   cardReportPerHour: number
+  friendListPerMinute: number
+  friendInvitePerMinute: number
+  friendInviteExpireMs: number
+  emoteCooldownMs: number
   requestsPerMinute: number
   wsMessagesPerSecond: number
   wsConnectionsPerIp: number
@@ -53,6 +57,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     cardLookupPerMinute: number('CARD_LOOKUP_PER_MINUTE', 30),
     cardChallengePerHour: number('CARD_CHALLENGE_PER_HOUR', 60),
     cardReportPerHour: number('CARD_REPORT_PER_HOUR', 10),
+    friendListPerMinute: number('FRIEND_LIST_PER_MINUTE', 30),
+    friendInvitePerMinute: number('FRIEND_INVITE_PER_MINUTE', 5),
+    friendInviteExpireMs: number('FRIEND_INVITE_EXPIRE_MS', 60_000),
+    emoteCooldownMs: number('EMOTE_COOLDOWN_MS', 3_000),
     requestsPerMinute: number('REQUESTS_PER_MINUTE', 300),
     wsMessagesPerSecond: number('WS_MESSAGES_PER_SECOND', 20),
     wsConnectionsPerIp: number('WS_CONNECTIONS_PER_IP', 50),

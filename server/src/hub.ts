@@ -1,13 +1,16 @@
 import { randomInt as cryptoInt, randomUUID } from 'node:crypto'
 import {
   PVP_LEVEL,
+  cardFallbackCode,
   createBattle,
   createRng,
   dayOf,
+  isPublicNameAllowed,
   type Action,
   type BattleSource,
   type BattleState,
   type ClientMessage,
+  type EmoteId,
   type PlayerSave,
   type Rng,
   type ServerMessage,
@@ -18,6 +21,7 @@ import { sameHash } from './auth.ts'
 import { cloneTeamFor, isBlockedBetween, settleCardAttack, settleCardDefense } from './cards.ts'
 import { planEncounter, resultFor, settleEncounter, type Encounter } from './encounters.ts'
 import { GameError } from './errors.ts'
+import { resolveMutualFriend } from './friends.ts'
 import { markSeen, partyOf, publicPlayer, settlePvp } from './game.ts'
 import { createLimiter } from './limit.ts'
 import { BattleRoom } from './rooms.ts'
@@ -34,6 +38,15 @@ export interface Connection {
 type Queue = { type: 'room'; code: string } | { type: 'quick' } | { type: 'rematch'; foeId: string }
 type Waiting = { playerId: string; queue: Queue }
 type BattleEnd = Extract<ServerMessage, { type: 'battle.end' }>
+interface PendingInvite {
+  inviteId: string
+  code: string
+  fromId: string
+  toId: string
+  expiresAt: number
+  declined: boolean
+  timer: NodeJS.Timeout
+}
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const newCode = () => Array.from({ length: 5 }, () => CODE_ALPHABET[cryptoInt(CODE_ALPHABET.length)]).join('')
@@ -69,6 +82,8 @@ export class Hub {
   private readonly missed = new Map<string, BattleEnd>()
   private readonly rng: () => Rng
   private readonly cardChallenges: (key: string) => boolean
+  private readonly friendInvites: (key: string) => boolean
+  private readonly invites = new Map<string, PendingInvite>()
 
   constructor(config: Config, store: Store, stats: Stats = noopStats) {
     this.config = config
@@ -77,6 +92,7 @@ export class Hub {
     const seeds = config.seed === null ? null : createRng(config.seed)
     this.rng = () => createRng(seeds ? seeds() * 2 ** 32 : cryptoInt(2 ** 32))
     this.cardChallenges = createLimiter(config.cardChallengePerHour, 3_600_000, config.now)
+    this.friendInvites = createLimiter(config.friendInvitePerMinute, 60_000, config.now)
   }
 
   inBattle(playerId: string) {
@@ -179,6 +195,14 @@ export class Hub {
         return this.startEncounter(playerId, message.source)
       case 'battle.action':
         return this.act(playerId, message.battleId, message.turn, message.action)
+      case 'battle.emote':
+        return this.sendEmote(playerId, message.battleId, message.emote)
+      case 'friend.invite':
+        return this.inviteFriend(playerId, message.handle)
+      case 'friend.inviteAccept':
+        return this.acceptInvite(playerId, message.inviteId)
+      case 'friend.inviteDecline':
+        return this.declineInvite(playerId, message.inviteId)
       case 'pvp.create':
         return this.wait(playerId, { type: 'room', code: newCode() })
       case 'pvp.join': {
@@ -204,6 +228,8 @@ export class Hub {
   close() {
     for (const room of this.rooms.values()) room.dispose()
     this.rooms.clear()
+    for (const invite of this.invites.values()) clearTimeout(invite.timer)
+    this.invites.clear()
     // Sockets are dropped by the WebSocket layer: closing them here would tell clients they were replaced.
     this.connections.clear()
   }
@@ -212,8 +238,18 @@ export class Hub {
     this.connections.get(playerId)?.connection.send(message)
   }
 
+  private clearInvitesFrom(playerId: string, notifyTarget: boolean) {
+    for (const [id, invite] of this.invites) {
+      if (invite.fromId !== playerId) continue
+      clearTimeout(invite.timer)
+      this.invites.delete(id)
+      if (notifyTarget) this.send(invite.toId, { type: 'friend.inviteExpired', inviteId: id })
+    }
+  }
+
   private stopWaiting(playerId: string) {
     this.waiting = this.waiting.filter((entry) => entry.playerId !== playerId)
+    this.clearInvitesFrom(playerId, true)
   }
 
   private wait(playerId: string, queue: Queue) {
@@ -252,6 +288,112 @@ export class Hub {
     if (error) throw new GameError(error)
   }
 
+  private sendEmote(playerId: string, battleId: string, emote: EmoteId) {
+    const room = this.rooms.get(playerId)
+    if (!room || room.id !== battleId) throw new GameError('not_in_battle')
+    const error = room.emote(playerId, emote, this.config.now(), this.config.emoteCooldownMs)
+    if (error) throw new GameError(error)
+  }
+
+  private async inviteFriend(inviterId: string, handle: string) {
+    if (this.inBattle(inviterId) || this.waiting.some((entry) => entry.playerId === inviterId)) throw new GameError('busy')
+    if (!this.friendInvites(inviterId)) throw new GameError('rate_limited')
+    this.starting.add(inviterId)
+    let inviter: PlayerSave | null
+    let target: PlayerSave
+    try {
+      inviter = await this.store.get(inviterId)
+      if (!inviter) throw new GameError('not_found')
+      target = await resolveMutualFriend(this.store, inviter, handle)
+    } finally {
+      this.starting.delete(inviterId)
+    }
+
+    // Re-check both sides' live connection & busy state after awaits.
+    if (!this.connections.has(inviterId)) return
+    if (this.inBattle(inviterId) || this.waiting.some((entry) => entry.playerId === inviterId)) throw new GameError('busy')
+    // Uniform error for offline, busy, waiting, or invites disabled so online presence cannot be probed.
+    const targetWaiting = this.waiting.some((entry) => entry.playerId === target.id)
+    if (!target.friends.acceptInvites || !this.connections.has(target.id) || this.inBattle(target.id) || targetWaiting) {
+      throw new GameError('invite_unavailable')
+    }
+
+    const code = newCode()
+    this.wait(inviterId, { type: 'room', code })
+    const inviteId = randomUUID()
+    const ttlMs = this.config.friendInviteExpireMs
+    const expiresAt = this.config.now() + ttlMs
+    const timer = setTimeout(() => {
+      const expired = this.invites.get(inviteId)
+      if (!expired) return
+      this.invites.delete(inviteId)
+      if (!expired.declined) this.send(target.id, { type: 'friend.inviteExpired', inviteId })
+      const stillWaiting = this.waiting.some(
+        (entry) => entry.playerId === inviterId && entry.queue.type === 'room' && entry.queue.code === code,
+      )
+      if (stillWaiting) {
+        this.waiting = this.waiting.filter((entry) => entry.playerId !== inviterId)
+        this.send(inviterId, { type: 'error', code: 'invite_no_reply' })
+      }
+    }, ttlMs)
+    this.invites.set(inviteId, { inviteId, code, fromId: inviterId, toId: target.id, expiresAt, declined: false, timer })
+
+    const safeName = isPublicNameAllowed(inviter.name) ? inviter.name : null
+    const fallbackCode = cardFallbackCode(inviter.card.id ?? handle)
+    this.send(target.id, { type: 'friend.invite', inviteId, fromName: safeName, fallbackCode, ttlMs })
+  }
+
+  private async acceptInvite(playerId: string, inviteId: string) {
+    const invite = this.invites.get(inviteId)
+    if (!invite || invite.toId !== playerId || invite.declined) throw new GameError('invite_expired')
+    if (this.config.now() >= invite.expiresAt) {
+      clearTimeout(invite.timer)
+      this.invites.delete(inviteId)
+      throw new GameError('invite_expired')
+    }
+    if (this.inBattle(playerId)) throw new GameError('busy')
+    const isHostWaiting = () =>
+      this.waiting.some(
+        (entry) => entry.playerId === invite.fromId && entry.queue.type === 'room' && entry.queue.code === invite.code,
+      )
+    if (!this.connections.has(invite.fromId) || this.inBattle(invite.fromId) || !isHostWaiting()) {
+      clearTimeout(invite.timer)
+      this.invites.delete(inviteId)
+      throw new GameError('invite_expired')
+    }
+
+    // Synchronously claim both players before awaiting store reads so simultaneous accepts cannot start two matches.
+    clearTimeout(invite.timer)
+    this.invites.delete(inviteId)
+    this.starting.add(playerId)
+    this.starting.add(invite.fromId)
+    let canStart = false
+    try {
+      const [host, guest] = await Promise.all([this.store.get(invite.fromId), this.store.get(playerId)])
+      if (!this.connections.has(playerId)) return
+      if (!this.connections.has(invite.fromId) || !isHostWaiting()) throw new GameError('invite_expired')
+      if (!host || !guest || isBlockedBetween(host, guest)) throw new GameError('friend_not_found')
+      const stillFriends =
+        host.friends.list.some((item) => item.playerId === guest.id && item.status === 'friend') &&
+        guest.friends.list.some((item) => item.playerId === host.id && item.status === 'friend')
+      if (!stillFriends) throw new GameError('friend_not_found')
+      canStart = true
+    } finally {
+      this.starting.delete(playerId)
+      this.starting.delete(invite.fromId)
+    }
+
+    // No await between releasing the guard above and startPvp synchronously reclaiming `this.starting`.
+    if (canStart) return this.startPvp(invite.fromId, playerId)
+  }
+
+  private declineInvite(playerId: string, inviteId: string) {
+    const invite = this.invites.get(inviteId)
+    if (!invite || invite.toId !== playerId) return
+    // Mark declined silently so the inviter is never told "rejected"; the 60s timeout handles cleanup identically.
+    invite.declined = true
+  }
+
   /** A read ordered after every write already in flight. */
   private snapshot(playerId: string) {
     return this.store.update(playerId, (player) => structuredClone(player))
@@ -259,6 +401,7 @@ export class Hub {
 
   private async startEncounter(playerId: string, source: BattleSource) {
     if (source.type === 'card') return this.startCardBattle(playerId, source.cardId)
+    if (source.type === 'friend') return this.startFriendCloneBattle(playerId, source.handle)
     if (this.inBattle(playerId) || this.waiting.some((entry) => entry.playerId === playerId)) throw new GameError('busy')
     this.starting.add(playerId)
     try {
@@ -319,6 +462,28 @@ export class Hub {
         teams: [teamFor(attacker, true), cloneTeam],
       })
       this.open([playerId, null], state, this.rng(), (final) => this.settleCardBattle(playerId, ownerId, final), {
+        clone: true,
+        ...(fallbackCode ? { foeFallbackCode: fallbackCode } : {}),
+      })
+    } finally {
+      this.starting.delete(playerId)
+    }
+  }
+
+  private async startFriendCloneBattle(playerId: string, handle: string) {
+    if (this.inBattle(playerId) || this.waiting.some((entry) => entry.playerId === playerId)) throw new GameError('busy')
+    if (!this.cardChallenges(playerId)) throw new GameError('rate_limited')
+    this.starting.add(playerId)
+    try {
+      const attacker = await this.snapshot(playerId)
+      const defender = await resolveMutualFriend(this.store, attacker, handle)
+      if (defender.card.paused) throw new GameError('card_unavailable')
+      const { team: cloneTeam, fallbackCode } = cloneTeamFor(defender, defender.card.id ?? handle)
+      const state = createBattle({
+        kind: 'pvp',
+        teams: [teamFor(attacker, true), cloneTeam],
+      })
+      this.open([playerId, null], state, this.rng(), (final) => this.settleCardBattle(playerId, defender.id, final), {
         clone: true,
         ...(fallbackCode ? { foeFallbackCode: fallbackCode } : {}),
       })

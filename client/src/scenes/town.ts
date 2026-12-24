@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { MARK_REGIONS, QUEST_COUNT, REGIONS, TOWER_FLOORS, TRAIT_LEVEL, dayOf, marksOf, questStatuses, regionOpen, towerFloorIndex, type BattleSource, type RegionId, type TrainerId } from '@qrm/shared'
+import { MARK_REGIONS, QUEST_COUNT, REGIONS, TOWER_FLOORS, TRAIT_LEVEL, dayOf, formatCardName, marksOf, questStatuses, regionOpen, towerFloorIndex, type BattleSource, type RegionId, type TrainerId } from '@qrm/shared'
 import { app } from '../app.ts'
 import { MAPS, SPAWN, arcadePower, isPassageOpen, isTileWalkable, operate, type Exit, type MapDef, type MapId, type Npc } from '../art/map.ts'
 import { personTexture, type Facing } from '../art/people.ts'
@@ -163,7 +163,13 @@ export class TownScene extends BaseScene {
     window.addEventListener('keydown', onDown)
     window.addEventListener('keyup', onUp)
     window.addEventListener('blur', release)
+    app.onInvite = () => void this.checkIncomingInvite()
+    app.onLobby = (problem) => {
+      if (problem && this.scene.isActive()) toast(this, problem === 'network' ? t('networkError') : errorText(problem))
+    }
     this.onShutdown(() => {
+      app.onInvite = () => {}
+      app.onLobby = () => {}
       window.removeEventListener('keydown', onDown)
       window.removeEventListener('keyup', onUp)
       window.removeEventListener('blur', release)
@@ -171,6 +177,28 @@ export class TownScene extends BaseScene {
     })
 
     void this.runStartupEvents()
+  }
+
+  private async checkIncomingInvite() {
+    if (!this.scene.isActive() || this.busy) return
+    const invite = app.takeIncomingInvite()
+    if (!invite || performance.now() >= invite.expiresAt) return
+    const sender = formatCardName(invite.fromName, invite.fallbackCode, getLanguage())
+    await this.during(async () => {
+      const accepted = await choose<boolean>(this, t('friendInviteReceived', { name: sender }), [
+        { id: 'invite-accept', text: t('friendInviteAccept'), value: true },
+        { id: 'invite-skip', text: t('friendInviteSkip'), value: false },
+      ])
+      if (accepted) {
+        if (performance.now() >= invite.expiresAt) {
+          toast(this, errorText('invite_expired'))
+          return
+        }
+        if (!app.acceptFriendInvite(invite.inviteId)) toast(this, t('networkError'))
+      } else {
+        app.declineFriendInvite(invite.inviteId)
+      }
+    })
   }
 
   private async runStartupEvents() {
@@ -233,7 +261,10 @@ export class TownScene extends BaseScene {
     }
 
     const story = REGION_STORIES[this.map.id]
-    if (!story) return
+    if (!story) {
+      await this.checkIncomingInvite()
+      return
+    }
     const enterId = `${this.map.id}Enter`
     if (!seen(enterId)) {
       markSeen(enterId)
@@ -244,6 +275,7 @@ export class TownScene extends BaseScene {
     if (earned.includes(story.region) && !this.worldProgress.marksShown.includes(story.region)) {
       await this.celebrateMark(story.region, story.clear, earned)
     }
+    await this.checkIncomingInvite()
   }
 
   private async celebrateMark(region: RegionId, story: readonly TextKey[], earned: RegionId[]) {
@@ -547,13 +579,24 @@ export class TownScene extends BaseScene {
     g.fillStyle(0x0c1410, 0.35).fillRect(0, BOTTOM - 156, WIDTH, HEIGHT - BOTTOM + 156)
     const top = SAFE.top + 8
     const menu = button(this, { id: 'menu', x: 6, y: top, w: 124, h: 48, onPress: () => goTo(this, 'menu') })
-    const name = label(this, 10, 0, app.player?.name ?? '', { size: 14 })
+    const showBackupDot = Boolean(app.player && !app.player.hasBackup && Object.keys(app.player.monsters).length >= 3)
+    const rawName = app.player?.name ?? ''
+    const name = label(this, 10, 0, rawName, { size: 14 })
+    const maxNameW = showBackupDot ? 96 : 106
+    if (name.width > maxNameW) {
+      const chars = [...rawName]
+      while (chars.length > 1) {
+        chars.pop()
+        name.setText(`${chars.join('')}…`)
+        if (name.width <= maxNameW) break
+      }
+    }
     const coins = label(this, 10, 0, t('coins', { n: app.player?.coins ?? 0 }), { size: 14, color: 0x8a6400 })
     // Text height depends on the device zoom, so the two lines are centred from their measured size.
     name.setY(Math.round((48 - name.height - coins.height) / 2))
     coins.setY(name.y + name.height)
     menu.container.add([name, coins])
-    if (app.player && !app.player.hasBackup && Object.keys(app.player.monsters).length >= 3) {
+    if (showBackupDot) {
       const dot = this.add.graphics()
       dot.fillStyle(COLORS.ink).fillCircle(116, 10, 6)
       dot.fillStyle(COLORS.accent).fillCircle(116, 10, 4)
@@ -722,6 +765,7 @@ export class TownScene extends BaseScene {
     } finally {
       this.busy = false
     }
+    if (app.incomingInvite) void this.checkIncomingInvite()
   }
 
   private async battle(source: BattleSource) {
