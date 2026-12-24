@@ -119,7 +119,7 @@ export class BaseScene extends Phaser.Scene {
   onKey(key: Pad | 'ok' | 'back') {
     const list = this.activeTargets()
     if (key === 'back') {
-      list.find((target) => target.id === 'back' || target.id === 'cancel')?.press()
+      list.find((target) => target.id === 'back' || target.id === 'cancel' || target.id === 'skip')?.press()
       return
     }
     const current = this.focused && list.includes(this.focused) ? this.focused : null

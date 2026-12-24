@@ -99,7 +99,7 @@ export class Game {
     await this.press(target.x + target.w / 2, target.y + target.h / 2)
   }
 
-  /** Taps through dialogs until one of the wanted buttons shows. */
+  /** Taps through dialogs and optional prompts until one of the wanted buttons shows. */
   async advance(...wanted: string[]) {
     return this.until(
       wanted.join(' or '),
@@ -108,6 +108,7 @@ export class Game {
         const found = wanted.find((id) => ids.includes(id))
         if (found) return found
         if (ids.length === 1 && ids[0] === 'next') await this.tap('next').catch(() => {})
+        else if (ids.includes('skip')) await this.tap('skip').catch(() => {})
         return null
       },
       2 * PATIENCE_MS,
