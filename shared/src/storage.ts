@@ -1,5 +1,5 @@
 import type { Genome } from './genome.ts'
-import { ELEMENTS, RARITIES, speciesOf, type Element, type Rarity } from './species.ts'
+import { speciesOf, type Element, type Rarity } from './species.ts'
 
 export const MAX_BATCH_RELEASE = 20
 export const PRESET_COUNT = 3
@@ -127,5 +127,3 @@ export function filterAndSortMonsters<
     }
   })
 }
-
-export { ELEMENTS, RARITIES }

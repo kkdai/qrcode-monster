@@ -30,8 +30,9 @@ await scenario(async ({ dataDir, open, step }) => {
   await game.tap('start')
   await game.waitScene('town')
 
-  // Town opening story plays once after unlocking Night Market; skip it in one click.
-  await game.waitFor('skip')
+  // The grown starter brings the one-time traits explanation, then the town opening story plays; skip it in one click.
+  await game.sees(/覺醒了特性/)
+  await game.advance('skip')
   await game.shot('regions-01-town-story')
   await game.tap('skip')
   await game.waitFor('scan')

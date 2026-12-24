@@ -425,8 +425,9 @@ describe('regions, guardian rules and new items', () => {
       kind: 'trainer',
       rule: 'noise',
       teams: [
-        { name: 'me', members: [{ id: 'a', genome: STARTERS.water, level: 50 }] },
-        { name: 'foe', ai: true, members: [{ id: 'b', genome: STARTERS.fire, level: 50 }] },
+        // No traits: this is about the field rule alone.
+        { name: 'me', members: [{ id: 'a', genome: STARTERS.water, level: 50, trait: null }] },
+        { name: 'foe', ai: true, members: [{ id: 'b', genome: STARTERS.fire, level: 50, trait: null }] },
       ],
     })
     expect(ruleCountdown(state)).toBe(3)

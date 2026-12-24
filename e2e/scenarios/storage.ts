@@ -39,13 +39,16 @@ await scenario(async ({ dataDir, open, step }) => {
   const starterId = stored.party[0] as string
   stored.monsters = {}
 
-  // Put 2 distinct monsters in party + 118 in storage = 120 total.
+  // Put 3 distinct monsters in party (Lv.24 awake, Lv.15 locked trait preview, Lv.22 awake w/ 5 action buttons) + 117 in storage = 120 total.
   const leadGenome = genomeFor('fire', 'rare', 0)
-  const mateGenome = genomeFor('water', 'rare', 1)
+  const youngGenome = genomeFor('water', 'rare', 1)
+  const mateGenome = genomeFor('wood', 'epic', 2)
   stored.monsters[starterId] = { id: starterId, genome: leadGenome, level: 24, exp: 0, hp: statsOf(leadGenome, 24).hp, caughtAt: 1000, locked: true }
-  stored.monsters['m-mate'] = { id: 'm-mate', genome: mateGenome, level: 20, exp: 0, hp: statsOf(mateGenome, 20).hp, caughtAt: 1001 }
-  stored.party = [starterId, 'm-mate']
+  stored.monsters['m-young'] = { id: 'm-young', genome: youngGenome, level: 15, exp: 0, hp: statsOf(youngGenome, 15).hp, caughtAt: 1001 }
+  stored.monsters['m-mate'] = { id: 'm-mate', genome: mateGenome, level: 22, exp: 0, hp: statsOf(mateGenome, 22).hp, caughtAt: 1002, nickname: '綠長老' }
+  stored.party = [starterId, 'm-young', 'm-mate']
   stored.families[familyKeyOf(leadGenome)] = 2
+  stored.families[familyKeyOf(youngGenome)] = 2
   stored.families[familyKeyOf(mateGenome)] = 2
 
   // Dedicated test specimens with high levels so they sit at top when sorted by level desc.
@@ -73,8 +76,8 @@ await scenario(async ({ dataDir, open, step }) => {
     stored.families[familyKeyOf(g)] = 3
   }
 
-  // Fill remaining 111 monsters up to 120 total.
-  for (let i = 0; i < 111; i++) {
+  // Fill remaining 110 monsters up to 120 total.
+  for (let i = 0; i < 110; i++) {
     const el = ELEMENTS[i % ELEMENTS.length]!
     const rar = RARITIES[i % 3]! // common/rare/epic
     const lv = 5 + (i % 30)
@@ -92,6 +95,9 @@ await scenario(async ({ dataDir, open, step }) => {
     { name: '舊組合', ids: ['m-mate', 'deleted-ghost'] },
   ]
   await writeFile(file, JSON.stringify(stored))
+  // A seeded high-level save has already seen the one-time traits intro dialog (same as e2e/actions.ts).
+  const seededWorld = JSON.stringify({ [initial.id]: { storiesSeen: ['traitsIntro'] } })
+  await page.evaluate((w) => (globalThis as unknown as { localStorage: { setItem(k: string, v: string): void } }).localStorage.setItem('qrm.world', w), seededWorld)
   await page.reload()
   await game.tap('start')
   await game.waitScene('town')
@@ -119,10 +125,10 @@ await scenario(async ({ dataDir, open, step }) => {
   await game.sees(/略過 1 隻/)
   assert.deepEqual((await save(game)).party, ['m-mate'])
 
-  // One-tap apply preset 0 -> restores [starterId, m-mate].
+  // One-tap apply preset 0 -> restores [starterId, m-young, m-mate].
   await game.tap('preset-apply-0')
   await game.sees(/已套用隊伍組合/)
-  assert.deepEqual((await save(game)).party, [starterId, 'm-mate'])
+  assert.deepEqual((await save(game)).party, [starterId, 'm-young', 'm-mate'])
   await game.shot('s3c-03-presets-applied')
   await game.tap('back')
   await game.waitScene('party')
@@ -227,41 +233,74 @@ await scenario(async ({ dataDir, open, step }) => {
   assert.equal(Object.keys(afterBatch.monsters).length, 116)
   step('verified batch release overview, double confirm, shard payout, and dex preservation')
 
-  // 5. Verify 360x640 viewport and en / ja languages for layout & finger-sized touch targets.
+  // 5. Verify both 390x844 and 360x640 viewports across zh-TW, en, and ja for Party detail (Lv<20 & Lv>=20 with 5 buttons) and Storage detail (Lv<20 & Lv>=20).
   const token = await page.evaluate(() => (globalThis as unknown as { localStorage: { getItem(k: string): string } }).localStorage.getItem('qrm.token'))
-  for (const lang of ['zh-TW', 'en', 'ja'] as const) {
-    const small = await open(SMALL_VIEW)
-    await small.page.evaluate(
-      ([t, l]) => {
-        const s = (globalThis as unknown as { localStorage: { setItem(k: string, v: string): void } }).localStorage
-        s.setItem('qrm.token', t!)
-        s.setItem('qrm.lang', l!)
-      },
-      [token, lang],
-    )
-    await small.page.reload()
-    await small.game.waitScene('title')
-    await small.game.tap('start')
-    await small.game.waitScene('town')
+  for (const view of [VIEWS.mobile, SMALL_VIEW]) {
+    for (const lang of ['zh-TW', 'en', 'ja'] as const) {
+      const check = await open(view)
+      await check.page.evaluate(
+        ([t, l, w]) => {
+          const s = (globalThis as unknown as { localStorage: { setItem(k: string, v: string): void } }).localStorage
+          s.setItem('qrm.token', t!)
+          s.setItem('qrm.lang', l!)
+          s.setItem('qrm.world', w!)
+        },
+        [token, lang, seededWorld],
+      )
+      await check.page.reload()
+      await check.game.waitScene('title')
+      await check.game.tap('start')
+      await check.game.waitScene('town')
 
-    await small.game.tap('party')
-    await small.game.waitScene('party')
-    await small.game.shot(`s3c-360-${lang}-party`)
+      await check.game.tap('party')
+      await check.game.waitScene('party')
+      if (view === SMALL_VIEW) await check.game.shot(`s3c-360-${lang}-party`)
 
-    await small.game.tap('presets')
-    await small.game.waitScene('presets')
-    await small.game.shot(`s3c-360-${lang}-presets`)
-    await small.game.tap('back')
-    await small.game.waitScene('party')
+      // Party detail: Lv.15 (<20 trait preview, 5 buttons) & Lv.22 (>=20 awakened trait + desc, 5 buttons).
+      await check.game.tap('party-1')
+      await check.game.waitFor('lock')
+      await check.game.shot(`s3c-${view.width}-${lang}-party-detail-lv15`)
+      await check.game.tap('back')
+      await check.game.waitFor('party-2')
 
-    await small.game.tap('storage-manage')
-    await small.game.waitScene('storage')
-    await small.game.shot(`s3c-360-${lang}-storage`)
+      await check.game.tap('party-2')
+      await check.game.waitFor('lock')
+      await check.game.shot(`s3c-${view.width}-${lang}-party-detail-lv22`)
+      await check.game.tap('back')
+      await check.game.waitFor('presets')
 
-    assert.deepEqual(small.errors, [], `360x640 ${lang} browser console errors`)
-    await small.context.close()
+      if (view === SMALL_VIEW) {
+        await check.game.tap('presets')
+        await check.game.waitScene('presets')
+        await check.game.shot(`s3c-360-${lang}-presets`)
+        await check.game.tap('back')
+        await check.game.waitScene('party')
+      }
+
+      // Storage detail: Lv>=20 (storage-0, Lv.44) & Lv<20 (sort level_asc -> storage-0, Lv.5).
+      await check.game.tap('storage-manage')
+      await check.game.waitScene('storage')
+      if (view === SMALL_VIEW) await check.game.shot(`s3c-360-${lang}-storage`)
+
+      await check.game.tap('storage-0')
+      await check.game.waitFor('lock')
+      await check.game.shot(`s3c-${view.width}-${lang}-storage-detail-lv44`)
+      await check.game.tap('back')
+      await check.game.waitFor('sort-btn')
+
+      await check.game.tap('sort-btn')
+      await check.game.tap('sort-level_asc')
+      await check.game.waitFor('storage-0')
+      await check.game.tap('storage-0')
+      await check.game.waitFor('lock')
+      await check.game.shot(`s3c-${view.width}-${lang}-storage-detail-lv5`)
+      await check.game.tap('back')
+
+      assert.deepEqual(check.errors, [], `${view.width} ${lang} browser console errors`)
+      await check.context.close()
+    }
   }
-  step('verified 360x640 layout across zh-TW, en, and ja')
+  step('verified 390x844 and 360x640 party/storage detail layouts across zh-TW, en, and ja')
 
   assert.deepEqual(errors, [], 'mobile browser console errors')
 })

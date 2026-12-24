@@ -1,3 +1,4 @@
+import { EFFECT_TURNS, MAX_ENERGY, START_ENERGY, RULES, hooksFor, hooksOfFighter, type Hooks, type Turn } from './effects.ts'
 import type { Genome } from './genome.ts'
 import { effectiveness, moveOf, movesOf, type Ailment, type Buff, type MoveId } from './moves.ts'
 import type { RuleId } from './regions.ts'
@@ -5,14 +6,12 @@ import type { Rng } from './rng.ts'
 import { emptyItems, type ItemId } from './save.ts'
 import { speciesOf } from './species.ts'
 import { catchChance, expReward, statsOf } from './stats.ts'
+import { activeTrait, type TraitId } from './traits.ts'
 
 // Present in every supported runtime, but not part of the ES lib this package compiles against.
 declare function structuredClone<T>(value: T): T
 
-export const START_ENERGY = 2
-export const MAX_ENERGY = 5
 export const MAX_ROUNDS = 50
-export const EFFECT_TURNS = 3
 export const POTION_RATIO = 0.4
 export const POTION_BIG_RATIO = 0.8
 export const CAPSULE_PLUS_MULTIPLIER = 1.5
@@ -40,6 +39,14 @@ export interface Fighter {
   energy: number
   ailment: { kind: Ailment; turns: number } | null
   buff: { kind: Buff; turns: number } | null
+  /** Set when the battle starts. null below the trait level. */
+  trait: TraitId | null
+  /** Times a once-per-battle trait has fired. */
+  uses: number
+  /** Has not acted since it last entered. */
+  fresh: boolean
+  /** 1 once it has rested on the bench, paid out as energy on entry. */
+  charge: number
 }
 
 export interface Team {
@@ -90,6 +97,7 @@ export type BattleEvent =
   | { type: 'faint'; side: Side }
   | { type: 'capture'; success: boolean; shakes: number; plus?: boolean }
   | { type: 'rule'; rule: RuleId; side: Side; amount?: number; hp?: number; energy?: number }
+  | { type: 'trait'; side: Side; trait: TraitId }
   | { type: 'run'; side: Side }
   | { type: 'forfeit'; side: Side }
 
@@ -100,6 +108,8 @@ export interface FighterInit {
   nickname?: string
   /** Defaults to full. */
   hp?: number
+  /** Overrides what genome and level give. Only the balance simulation and tests use it. */
+  trait?: TraitId | null
 }
 
 export interface TeamInit {
@@ -120,6 +130,10 @@ function createTeam(init: TeamInit): Team {
     energy: START_ENERGY,
     ailment: null,
     buff: null,
+    trait: member.trait === undefined ? activeTrait(member.genome, member.level) : member.trait,
+    uses: 0,
+    fresh: true,
+    charge: 0,
   }))
   const active = members.findIndex((member) => member.hp > 0)
   if (active < 0) throw new Error('team has no conscious member')
@@ -198,103 +212,17 @@ export function defaultAction(state: BattleState, side: Side): Action {
   return { type: 'move', move: 'tackle' }
 }
 
-interface Turn {
-  state: BattleState
-  events: BattleEvent[]
-  rng: Rng
-  fogUsed: boolean
-}
-
-interface RuleHooks {
-  every: number | null
-  onSwitch?(turn: Turn, side: Side): void
-  modifyDamage?(turn: Turn, target: Side, amount: number): number
-  onRoundEnd?(turn: Turn): void
-}
-
-export const NOISE_CYCLE = ['hearth', 'fog', 'overload'] as const
-export type NoiseSubRule = (typeof NOISE_CYCLE)[number]
-
-/** Sub-rule active during a 1-indexed combat round of a `noise` battle. */
-function noiseSubRuleAtRound(round: number): NoiseSubRule {
-  return NOISE_CYCLE[Math.floor((round - 1) / 3) % NOISE_CYCLE.length]!
-}
-
-const RULES: Record<RuleId, RuleHooks> = {
-  hearth: {
-    every: 3,
-    onRoundEnd(turn) {
-      if (turn.state.rounds % 3 !== 0) return
-      for (const side of [0, 1] as const) {
-        const fighter = activeOf(turn.state.teams[side])
-        if (fighter.hp <= 1 || speciesOf(fighter.genome).element === 'fire') continue
-        const max = statsOf(fighter.genome, fighter.level).hp
-        const amount = Math.min(fighter.hp - 1, Math.max(1, Math.floor(max / 16)))
-        if (amount <= 0) continue
-        fighter.hp -= amount
-        turn.events.push({ type: 'rule', rule: 'hearth', side, amount, hp: fighter.hp })
-      }
-    },
-  },
-  fog: {
-    every: 3,
-    modifyDamage(turn, target, amount) {
-      if (turn.state.rounds % 3 !== 0 || turn.fogUsed) return amount
-      turn.fogUsed = true
-      turn.events.push({ type: 'rule', rule: 'fog', side: target })
-      return Math.max(1, Math.floor(amount / 2))
-    },
-  },
-  overload: {
-    every: 3,
-    onRoundEnd(turn) {
-      if (turn.state.rounds % 3 !== 0) return
-      for (const side of [0, 1] as const) {
-        const fighter = activeOf(turn.state.teams[side])
-        if (fighter.hp <= 0) continue
-        fighter.energy = Math.min(MAX_ENERGY, fighter.energy + 1)
-        turn.events.push({ type: 'rule', rule: 'overload', side, energy: fighter.energy })
-      }
-    },
-  },
-  vines: {
-    every: null,
-    onSwitch(turn, side) {
-      const fighter = activeOf(turn.state.teams[side])
-      if (fighter.hp <= 0) return
-      fighter.buff = { kind: 'regen', turns: EFFECT_TURNS }
-      turn.events.push({ type: 'rule', rule: 'vines', side })
-    },
-  },
-  noise: {
-    every: 3,
-    modifyDamage(turn, target, amount) {
-      return RULES[noiseSubRuleAtRound(turn.state.rounds)].modifyDamage?.(turn, target, amount) ?? amount
-    },
-    onRoundEnd(turn) {
-      RULES[noiseSubRuleAtRound(turn.state.rounds)].onRoundEnd?.(turn)
-    },
-  },
-}
-
-const ruleOf = (state: BattleState) => (state.rule ? RULES[state.rule] : null)
-
-/** Rounds remaining until a periodic guardian rule triggers (1 = triggers on the next round), or null. */
-export function ruleCountdown(state: Pick<BattleState, 'rule' | 'rounds'>): number | null {
-  if (!state.rule) return null
-  const every = RULES[state.rule].every
-  return every === null ? null : every - (state.rounds % every)
-}
-
-/** Next rule that will trigger (for `noise`, rotates hearth -> fog -> overload), or null when no rule is active. */
-export function nextRuleOf(state: Pick<BattleState, 'rule' | 'rounds'>): RuleId | null {
-  if (!state.rule) return null
-  if (state.rule !== 'noise') return state.rule
-  return NOISE_CYCLE[Math.floor(state.rounds / 3) % NOISE_CYCLE.length]!
-}
-
 const other = (side: Side): Side => (side === 0 ? 1 : 0)
 const isOver = (state: BattleState) => state.phase.type === 'over'
+
+/** Runs one damage step through every hook that has a say in it. */
+function adjust(turn: Turn, side: Side, step: 'damage' | 'survive', amount: number) {
+  return hooksFor(turn.state, activeOf(turn.state.teams[side])).reduce((left, hooks) => hooks[step]?.(turn, side, left) ?? left, amount)
+}
+
+function emit(turn: Turn, side: Side, run: (hooks: Hooks) => void) {
+  for (const hooks of hooksFor(turn.state, activeOf(turn.state.teams[side]))) run(hooks)
+}
 
 function finish(state: BattleState, winner: Side | null, reason: EndReason) {
   state.phase = { type: 'over', winner, reason }
@@ -309,6 +237,7 @@ function switchTo(turn: Turn, side: Side, index: number) {
   team.active = index
   const fighter = activeOf(team)
   fighter.energy = START_ENERGY
+  fighter.fresh = true
   events.push({
     type: 'switch',
     side,
@@ -317,7 +246,8 @@ function switchTo(turn: Turn, side: Side, index: number) {
     hp: fighter.hp,
     ...(fighter.nickname ? { nickname: fighter.nickname } : {}),
   })
-  ruleOf(state)?.onSwitch?.(turn, side)
+  emit(turn, side, (hooks) => hooks.switchIn?.(turn, side))
+  for (const hooks of hooksOfFighter(leaving)) hooks.switchOut?.(turn, side, leaving)
 }
 
 function awardExp(state: BattleState, fallen: Fighter) {
@@ -371,6 +301,7 @@ function useMove(turn: Turn, side: Side, moveId: MoveId) {
   const target = other(side)
   const defender = activeOf(state.teams[target])
   if (attacker.hp <= 0) return
+  attacker.fresh = false
   if (attacker.ailment?.kind === 'paralyze' && rng() < 0.25) {
     events.push({ type: 'paralyzed', side })
     return
@@ -385,13 +316,15 @@ function useMove(turn: Turn, side: Side, moveId: MoveId) {
     let amount = damageOf(attacker, defender, moveId, crit, 0.85 + rng() * 0.15)
     const eff = effectiveness(move.element, speciesOf(defender.genome).element)
     if (eff > 1) state.teams[side].superHits += 1
-    const rule = ruleOf(state)
-    if (rule?.modifyDamage) amount = rule.modifyDamage(turn, target, amount)
-    const shielded = defender.buff?.kind === 'shield'
+    amount = adjust(turn, target, 'damage', amount)
+    let shielded = defender.buff?.kind === 'shield'
     if (shielded) {
-      amount = Math.max(1, Math.floor(amount / 2))
+      const pierced = hooksOfFighter(attacker).some((hooks) => hooks.pierce?.(turn, side))
+      if (pierced) shielded = false
+      else amount = Math.max(1, Math.floor(amount / 2))
       defender.buff = null
     }
+    amount = adjust(turn, target, 'survive', amount)
     const settle = hurt(turn, target, amount)
     events.push({
       type: 'damage',
@@ -403,13 +336,20 @@ function useMove(turn: Turn, side: Side, moveId: MoveId) {
       shielded,
     })
     settle()
+    if (defender.hp > 0) emit(turn, target, (hooks) => hooks.struck?.(turn, target, eff))
+    else emit(turn, side, (hooks) => hooks.knockOut?.(turn, side))
   }
 
   const effect = move.effect
   if (!effect) return
   if (effect.type === 'ailment') {
     if (defender.hp > 0 && !defender.ailment && rng() < effect.chance) {
-      defender.ailment = { kind: effect.kind, turns: EFFECT_TURNS }
+      const turns = hooksFor(state, defender).reduce(
+        (left, hooks) => (left > 0 ? (hooks.ailmentTurns?.(turn, target, effect.kind, left) ?? left) : 0),
+        EFFECT_TURNS,
+      )
+      if (turns <= 0) return
+      defender.ailment = { kind: effect.kind, turns }
       events.push({ type: 'status', side: target, kind: effect.kind })
     }
   } else if (effect.type === 'buff') {
@@ -483,9 +423,22 @@ function endOfRound(turn: Turn) {
         events.push({ type: 'expire', side, kind: effect.kind })
       }
     }
+    for (const hooks of hooksOfFighter(fighter)) hooks.roundEnd?.(turn, side)
     fighter.energy = Math.min(MAX_ENERGY, fighter.energy + 1)
   }
-  ruleOf(state)?.onRoundEnd?.(turn)
+  for (const side of [0, 1] as const) {
+    const team = state.teams[side]
+    for (const member of team.members) {
+      if (member === activeOf(team) || member.hp <= 0) continue
+      for (const hooks of hooksOfFighter(member)) hooks.benchRoundEnd?.(member)
+    }
+  }
+  if (state.rule) for (const side of [0, 1] as const) RULES[state.rule].roundEnd?.(turn, side)
+}
+
+/** Faster goes first; a tie is settled by the roll made when the move was chosen. */
+function order(movers: Array<{ side: Side; move: MoveId; speed: number; tie: number }>) {
+  return [...movers].sort((a, b) => b.speed - a.speed || a.tie - b.tie)
 }
 
 export function hpShare(team: Team): number {
@@ -553,10 +506,18 @@ export function resolve(
   const movers = chosen.flatMap(({ side, action }) => {
     if (action.type !== 'move') return []
     const fighter = activeOf(state.teams[side])
-    return [{ side, move: action.move, speed: statsOf(fighter.genome, fighter.level).spd, tie: rng() }]
+    const speed = statsOf(fighter.genome, fighter.level).spd
+    const boosted = hooksOfFighter(fighter).reduce((value, hooks) => hooks.speed?.(fighter, value) ?? value, speed)
+    return [{ side, move: action.move, speed: boosted, base: speed, tie: rng() }]
   })
-  movers.sort((a, b) => b.speed - a.speed || a.tie - b.tie)
-  for (const mover of movers) {
+  const sorted = order(movers)
+  // Speed boosts are only worth announcing when they change who goes first.
+  const usual = order(movers.map((mover) => ({ ...mover, speed: mover.base })))[0]
+  if (sorted[0] && usual && sorted[0].side !== usual.side) {
+    const first = activeOf(state.teams[sorted[0].side])
+    if (first.trait) turn.events.push({ type: 'trait', side: sorted[0].side, trait: first.trait })
+  }
+  for (const mover of sorted) {
     if (!isOver(state)) useMove(turn, mover.side, mover.move)
   }
 

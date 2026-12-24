@@ -1,17 +1,16 @@
-import { MAX_PARTY, MAX_LEVEL, expToNext, monsterName, movesOf, speciesOf, statsOf, type MonsterSave } from '@qrm/shared'
+import { MAX_PARTY, monsterName, statsOf, type MonsterSave } from '@qrm/shared'
 import { app } from '../app.ts'
 import { monsterImage } from '../art/monsters.ts'
 import { errorText, getLanguage, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
-import { BOTTOM, BaseScene, EXTRA, HEIGHT, SAFE, WIDTH } from '../ui/base.ts'
+import { BOTTOM, BaseScene, SAFE, WIDTH } from '../ui/base.ts'
 import { choose, say, toast } from '../ui/dialog.ts'
 import { prompt } from '../ui/input.ts'
-import { elementChip, moveName, rarityColor, statLine } from '../ui/monster-info.ts'
+import { openMonsterDetail, type MonsterDetailAction } from '../ui/monster-detail.ts'
 import { releaseSingle } from '../ui/release-dialog.ts'
-import { openShareModal } from '../ui/share-modal.ts'
 import { backdrop, fadeIn, goTo, header } from '../ui/screen.ts'
 import { drawLockIcon } from '../ui/storage-widgets.ts'
-import { COLORS, bar, button, label, panel, type Button } from '../ui/widgets.ts'
+import { COLORS, bar, button, label, panel } from '../ui/widgets.ts'
 
 const GRID_TOP = SAFE.top + 366
 const PAGER = BOTTOM - 56
@@ -98,41 +97,7 @@ export class PartyScene extends BaseScene {
   private details(id: string) {
     const player = app.player!
     const monster = player.monsters[id]!
-    const { genome, level } = monster
-    const species = speciesOf(genome)
-    const close = this.openModal()
-    const made: Array<{ destroy(): void }> = []
-    const buttons: Button[] = []
-    const dismiss = () => {
-      for (const object of made) object.destroy()
-      for (const b of buttons) b.destroy()
-      close()
-    }
-    // The sheet rides the bottom edge so its buttons are under the thumb.
-    const dy = SAFE.top + EXTRA
-    const add = <T extends Phaser.GameObjects.GameObject & { setDepth(depth: number): unknown }>(object: T) => {
-      object.setDepth(51)
-      made.push(object)
-      return object
-    }
-    add(this.add.rectangle(0, 0, WIDTH, HEIGHT, 0x0c0820, 0.75).setOrigin(0).setInteractive()).setDepth(50)
-    add(panel(this, 8, dy + 64, WIDTH - 16, 570)).setDepth(50)
-    add(monsterImage(this, 82, dy + 214, genome, level, 3))
-    this.tweens.add({ targets: made.at(-1) as Phaser.GameObjects.Image, scaleY: 2.9, yoyo: true, repeat: -1, duration: 800 })
-    add(label(this, 160, dy + 78, nameOf(monster), { size: 18, wrap: 180 }))
-    if (monster.nickname) add(label(this, 160, dy + 102, monsterName(genome, level, getLanguage()), { size: 12, color: 0x5a5078 }))
-    for (const object of elementChip(this, 160, dy + 122, genome)) add(object)
-    add(label(this, 210, dy + 122, t(`rarity_${species.rarity}`), { size: 12, color: rarityColor(genome) }))
-    const max = statsOf(genome, level).hp
-    add(label(this, 160, dy + 146, `Lv.${level}   HP ${monster.hp}/${max}`, { size: 14, ...(monster.hp === 0 ? { color: COLORS.red } : {}) }))
-    add(bar(this, 162, dy + 172, 170, 8, monster.hp / max).g)
-    add(bar(this, 162, dy + 190, 170, 5, level >= MAX_LEVEL ? 1 : monster.exp / expToNext(level), 0x58b8f4).g)
-    add(label(this, 160, dy + 200, level >= MAX_LEVEL ? 'MAX' : `EXP ${monster.exp}/${expToNext(level)}`, { size: 12, color: 0x5a5078 }))
-    statLine(statsOf(genome, level)).forEach((line, i) => add(label(this, 28 + (i % 2) * 160, dy + 234 + Math.floor(i / 2) * 26, line, { size: 14 })))
-    add(label(this, 28, dy + 292, t('moves'), { size: 14, color: 0x5a5078 }))
-    movesOf(genome, level).forEach((move, i) => add(label(this, 28 + (i % 2) * 160, dy + 318 + Math.floor(i / 2) * 26, `・${moveName(move)}`, { size: 14 })))
-
-    const actions: Array<{ id: string; text: string; fill?: number; run: () => Promise<void> | void }> = []
+    const actions: MonsterDetailAction[] = []
     const slot = player.party.indexOf(id)
     if (slot > 0) actions.push({ id: 'lead', text: t('toLead'), run: () => this.setParty([id, ...player.party.filter((other) => other !== id)], id) })
     if (slot < 0) actions.push({ id: 'join', text: t('toParty'), run: () => this.join(id) })
@@ -140,36 +105,7 @@ export class PartyScene extends BaseScene {
     actions.push({ id: 'rename', text: t('rename'), run: () => this.rename(id) })
     actions.push({ id: 'lock', text: monster.locked ? t('unlock') : t('lock'), ...(monster.locked ? { fill: COLORS.gold } : {}), run: () => this.toggleLock(id, !monster.locked) })
     actions.push({ id: 'release', text: t('release'), fill: 0xffd0d0, run: () => this.release(id) })
-    actions.forEach((action, i) => {
-      const made = button(this, {
-        id: action.id,
-        x: 24 + (i % 2) * 160,
-        y: dy + 392 + Math.floor(i / 2) * 54,
-        w: 152,
-        h: 48,
-        size: 14,
-        text: action.text,
-        ...(action.fill === undefined ? {} : { fill: action.fill }),
-        onPress: () => void action.run(),
-      })
-      made.container.setDepth(52)
-      buttons.push(made)
-    })
-    const closer = button(this, { id: 'back', x: 24, y: dy + 562, w: 152, h: 56, text: t('back'), sfx: 'cancel', onPress: dismiss })
-    closer.container.setDepth(52)
-    buttons.push(closer)
-    const sharer = button(this, {
-      id: 'share',
-      x: 184,
-      y: dy + 562,
-      w: 152,
-      h: 56,
-      text: t('share'),
-      fill: COLORS.gold,
-      onPress: () => void openShareModal(this, player, monster),
-    })
-    sharer.container.setDepth(52)
-    buttons.push(sharer)
+    openMonsterDetail(this, { player, monster, actions, depth: 50 })
   }
 
   private async change(task: () => Promise<void>, open?: string, toastMsg?: string) {
