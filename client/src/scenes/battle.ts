@@ -1,4 +1,4 @@
-import { moveOf, type Action, type BattleEvent, type BattleView, type Element, type Side } from '@qrm/shared'
+import { moveOf, type Action, type BattleEvent, type BattleView, type Element, type RuleId, type Side } from '@qrm/shared'
 import { app, type BattleMessage } from '../app.ts'
 import { sound } from '../audio.ts'
 import { errorText, t, trainerName } from '../i18n.ts'
@@ -27,6 +27,8 @@ export class BattleScene extends BaseScene {
   private menu!: BattleMenu
   private message!: Phaser.GameObjects.Text
   private dots!: Phaser.GameObjects.Graphics
+  private ruleBox: Phaser.GameObjects.Graphics | null = null
+  private ruleText: Phaser.GameObjects.Text | null = null
   private view: BattleView | null = null
   private moveElement: Element | 'none' = 'none'
   /** Bumped when the scene starts or stops, so a pump left from an earlier battle gives up. */
@@ -45,6 +47,8 @@ export class BattleScene extends BaseScene {
     sound.music('battle')
     this.view = null
     this.pvp = null
+    this.ruleBox = null
+    this.ruleText = null
     this.offered = null
     const run = ++this.run
     this.onShutdown(() => this.run++)
@@ -70,6 +74,33 @@ export class BattleScene extends BaseScene {
       (text) => this.message.setText(text),
     )
     if (view.kind === 'pvp') this.pvp = new PvpHud(this, view.foe.name)
+    if (view.rule) {
+      this.ruleBox = this.add.graphics().setDepth(20)
+      this.ruleText = label(this, 95, SAFE.top + 172, '', { size: 14, align: 'center' }).setOrigin(0.5).setDepth(21)
+      this.drawRule(view)
+    }
+  }
+
+  private drawRule(view: BattleView) {
+    if (!view.rule || !this.ruleBox || !this.ruleText) return
+    const fills: Record<RuleId, number> = {
+      hearth: 0xffc8a8,
+      fog: 0xbce0ff,
+      overload: 0xffe880,
+      vines: 0xc2f0b0,
+    }
+    this.ruleBox.clear()
+    const urgent = view.ruleIn === 1
+    // Placed under the foe card and dots (aligned with x=8, w=174) so it never overlaps either sprite on 360x640.
+    drawPanel(this.ruleBox, 8, SAFE.top + 156, 174, 32, urgent ? COLORS.gold : fills[view.rule], COLORS.ink)
+    const rule = t(`rule_${view.rule}`)
+    const caption =
+      view.ruleIn === null
+        ? t('ruleBadgeSwitch', { rule })
+        : view.ruleIn === 1
+          ? t('ruleBadgeNow', { rule })
+          : t('ruleBadgeIn', { rule, n: view.ruleIn })
+    this.ruleText.setText(caption)
   }
 
   private async pump(run: number) {
@@ -141,6 +172,7 @@ export class BattleScene extends BaseScene {
     // Reopened while a replacement is pending: the fallen one is not standing there.
     if (you.hp <= 0) this.you.sprite.setVisible(false)
     if (view.foe.active.hp <= 0) this.foe.sprite.setVisible(false)
+    if (view.rule) await this.narrate(t(`ruleIntro_${view.rule}`), 1100)
   }
 
   /** A player's name is shown as typed; a trainer's is looked up. */
@@ -160,6 +192,7 @@ export class BattleScene extends BaseScene {
     await settle(this.you, ownInfo(view.you.party[view.you.active]!))
     await settle(this.foe, view.foe.active)
     this.drawDots(view)
+    this.drawRule(view)
   }
 
   /** Little markers under the foe card: how many of a trainer's monsters still stand. */
@@ -253,6 +286,34 @@ export class BattleScene extends BaseScene {
         popNumber(this, ...actor.centre, `+${event.amount}`, 0x7cf09a)
         actor.setHp(event.hp)
         return this.narrate(t('healed', { name, n: event.amount }))
+      case 'cure':
+        actor.setStatus(event.ailment, false)
+        burst(this, ...actor.centre, 'heal')
+        sound.play('heal')
+        return this.narrate(t('cured', { name, status: t(event.ailment) }))
+      case 'rule':
+        if (event.rule === 'hearth') {
+          burst(this, ...actor.centre, 'fire')
+          sound.play('hit')
+          popNumber(this, ...actor.centre, String(event.amount ?? 0), 0xff8a4a)
+          if (event.hp !== undefined) actor.setHp(event.hp)
+          return this.narrate(t('ruleHit_hearth', { name }))
+        }
+        if (event.rule === 'fog') {
+          burst(this, ...actor.centre, 'water')
+          sound.play('blip')
+          return this.narrate(t('ruleHit_fog'), 520)
+        }
+        if (event.rule === 'overload') {
+          burst(this, ...actor.centre, 'electric')
+          sound.play('heal')
+          popNumber(this, ...actor.centre, '+1⚡', 0xffe45c)
+          return this.narrate(t('ruleHit_overload', { name }), 560)
+        }
+        actor.setStatus('regen', true)
+        burst(this, ...actor.centre, 'wood')
+        sound.play('heal')
+        return this.narrate(t('ruleHit_vines', { name }), 560)
       case 'burnDamage':
         burst(this, ...actor.centre, 'fire')
         sound.play('hit')

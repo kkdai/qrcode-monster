@@ -1,7 +1,8 @@
 import type { Genome } from './genome.ts'
 import { effectiveness, moveOf, movesOf, type Ailment, type Buff, type MoveId } from './moves.ts'
+import type { RuleId } from './regions.ts'
 import type { Rng } from './rng.ts'
-import type { ItemId } from './save.ts'
+import { emptyItems, type ItemId } from './save.ts'
 import { speciesOf } from './species.ts'
 import { catchChance, expReward, statsOf } from './stats.ts'
 
@@ -13,6 +14,8 @@ export const MAX_ENERGY = 5
 export const MAX_ROUNDS = 50
 export const EFFECT_TURNS = 3
 export const POTION_RATIO = 0.4
+export const POTION_BIG_RATIO = 0.8
+export const CAPSULE_PLUS_MULTIPLIER = 1.5
 
 export type BattleKind = 'wild' | 'trainer' | 'pvp'
 export type Side = 0 | 1
@@ -21,7 +24,10 @@ export type Action =
   | { type: 'move'; move: MoveId }
   | { type: 'switch'; index: number }
   | { type: 'potion' }
+  | { type: 'potionBig' }
+  | { type: 'tonic' }
   | { type: 'capsule' }
+  | { type: 'capsulePlus' }
   | { type: 'run' }
   | { type: 'forfeit' }
 
@@ -47,6 +53,8 @@ export interface Team {
   earned: number[]
   /** Number of super-effective move hits landed by this team. */
   superHits: number
+  /** Optional EXP multiplier paid when this team's members faint (regional trainers). */
+  expScale?: number
 }
 
 export type EndReason = 'faint' | 'caught' | 'run' | 'forfeit' | 'turns' | 'disconnect'
@@ -60,6 +68,8 @@ export interface BattleState {
   kind: BattleKind
   /** Why capsules are refused, or null when the opponent can be captured. */
   captureBlock: 'not_wild' | 'already_caught' | 'storage_full' | null
+  /** Optional guardian battle rule. null preserves standard battle rules. */
+  rule: RuleId | null
   /** Increments after every resolution, so a resent action never applies twice. */
   turn: number
   rounds: number
@@ -72,12 +82,14 @@ export type BattleEvent =
   | { type: 'move'; side: Side; move: MoveId }
   | { type: 'damage'; side: Side; amount: number; hp: number; effectiveness: number; crit: boolean; shielded: boolean }
   | { type: 'heal'; side: Side; amount: number; hp: number; source: 'potion' | 'move' | 'regen' }
+  | { type: 'cure'; side: Side; ailment: Ailment }
   | { type: 'burnDamage'; side: Side; amount: number; hp: number }
   | { type: 'status'; side: Side; kind: Ailment | Buff }
   | { type: 'expire'; side: Side; kind: Ailment | Buff }
   | { type: 'paralyzed'; side: Side }
   | { type: 'faint'; side: Side }
-  | { type: 'capture'; success: boolean; shakes: number }
+  | { type: 'capture'; success: boolean; shakes: number; plus?: boolean }
+  | { type: 'rule'; rule: RuleId; side: Side; amount?: number; hp?: number; energy?: number }
   | { type: 'run'; side: Side }
   | { type: 'forfeit'; side: Side }
 
@@ -93,8 +105,9 @@ export interface FighterInit {
 export interface TeamInit {
   name: string
   members: FighterInit[]
-  items?: Record<ItemId, number>
+  items?: Partial<Record<ItemId, number>>
   ai?: boolean
+  expScale?: number
 }
 
 function createTeam(init: TeamInit): Team {
@@ -114,10 +127,11 @@ function createTeam(init: TeamInit): Team {
     name: init.name,
     members,
     active,
-    items: { ...(init.items ?? { potion: 0, capsule: 0 }) },
+    items: { ...emptyItems(), ...init.items },
     ai: init.ai ?? false,
     earned: members.map(() => 0),
     superHits: 0,
+    ...(init.expScale !== undefined ? { expScale: init.expScale } : {}),
   }
 }
 
@@ -125,10 +139,12 @@ export function createBattle(init: {
   kind: BattleKind
   teams: [TeamInit, TeamInit]
   captureBlock?: BattleState['captureBlock']
+  rule?: RuleId | null
 }): BattleState {
   return {
     kind: init.kind,
     captureBlock: init.kind === 'wild' ? (init.captureBlock ?? null) : 'not_wild',
+    rule: init.rule ?? null,
     turn: 1,
     rounds: 0,
     phase: { type: 'choose' },
@@ -157,9 +173,13 @@ export function legalActions(state: BattleState, side: Side): Action[] {
     .map((move) => ({ type: 'move', move }))
   actions.push(...switches)
   if (state.kind === 'pvp') return [...actions, { type: 'forfeit' }]
-  if (team.items.potion > 0 && fighter.hp < statsOf(fighter.genome, fighter.level).hp) actions.push({ type: 'potion' })
+  const maxHp = statsOf(fighter.genome, fighter.level).hp
+  if (team.items.potion > 0 && fighter.hp < maxHp) actions.push({ type: 'potion' })
+  if (team.items.potionBig > 0 && fighter.hp < maxHp) actions.push({ type: 'potionBig' })
+  if (team.items.tonic > 0 && fighter.ailment !== null) actions.push({ type: 'tonic' })
   if (state.kind === 'wild') {
     if (state.captureBlock === null && team.items.capsule > 0) actions.push({ type: 'capsule' })
+    if (state.captureBlock === null && team.items.capsulePlus > 0) actions.push({ type: 'capsulePlus' })
     actions.push({ type: 'run' })
   }
   return actions
@@ -181,6 +201,71 @@ interface Turn {
   state: BattleState
   events: BattleEvent[]
   rng: Rng
+  fogUsed: boolean
+}
+
+interface RuleHooks {
+  every: number | null
+  onSwitch?(turn: Turn, side: Side): void
+  modifyDamage?(turn: Turn, target: Side, amount: number): number
+  onRoundEnd?(turn: Turn): void
+}
+
+const RULES: Record<RuleId, RuleHooks> = {
+  hearth: {
+    every: 3,
+    onRoundEnd(turn) {
+      if (turn.state.rounds % 3 !== 0) return
+      for (const side of [0, 1] as const) {
+        const fighter = activeOf(turn.state.teams[side])
+        if (fighter.hp <= 1 || speciesOf(fighter.genome).element === 'fire') continue
+        const max = statsOf(fighter.genome, fighter.level).hp
+        const amount = Math.min(fighter.hp - 1, Math.max(1, Math.floor(max / 16)))
+        if (amount <= 0) continue
+        fighter.hp -= amount
+        turn.events.push({ type: 'rule', rule: 'hearth', side, amount, hp: fighter.hp })
+      }
+    },
+  },
+  fog: {
+    every: 3,
+    modifyDamage(turn, target, amount) {
+      if (turn.state.rounds % 3 !== 0 || turn.fogUsed) return amount
+      turn.fogUsed = true
+      turn.events.push({ type: 'rule', rule: 'fog', side: target })
+      return Math.max(1, Math.floor(amount / 2))
+    },
+  },
+  overload: {
+    every: 3,
+    onRoundEnd(turn) {
+      if (turn.state.rounds % 3 !== 0) return
+      for (const side of [0, 1] as const) {
+        const fighter = activeOf(turn.state.teams[side])
+        if (fighter.hp <= 0) continue
+        fighter.energy = Math.min(MAX_ENERGY, fighter.energy + 1)
+        turn.events.push({ type: 'rule', rule: 'overload', side, energy: fighter.energy })
+      }
+    },
+  },
+  vines: {
+    every: null,
+    onSwitch(turn, side) {
+      const fighter = activeOf(turn.state.teams[side])
+      if (fighter.hp <= 0) return
+      fighter.buff = { kind: 'regen', turns: EFFECT_TURNS }
+      turn.events.push({ type: 'rule', rule: 'vines', side })
+    },
+  },
+}
+
+const ruleOf = (state: BattleState) => (state.rule ? RULES[state.rule] : null)
+
+/** Rounds remaining until a periodic guardian rule triggers (1 = triggers on the next round), or null. */
+export function ruleCountdown(state: Pick<BattleState, 'rule' | 'rounds'>): number | null {
+  if (!state.rule) return null
+  const every = RULES[state.rule].every
+  return every === null ? null : every - (state.rounds % every)
 }
 
 const other = (side: Side): Side => (side === 0 ? 1 : 0)
@@ -190,7 +275,8 @@ function finish(state: BattleState, winner: Side | null, reason: EndReason) {
   state.phase = { type: 'over', winner, reason }
 }
 
-function switchTo({ state, events }: Turn, side: Side, index: number) {
+function switchTo(turn: Turn, side: Side, index: number) {
+  const { state, events } = turn
   const team = state.teams[side]
   const leaving = activeOf(team)
   leaving.ailment = null
@@ -206,12 +292,14 @@ function switchTo({ state, events }: Turn, side: Side, index: number) {
     hp: fighter.hp,
     ...(fighter.nickname ? { nickname: fighter.nickname } : {}),
   })
+  ruleOf(state)?.onSwitch?.(turn, side)
 }
 
 function awardExp(state: BattleState, fallen: Fighter) {
   if (state.kind === 'pvp') return
   const team = state.teams[0]
-  const full = expReward(fallen.genome, fallen.level, state.kind === 'trainer')
+  const scale = state.teams[1].expScale ?? 1
+  const full = Math.floor(expReward(fallen.genome, fallen.level, state.kind === 'trainer') * scale)
   team.members.forEach((member, index) => {
     if (member.hp <= 0) return
     team.earned[index]! += index === team.active ? full : Math.floor(full / 2)
@@ -272,6 +360,8 @@ function useMove(turn: Turn, side: Side, moveId: MoveId) {
     let amount = damageOf(attacker, defender, moveId, crit, 0.85 + rng() * 0.15)
     const eff = effectiveness(move.element, speciesOf(defender.genome).element)
     if (eff > 1) state.teams[side].superHits += 1
+    const rule = ruleOf(state)
+    if (rule?.modifyDamage) amount = rule.modifyDamage(turn, target, amount)
     const shielded = defender.buff?.kind === 'shield'
     if (shielded) {
       amount = Math.max(1, Math.floor(amount / 2))
@@ -316,18 +406,33 @@ function useCommand(turn: Turn, side: Side, action: Action) {
   } else if (action.type === 'potion') {
     team.items.potion -= 1
     heal(turn, side, POTION_RATIO, 'potion')
+  } else if (action.type === 'potionBig') {
+    team.items.potionBig -= 1
+    heal(turn, side, POTION_BIG_RATIO, 'potion')
+  } else if (action.type === 'tonic') {
+    team.items.tonic -= 1
+    const fighter = activeOf(team)
+    const ailment = fighter.ailment!.kind
+    fighter.ailment = null
+    events.push({ type: 'cure', side, ailment })
   } else if (action.type === 'forfeit') {
     events.push({ type: 'forfeit', side })
     finish(state, other(side), 'forfeit')
   } else if (action.type === 'run') {
     events.push({ type: 'run', side })
     finish(state, null, 'run')
-  } else if (action.type === 'capsule') {
-    team.items.capsule -= 1
+  } else if (action.type === 'capsule' || action.type === 'capsulePlus') {
+    team.items[action.type] -= 1
     const wild = activeOf(state.teams[other(side)])
-    const chance = catchChance(wild.genome, wild.hp, statsOf(wild.genome, wild.level).hp, wild.ailment !== null)
+    const bonus = action.type === 'capsulePlus' ? CAPSULE_PLUS_MULTIPLIER : 1
+    const chance = catchChance(wild.genome, wild.hp, statsOf(wild.genome, wild.level).hp, wild.ailment !== null, bonus)
     const success = rng() < chance
-    events.push({ type: 'capture', success, shakes: success ? 3 : 1 + Math.floor(rng() * 3) })
+    events.push({
+      type: 'capture',
+      success,
+      shakes: success ? 3 : 1 + Math.floor(rng() * 3),
+      ...(action.type === 'capsulePlus' ? { plus: true } : {}),
+    })
     if (success) finish(state, side, 'caught')
   }
 }
@@ -355,6 +460,7 @@ function endOfRound(turn: Turn) {
     }
     fighter.energy = Math.min(MAX_ENERGY, fighter.energy + 1)
   }
+  ruleOf(state)?.onRoundEnd?.(turn)
 }
 
 export function hpShare(team: Team): number {
@@ -390,7 +496,7 @@ export function resolve(
   rng: Rng,
 ): { state: BattleState; events: BattleEvent[] } {
   const state = structuredClone(previous)
-  const turn: Turn = { state, events: [], rng }
+  const turn: Turn = { state, events: [], rng, fogUsed: false }
   for (const side of [0, 1] as const) {
     const legal = legalActions(previous, side)
     const action = actions[side]

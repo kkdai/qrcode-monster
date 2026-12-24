@@ -70,7 +70,7 @@ type Genome = string            // 64 個小寫 hex
 interface MonsterSave { id: string; genome: Genome; level: number; exp: number; hp: number; nickname?: string; caughtAt: number }
 interface PlayerSave {
   id: string; tokenHash: string; backupHash?: string; name: string; coins: number
-  items: { potion: number; capsule: number }
+  items: { potion: number; potionBig: number; tonic: number; capsule: number; capsulePlus: number }
   party: string[]                         // 1 到 3 隻，首位先上場
   monsters: Record<string, MonsterSave>   // 上限 120
   scans: Record<Genome, { caught: boolean; lastDay: string }>
@@ -145,8 +145,8 @@ interface PlayerSave {
 |---|---|
 | QR 掃描 | 怪獸由 QR 決定。等級為隊伍最高等級 -2 到 +1，最低 2。每天最多 30 次新 QR。 |
 | 已掃過的 QR | 未捕捉可再挑戰。已捕捉則成為訓練對手，不可再捕捉。每個 QR 每天一次。 |
-| 草叢 | 每步 12% 遇敵，等級 2 到 6，隨機 genome，稀有度最高 rare，可捕捉。 |
-| 訓練家 | 3 位，分別有 1 隻 Lv.5、2 隻 Lv.10、3 隻 Lv.18。首勝另有獎金 100／250／600，可重複挑戰。 |
+| 草叢 | 小鎮每步 12% 遇敵，等級 2 到 6；區域草叢依區間等級（70% 主屬性），稀有度最高 rare，可捕捉。 |
+| 訓練家 | 小鎮 3 位（Lv.5／10／18）與四個區域各 3 位訓練家＋1 位守護者。區域未開放不可挑戰。首勝有獎金，守護者首勝較高。 |
 | PvP | 房號或快速配對。雙方等級統一為 25，HP 全滿，戰後不影響存檔 HP。 |
 
 全隊倒下時送回治療所並補滿，損失 10% 金幣，不會失去怪獸。
@@ -159,10 +159,16 @@ interface PlayerSave {
 - **存檔升級**：FileStore 與 FirestoreStore 讀取存檔時皆經由純函式 `upgradeSave` 補齊舊存檔缺少的欄位。
 - **匿名每日統計**：伺服器以台北日期累加純數字彙總（`newPlayers`、`activePlayers`、`returnedNextDay`、`battles`、`scans`、`catches`、`questsAllDone`、`pvpMatches`、`backups`、`restores`，不含任何識別資料），每 60 秒（及超過間隔後的活動與關機時）批次寫入 Store（FileStore 存 `stats/{day}.json`、Firestore 用 `FieldValue.increment` 寫 `stats/{day}`）。不開公開 API，透過 `npm run stats` 查看最近 14 天表格與隔日回訪率。
 
+### 區域、守護者規則與進階道具
+
+- **區域與定位印**（`shared/src/regions.ts`）：夜市街（火，野生 12–18，守護者最高 Lv.22，打敗 rookie 開放）、舊港口（水，18–25，Lv.28）、電器街（電，25–32，Lv.35）、後山（木，32–38，Lv.42）；訊號塔（Lv.50）先保留型別與資料，尚未開放。定位印由 `trainersBeaten` 推導（`marksOf`），不另存欄位。
+- **守護者規則**（`BattleState.rule` 資料表 hook，`rule=null` 不影響一般戰鬥）：夜市街「爐火」（每第 3 回合結束非火扣 1/16 最大 HP，至少留 1）、舊港口「海霧」（每第 3 回合首擊減半）、電器街「過載」（每第 3 回合結束雙方多回 1 能量）、後山「藤蔓」（雙方換上場即獲再生）。
+- **道具**：藥水（40% HP，50 金幣）、大藥水（80% HP，150 金幣，取得首枚定位印後上架）、清醒劑（解除異常狀態，60 金幣）、封印框（80 金幣）、高級封印框（捕捉率 ×1.5，上限 0.95，220 金幣，取得首枚定位印後上架）。PvP 仍禁用所有道具。
+
 ### 經濟
 
 新玩家：200 金幣、3 藥水、5 封印框、1 隻自選 Lv.5 初始怪獸（火、水、木各一，固定 genome）。
-藥水 50 金幣（回復 40% HP），封印框 80 金幣。治療免費。野生勝利 `20+5×等級`，訓練家為其 3 倍（取對方最高等級），PvP 勝 100、敗 30、平手雙方各 30 且不計勝敗（每天最多 10 場有獎勵）。
+治療免費。野生勝利 `20+5×等級`，訓練家為其 3 倍（取對方最高等級），PvP 勝 100、敗 30、平手雙方各 30 且不計勝敗（每天最多 10 場有獎勵）。
 
 ## 5. 畫面
 

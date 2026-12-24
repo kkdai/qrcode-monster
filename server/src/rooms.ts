@@ -5,6 +5,7 @@ import {
   defaultAction,
   legalActions,
   resolve,
+  ruleCountdown,
   sameAction,
   statsOf,
   type Action,
@@ -64,7 +65,9 @@ export class BattleRoom {
     // Giving up stays possible while waiting for a slow opponent.
     if (this.pending[side] && action.type !== 'forfeit') return 'already_submitted'
     if (!legalActions(this.state, side).some((legal) => sameAction(legal, action))) {
-      return action.type === 'capsule' && this.state.captureBlock === 'storage_full' ? 'storage_full' : 'illegal_action'
+      return (action.type === 'capsule' || action.type === 'capsulePlus') && this.state.captureBlock === 'storage_full'
+        ? 'storage_full'
+        : 'illegal_action'
     }
     this.pending[side] = action
     if (action.type === 'forfeit') {
@@ -199,6 +202,8 @@ export class BattleRoom {
       },
       actions: this.pending[side] ? [] : legalActions(this.state, side),
       captureBlock: this.state.captureBlock,
+      rule: this.state.rule,
+      ruleIn: ruleCountdown(this.state),
       submitted: this.pending[side] !== null,
       timeLeft: this.deadline === null ? null : Math.max(0, this.deadline - Date.now()),
       foeAway: gone && this.options.players[1] !== null ? Math.max(0, gone.until - Date.now()) : null,

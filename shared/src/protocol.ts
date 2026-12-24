@@ -2,7 +2,8 @@ import type { Action, BattleEvent, BattleKind, Fighter, Side } from './battle.ts
 import type { Genome } from './genome.ts'
 import type { Ailment, Buff } from './moves.ts'
 import type { QuestReward } from './quests.ts'
-import type { PublicPlayer, StarterId, TrainerId } from './save.ts'
+import type { RegionId, RuleId, TrainerId } from './regions.ts'
+import type { ItemId, PublicPlayer, StarterId } from './save.ts'
 import type { Growth } from './stats.ts'
 
 export interface CreatePlayerRequest {
@@ -34,7 +35,10 @@ export interface DexClaimResponse extends PlayerResponse {
   reward: { claimed: number; coins: number; capsules: number }
 }
 
-export type BattleSource = { type: 'scan'; genome: Genome } | { type: 'grass' } | { type: 'trainer'; id: TrainerId }
+export type BattleSource =
+  | { type: 'scan'; genome: Genome }
+  | { type: 'grass'; region?: RegionId }
+  | { type: 'trainer'; id: TrainerId }
 
 export type ClientMessage =
   | { type: 'auth'; token: string }
@@ -64,10 +68,14 @@ export interface BattleView {
   side: Side
   turn: number
   phase: 'choose' | 'replace' | 'over'
-  you: { name: string; active: number; party: Array<Fighter & { maxHp: number }>; items: { potion: number; capsule: number } }
+  you: { name: string; active: number; party: Array<Fighter & { maxHp: number }>; items: Record<ItemId, number> }
   foe: { name: string; active: FoeView; size: number; standing: number }
   actions: Action[]
   captureBlock: 'not_wild' | 'already_caught' | 'storage_full' | null
+  /** Active guardian battle rule, or null in standard battles. */
+  rule: RuleId | null
+  /** Rounds until a periodic rule triggers (1 = next resolution), or null when not periodic. */
+  ruleIn: number | null
   /** Your action for this turn is already in. */
   submitted: boolean
   /** Milliseconds left to act. PvP only. */
@@ -120,4 +128,6 @@ export type ErrorCode =
   | 'invalid_party'
   | 'last_monster'
   | 'backup_invalid'
+  | 'region_locked'
+  | 'item_locked'
   | 'server_error'

@@ -7,7 +7,9 @@ import {
   STARTER_LEVEL,
   applyQuestProgress,
   dayOf,
+  emptyItems,
   familyKeyOf,
+  itemUnlocked,
   stageOf,
   statsOf,
   type ItemId,
@@ -33,7 +35,7 @@ export function newPlayer(init: {
     tokenHash: init.tokenHash,
     name: init.name,
     coins: 200,
-    items: { potion: 3, capsule: 5 },
+    items: { ...emptyItems(), potion: 3, capsule: 5 },
     party: [init.monsterId],
     monsters: {
       [init.monsterId]: {
@@ -100,6 +102,7 @@ export function heal(player: PlayerSave) {
 }
 
 export function buy(player: PlayerSave, item: ItemId, qty: number) {
+  if (!itemUnlocked(player, item)) throw new GameError('item_locked')
   const cost = ITEM_PRICES[item] * qty
   if (cost > player.coins) throw new GameError('not_enough_coins')
   player.coins -= cost

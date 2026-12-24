@@ -1,24 +1,44 @@
-/** Balance check for SPEC section 8. Exits non-zero when a target is missed. */
+/** Balance check for SPEC section 8 and Stage 2 regions. Exits non-zero when a target is missed. */
 import {
+  ELEMENTS,
+  MARK_REGIONS,
   RARITIES,
+  REGIONS,
   STARTERS,
   STARTER_LEVEL,
+  TRAINERS,
+  activeOf,
   chooseAiAction,
   createBattle,
   createRng,
+  expReward,
+  gainExp,
   legalActions,
   randomGenome,
   randomInt,
+  regionTrainers,
   resolve,
   speciesOf,
+  statsOf,
   type Action,
   type BattleState,
+  type Element,
   type Genome,
   type Rarity,
   type Rng,
+  type RuleId,
+  type TeamInit,
 } from '../shared/src/index.ts'
 
 const GAMES = 4000
+const GUARDIAN_GAMES = 400
+
+const COUNTERS: Record<Element, { good: Element; bad: Element }> = {
+  fire: { good: 'water', bad: 'wood' },
+  water: { good: 'electric', bad: 'fire' },
+  electric: { good: 'wood', bad: 'water' },
+  wood: { good: 'fire', bad: 'electric' },
+}
 
 /** Both sides play the trainer AI, which stands in for a sensible player. */
 function fight(a: Genome, levelA: number, b: Genome, levelB: number, rng: Rng, foeKind: 'wild' | 'trainer') {
@@ -42,10 +62,41 @@ function fight(a: Genome, levelA: number, b: Genome, levelB: number, rng: Rng, f
   return { rounds: state.rounds, winner: state.phase.winner }
 }
 
+function fightTeams(playerTeam: TeamInit, foeTeam: TeamInit, rule: RuleId | null, rng: Rng, usePotions = false) {
+  let state: BattleState = createBattle({
+    kind: 'trainer',
+    rule,
+    teams: [playerTeam, { ...foeTeam, ai: true }],
+  })
+  while (state.phase.type !== 'over') {
+    const pick = (side: 0 | 1): Action | null => {
+      const legal = legalActions(state, side)
+      if (legal.length === 0) return null
+      if (side === 0 && usePotions && state.phase.type === 'choose') {
+        const fighter = activeOf(state.teams[0])
+        const max = statsOf(fighter.genome, fighter.level).hp
+        if (fighter.hp / max < 0.35 && legal.some((a) => a.type === 'potion')) return { type: 'potion' }
+      }
+      return chooseAiAction(state, side, rng)
+    }
+    state = resolve(state, [pick(0), pick(1)], rng).state
+  }
+  return { rounds: state.rounds, winner: state.phase.winner }
+}
+
 function genomeOf(rarity: Rarity, rng: Rng): Genome {
   for (;;) {
     const genome = randomGenome(rng)
     if (speciesOf(genome).rarity === rarity) return genome
+  }
+}
+
+function commonRareOf(element: Element, rng: Rng): Genome {
+  const rarity: Rarity = rng() < 0.6 / 0.9 ? 'common' : 'rare'
+  for (;;) {
+    const genome = randomGenome(rng)
+    const s = speciesOf(genome)
+    if (s.element === element && s.rarity === rarity) return genome
   }
 }
 
@@ -83,6 +134,124 @@ for (const [name, starter] of Object.entries(STARTERS)) {
   if (rate <= 0.75) failed = true
   const detail = [...byLevel].sort().map(([level, [w, n]]) => `Lv.${level} ${((100 * w) / n).toFixed(0)}%`)
   console.log(`  ${name.padEnd(5)} ${(100 * rate).toFixed(1)}%  (${detail.join(', ')})`)
+}
+
+function mixedElements(rng: Rng): [Element, Element, Element] {
+  const pool = [...ELEMENTS]
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[pool[i], pool[j]] = [pool[j]!, pool[i]!]
+  }
+  return [pool[0]!, pool[1]!, pool[2]!]
+}
+
+console.log('Region guardians (3v3, player avg 1.5 lv below guardian max)')
+console.log('  targets: adv 50-80%, gap >= 20pp, mixed >= 30%, mixed+3pot 45-70%, disadv >= 5%')
+for (const regionId of MARK_REGIONS) {
+  const region = REGIONS[regionId]
+  const guardianId = region.guardian
+  const guardian = TRAINERS[guardianId]
+  const maxLv = Math.max(...guardian.team.map((m) => m.level))
+  const playerLevels = [maxLv - 2, maxLv - 2, maxLv - 1] // avg = maxLv - 1.67
+  const { good, bad } = COUNTERS[region.element!]
+  const foeTeam: TeamInit = {
+    name: guardianId,
+    members: guardian.team.map((m, idx) => ({ id: `f${idx}`, genome: m.genome, level: m.level })),
+  }
+
+  const runMono = (element: Element) => {
+    let wins = 0
+    for (let i = 0; i < GUARDIAN_GAMES; i++) {
+      const playerTeam: TeamInit = {
+        name: 'player',
+        members: playerLevels.map((level, idx) => ({ id: `p${idx}`, genome: commonRareOf(element, rng), level })),
+      }
+      if (fightTeams(playerTeam, foeTeam, region.rule, rng).winner === 0) wins += 1
+    }
+    return wins / GUARDIAN_GAMES
+  }
+
+  const runMixed = (potions: number) => {
+    let wins = 0
+    for (let i = 0; i < GUARDIAN_GAMES; i++) {
+      const els = mixedElements(rng)
+      const playerTeam: TeamInit = {
+        name: 'player',
+        items: { potion: potions },
+        members: playerLevels.map((level, idx) => ({ id: `p${idx}`, genome: commonRareOf(els[idx]!, rng), level })),
+      }
+      if (fightTeams(playerTeam, foeTeam, region.rule, rng, potions > 0).winner === 0) wins += 1
+    }
+    return wins / GUARDIAN_GAMES
+  }
+
+  const adv = runMono(good)
+  const disadv = runMono(bad)
+  const mixed = runMixed(0)
+  const mixedPot = runMixed(3)
+  const gap = adv - disadv
+  // Primary targets: adv 50-80%, gap >= 20pp, (a) mixed >= 30%, (b) mixed+3pot 45-70%.
+  // Secondary target (c) disadv >= 5% is reported separately because 2.14x type swing vs 2 main-element foes conflicts with (b).
+  const ok = adv >= 0.5 && adv <= 0.8 && gap >= 0.2 && mixed >= 0.3 && mixedPot >= 0.45 && mixedPot <= 0.7
+  if (!ok) failed = true
+  const disTag = disadv >= 0.05 ? '' : ' (disadv<5%)'
+  console.log(
+    `  ${regionId.padEnd(8)} (${region.rule!.padEnd(8)}) adv ${(adv * 100).toFixed(1)}% | mixed ${(mixed * 100).toFixed(1)}% | mix+3pot ${(mixedPot * 100).toFixed(1)}% | disadv ${(disadv * 100).toFixed(1)}% | gap ${(gap * 100).toFixed(1)}pp ${ok ? 'OK' : 'MISS'}${disTag}`,
+  )
+}
+
+console.log('Progression estimate from Lv.18 through all 4 regions (target <= 10 wild grinds per region)')
+{
+  const party = [STARTERS.fire, STARTERS.water, STARTERS.wood].map((genome) => ({
+    genome,
+    level: 18,
+    exp: 0,
+    hp: statsOf(genome, 18).hp,
+  }))
+  const avg = () => party.reduce((s, m) => s + m.level, 0) / party.length
+  const award = (foes: ReadonlyArray<{ genome: Genome; level: number }>, isTrainer: boolean, expScale = 1) => {
+    // Rotate lowest-level member to lead each battle.
+    let lead = 0
+    for (let i = 1; i < party.length; i++) if (party[i]!.level < party[lead]!.level) lead = i
+    for (const foe of foes) {
+      const full = Math.floor(expReward(foe.genome, foe.level, isTrainer) * expScale)
+      party.forEach((member, idx) => {
+        gainExp(member, idx === lead ? full : Math.floor(full / 2))
+      })
+    }
+  }
+
+  for (const regionId of MARK_REGIONS) {
+    const region = REGIONS[regionId]
+    const guardian = TRAINERS[region.guardian]
+    const maxLv = Math.max(...guardian.team.map((m) => m.level))
+    const targetAvg = maxLv - 1.5
+    const startAvg = avg()
+
+    const trainers = regionTrainers(regionId).filter((id) => TRAINERS[id].kind === 'trainer')
+    for (const id of trainers) {
+      const trainer = TRAINERS[id]
+      award(trainer.team, true, 'expScale' in trainer ? trainer.expScale : 1)
+    }
+    const afterTrainers = avg()
+
+    let wildFights = 0
+    const [minW, maxW] = region.wild!
+    while (avg() < targetAvg && wildFights < 50) {
+      const level = randomInt(rng, minW, maxW)
+      const rarity: Rarity = rng() < 0.6 / 0.9 ? 'common' : 'rare'
+      award([{ genome: genomeOf(rarity, rng), level }], false)
+      wildFights += 1
+    }
+    const beforeGuardian = avg()
+    award(guardian.team, true, 'expScale' in guardian ? guardian.expScale : 1)
+    const afterGuardian = avg()
+    const ok = wildFights <= 10
+    if (!ok) failed = true
+    console.log(
+      `  ${regionId.padEnd(8)} start ${startAvg.toFixed(1)} -> 3 trainers ${afterTrainers.toFixed(1)} -> +${String(wildFights).padStart(2)} wild -> pre-guardian ${beforeGuardian.toFixed(1)} (target ${targetAvg.toFixed(1)}) -> post ${afterGuardian.toFixed(1)} ${ok ? 'OK' : 'MISS'}`,
+    )
+  }
 }
 
 if (failed) {

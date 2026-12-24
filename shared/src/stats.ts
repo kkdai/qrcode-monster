@@ -25,9 +25,9 @@ export function expReward(genome: Genome, level: number, trainer: boolean): numb
   return Math.floor(12 + level * 9 * rarity * (trainer ? 1.5 : 1))
 }
 
-export function catchChance(genome: Genome, hp: number, maxHp: number, hasAilment: boolean): number {
+export function catchChance(genome: Genome, hp: number, maxHp: number, hasAilment: boolean, bonus = 1): number {
   const rate = RARITY_INFO[speciesOf(genome).rarity].catchRate
-  return Math.min(0.95, rate * (1 - (0.7 * hp) / maxHp) * (hasAilment ? 1.3 : 1))
+  return Math.min(0.95, rate * bonus * (1 - (0.7 * hp) / maxHp) * (hasAilment ? 1.3 : 1))
 }
 
 export interface Growable {

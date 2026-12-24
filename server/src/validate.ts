@@ -1,5 +1,7 @@
 import {
+  ITEM_PRICES,
   MOVES,
+  REGIONS,
   STARTERS,
   TRAINERS,
   isGenome,
@@ -8,8 +10,8 @@ import {
   type ClientMessage,
   type CreatePlayerRequest,
   type ItemId,
-  ITEM_PRICES,
   type MoveId,
+  type RegionId,
   type StarterId,
   type TrainerId,
 } from '@qrm/shared'
@@ -87,7 +89,10 @@ function parseAction(value: unknown): Action {
     case 'switch':
       return { type: 'switch', index: integer(action.index, 0, 2) }
     case 'potion':
+    case 'potionBig':
+    case 'tonic':
     case 'capsule':
+    case 'capsulePlus':
     case 'run':
     case 'forfeit':
       return { type: action.type }
@@ -98,7 +103,10 @@ function parseAction(value: unknown): Action {
 
 function parseSource(value: unknown): BattleSource {
   const source = fields(value)
-  if (source.type === 'grass') return { type: 'grass' }
+  if (source.type === 'grass') {
+    if (source.region === undefined) return { type: 'grass' }
+    return { type: 'grass', region: keyOf(REGIONS, source.region) as RegionId }
+  }
   if (source.type === 'trainer') return { type: 'trainer', id: keyOf(TRAINERS, source.id) as TrainerId }
   if (source.type === 'scan' && isGenome(source.genome)) return { type: 'scan', genome: source.genome }
   throw new GameError('bad_request')

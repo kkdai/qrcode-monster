@@ -265,6 +265,7 @@ export class Hub {
       const state = createBattle({
         kind: encounter.kind,
         captureBlock: encounter.captureBlock,
+        rule: encounter.rule,
         teams: [team, encounter.foe],
       })
       this.open([playerId, null], state, rng, (final) => this.settlePve(playerId, encounter, final))
