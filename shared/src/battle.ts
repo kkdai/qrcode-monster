@@ -1,15 +1,13 @@
 import { EFFECT_TURNS, MAX_ENERGY, START_ENERGY, RULES, hooksFor, hooksOfFighter, type Hooks, type Turn } from './effects.ts'
+import { GEARS, type GearId } from './gear.ts'
 import type { Genome } from './genome.ts'
-import { effectiveness, moveOf, movesOf, type Ailment, type Buff, type MoveId } from './moves.ts'
+import { effectiveness, loadoutOf, moveOf, movesOf, type Ailment, type Buff, type MoveId } from './moves.ts'
 import type { RuleId } from './regions.ts'
 import type { Rng } from './rng.ts'
 import { emptyItems, type ItemId } from './save.ts'
 import { speciesOf } from './species.ts'
 import { catchChance, expReward, statsOf } from './stats.ts'
 import { activeTrait, type TraitId } from './traits.ts'
-
-// Present in every supported runtime, but not part of the ES lib this package compiles against.
-declare function structuredClone<T>(value: T): T
 
 export const MAX_ROUNDS = 50
 export const POTION_RATIO = 0.4
@@ -47,6 +45,12 @@ export interface Fighter {
   fresh: boolean
   /** 1 once it has rested on the bench, paid out as energy on entry. */
   charge: number
+  /** null in PvP. */
+  gear: GearId | null
+  /** Times the gear has done something. */
+  gearUses: number
+  /** What it can use in this battle. */
+  moves: MoveId[]
 }
 
 export interface Team {
@@ -98,6 +102,7 @@ export type BattleEvent =
   | { type: 'capture'; success: boolean; shakes: number; plus?: boolean }
   | { type: 'rule'; rule: RuleId; side: Side; amount?: number; hp?: number; energy?: number }
   | { type: 'trait'; side: Side; trait: TraitId }
+  | { type: 'gear'; side: Side; gear: GearId; target?: Side; hp?: number }
   | { type: 'run'; side: Side }
   | { type: 'forfeit'; side: Side }
 
@@ -110,6 +115,9 @@ export interface FighterInit {
   hp?: number
   /** Overrides what genome and level give. Only the balance simulation and tests use it. */
   trait?: TraitId | null
+  gear?: GearId
+  /** The player's chosen loadout. */
+  moves?: readonly MoveId[]
 }
 
 export interface TeamInit {
@@ -120,7 +128,8 @@ export interface TeamInit {
   expScale?: number
 }
 
-function createTeam(init: TeamInit): Team {
+/** PvP is played without gear or chosen moves, whatever the caller passes. */
+function createTeam(init: TeamInit, pvp: boolean): Team {
   const members = init.members.map((member): Fighter => ({
     id: member.id,
     genome: member.genome,
@@ -134,9 +143,15 @@ function createTeam(init: TeamInit): Team {
     uses: 0,
     fresh: true,
     charge: 0,
+    // A save may name gear this build does not have.
+    gear: !pvp && member.gear && Object.hasOwn(GEARS, member.gear) ? member.gear : null,
+    gearUses: 0,
+    moves: pvp ? movesOf(member.genome, member.level) : loadoutOf(member.genome, member.level, member.moves),
   }))
   const active = members.findIndex((member) => member.hp > 0)
   if (active < 0) throw new Error('team has no conscious member')
+  const lead = members[active]!
+  for (const hooks of hooksOfFighter(lead)) hooks.start?.(lead)
   return {
     name: init.name,
     members,
@@ -162,7 +177,7 @@ export function createBattle(init: {
     turn: 1,
     rounds: 0,
     phase: { type: 'choose' },
-    teams: [createTeam(init.teams[0]), createTeam(init.teams[1])],
+    teams: [createTeam(init.teams[0], init.kind === 'pvp'), createTeam(init.teams[1], init.kind === 'pvp')],
   }
 }
 
@@ -182,7 +197,7 @@ export function legalActions(state: BattleState, side: Side): Action[] {
   if (phase.type === 'replace') return phase.sides.includes(side) ? switches : []
 
   const fighter = activeOf(team)
-  const actions: Action[] = movesOf(fighter.genome, fighter.level)
+  const actions: Action[] = fighter.moves
     .filter((move) => moveOf(move).cost <= fighter.energy)
     .map((move) => ({ type: 'move', move }))
   actions.push(...switches)
@@ -210,6 +225,23 @@ export function sameAction(a: Action, b: Action): boolean {
 export function defaultAction(state: BattleState, side: Side): Action {
   if (state.phase.type === 'replace') return legalActions(state, side)[0]!
   return { type: 'move', move: 'tackle' }
+}
+
+/** structuredClone was a third of the balance simulation's time, so the copy is spelled out. */
+function cloneState(state: BattleState): BattleState {
+  const team = (from: Team): Team => ({
+    ...from,
+    items: { ...from.items },
+    earned: [...from.earned],
+    members: from.members.map((member) => ({
+      ...member,
+      ailment: member.ailment && { ...member.ailment },
+      buff: member.buff && { ...member.buff },
+      moves: [...member.moves],
+    })),
+  })
+  const phase = state.phase.type === 'replace' ? { ...state.phase, sides: [...state.phase.sides] } : { ...state.phase }
+  return { ...state, phase, teams: [team(state.teams[0]), team(state.teams[1])] }
 }
 
 const other = (side: Side): Side => (side === 0 ? 1 : 0)
@@ -310,9 +342,10 @@ function useMove(turn: Turn, side: Side, moveId: MoveId) {
   if (move.power > 0 && defender.hp <= 0) return
   attacker.energy -= move.cost
   events.push({ type: 'move', side, move: moveId })
+  emit(turn, side, (hooks) => hooks.used?.(turn, side, moveId))
 
   if (move.power > 0) {
-    const crit = rng() < 1 / 16
+    const crit = rng() < 1 / 16 && !hooksOfFighter(defender).some((hooks) => hooks.blockCrit?.(turn, target))
     let amount = damageOf(attacker, defender, moveId, crit, 0.85 + rng() * 0.15)
     const eff = effectiveness(move.element, speciesOf(defender.genome).element)
     if (eff > 1) state.teams[side].superHits += 1
@@ -473,7 +506,7 @@ export function resolve(
   actions: readonly [Action | null, Action | null],
   rng: Rng,
 ): { state: BattleState; events: BattleEvent[] } {
-  const state = structuredClone(previous)
+  const state = cloneState(previous)
   const turn: Turn = { state, events: [], rng, fogUsed: false }
   for (const side of [0, 1] as const) {
     const legal = legalActions(previous, side)
@@ -528,7 +561,7 @@ export function resolve(
 
 /** Ends a battle from outside the turn loop, for disconnects. */
 export function abandon(previous: BattleState, loser: Side): BattleState {
-  const state = structuredClone(previous)
+  const state = cloneState(previous)
   finish(state, other(loser), 'disconnect')
   state.turn += 1
   return state

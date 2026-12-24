@@ -34,6 +34,7 @@ export const TRAINERS = {
     bonus: 100,
     region: null,
     kind: 'trainer',
+    expScale: 3,
   },
   ranger: {
     name: { 'zh-TW': '巡山員小藍', en: 'Ranger Blue', ja: 'レンジャーのアオ' },
@@ -44,6 +45,7 @@ export const TRAINERS = {
     bonus: 250,
     region: null,
     kind: 'trainer',
+    expScale: 3,
   },
   champion: {
     name: { 'zh-TW': '塔主蕾娜', en: 'Tower Master Lena', ja: 'タワーマスターのレナ' },
@@ -68,6 +70,7 @@ export const TRAINERS = {
     bonus: 350,
     region: 'market',
     kind: 'trainer',
+    expScale: 2.5,
   },
   market2: {
     name: { 'zh-TW': '糖葫蘆小芸', en: 'Sugar-Fruit Yun', ja: 'フルーツ飴のユン' },
@@ -79,6 +82,7 @@ export const TRAINERS = {
     bonus: 400,
     region: 'market',
     kind: 'trainer',
+    expScale: 2.5,
   },
   market3: {
     name: { 'zh-TW': '彈珠台阿豪', en: 'Pinball Hao', ja: 'ピンボールのハオ' },
@@ -90,6 +94,7 @@ export const TRAINERS = {
     bonus: 450,
     region: 'market',
     kind: 'trainer',
+    expScale: 2.5,
   },
   marketGuardian: {
     name: { 'zh-TW': '夜市總管阿旺', en: 'Market Chief Wang', ja: '夜市総管のワン' },
@@ -338,7 +343,12 @@ export interface Region {
   guardian: TrainerId
   requires: RegionKey | null
   rule: RuleId | null
+  /** EXP multiplier for wild monsters here, on every fight. */
+  wildExp?: number
 }
+
+/** The town grass is where a new player has to start, so it pays better than its levels suggest. */
+export const TOWN_WILD_EXP = 2
 
 export const REGIONS = {
   market: {
@@ -348,6 +358,7 @@ export const REGIONS = {
     guardian: 'marketGuardian',
     requires: null,
     rule: 'hearth',
+    wildExp: 2,
   },
   harbor: {
     name: { 'zh-TW': '舊港口', en: 'Old Harbor', ja: 'オールドハーバー' },

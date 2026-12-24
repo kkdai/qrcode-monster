@@ -61,6 +61,9 @@ const ELEMENT_MOVES: Record<Element, { basic: MoveId; advanced: readonly [MoveId
 }
 
 export const LEARN_LEVELS = [6, 14] as const
+export const FIFTH_MOVE_LEVEL = 35
+/** How many moves a monster brings into battle. */
+export const LOADOUT_SIZE = 4
 
 /** The genome picks which two of the three advanced moves this monster learns, and in what order. */
 export function movesOf(genome: Genome, level: number): MoveId[] {
@@ -69,6 +72,30 @@ export function movesOf(genome: Genome, level: number): MoveId[] {
   const second = (first + 1 + (genomeByte(genome, 9) % 2)) % 3
   const learned = [first, second].filter((_, slot) => level >= LEARN_LEVELS[slot]!)
   return ['tackle', basic, ...learned.map((index) => advanced[index]!)]
+}
+
+/** Everything learned by this level: from FIFTH_MOVE_LEVEL, also the advanced move `movesOf` leaves out. */
+export function knownMoves(genome: Genome, level: number): MoveId[] {
+  const moves = movesOf(genome, level)
+  if (level < FIFTH_MOVE_LEVEL) return moves
+  const { advanced } = ELEMENT_MOVES[speciesOf(genome).element]
+  return [...moves, ...advanced.filter((move) => !moves.includes(move))]
+}
+
+/** Tackle is free, so requiring it means there is always a move to play. */
+export function isLoadout(genome: Genome, level: number, moves: readonly MoveId[]): boolean {
+  const known = knownMoves(genome, level)
+  return (
+    moves.length === LOADOUT_SIZE &&
+    new Set(moves).size === moves.length &&
+    moves.includes('tackle') &&
+    moves.every((move) => known.includes(move))
+  )
+}
+
+/** The moves taken into battle: the player's choice while it is valid, otherwise the usual ones. */
+export function loadoutOf(genome: Genome, level: number, chosen?: readonly MoveId[]): MoveId[] {
+  return chosen && isLoadout(genome, level, chosen) ? [...chosen] : movesOf(genome, level)
 }
 
 const BEATS: Record<Element, Element> = { fire: 'wood', wood: 'electric', electric: 'water', water: 'fire' }

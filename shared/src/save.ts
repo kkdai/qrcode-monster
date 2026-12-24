@@ -1,5 +1,7 @@
 import type { Localized } from './family.ts'
+import type { GearId } from './gear.ts'
 import type { Genome } from './genome.ts'
+import type { MoveId } from './moves.ts'
 import { QUEST_COUNT, type QuestsSave } from './quests.ts'
 import { TOWER_FLOORS, marksOf } from './regions.ts'
 import { familyKeyOf, stageOf, type FamilyKey, type Stage } from './species.ts'
@@ -55,6 +57,9 @@ export interface MonsterSave {
   hp: number
   nickname?: string
   caughtAt: number
+  gear?: GearId
+  /** Chosen loadout. Absent means the four moves learned by level 14. */
+  moves?: MoveId[]
 }
 
 export interface PlayerSave {
