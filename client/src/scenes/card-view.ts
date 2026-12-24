@@ -88,53 +88,64 @@ export class CardViewScene extends BaseScene {
     const lang = getLanguage()
     const displayName = formatCardName(card.name, card.fallbackCode, lang)
 
-    const top = SAFE.top + 66
-    const panelH = 316
-    panel(this, 10, top, WIDTH - 20, panelH)
+    const top = SAFE.top + 62
+    let curY = top + 12
 
-    label(this, WIDTH / 2, top + 14, displayName, { size: 20, align: 'center', wrap: WIDTH - 44 })
+    const nameLbl = label(this, WIDTH / 2, curY, displayName, { size: 18, align: 'center', wrap: WIDTH - 44 }).setDepth(1)
+    curY += nameLbl.height + 4
 
     const titles: string[] = []
     if (card.heroTitle) titles.push(t('heroTitle'))
     const dexTitle = dexTitleOf(card.dexCount)?.[lang]
     if (dexTitle) titles.push(dexTitle)
     if (titles.length > 0) {
-      label(this, WIDTH / 2, top + 46, titles.join(' ・ '), { size: 14, color: 0x8a6400, align: 'center', wrap: WIDTH - 44 })
+      const titleLbl = label(this, WIDTH / 2, curY, titles.join(' ・ '), {
+        size: 14,
+        color: 0x8a6400,
+        align: 'center',
+        wrap: WIDTH - 44,
+      }).setDepth(1)
+      curY += titleLbl.height + 4
     }
 
-    label(this, WIDTH / 2, top + 72, t('cardDexLine', { n: card.dexCount, total: TOTAL_FAMILIES }), {
+    const dexLbl = label(this, WIDTH / 2, curY, t('cardDexLine', { n: card.dexCount, total: TOTAL_FAMILIES }), {
       size: 14,
       color: 0x3f5f8a,
       align: 'center',
-    })
+    }).setDepth(1)
+    curY += dexLbl.height + 8
 
     // Party monster cards (1 to 3).
     const count = Math.max(1, card.party.length)
     const slotW = Math.min(104, Math.floor((WIDTH - 44 - (count - 1) * 6) / count))
     const totalW = count * slotW + (count - 1) * 6
     const startX = Math.round((WIDTH - totalW) / 2)
-    const slotY = top + 102
+    const slotY = curY
+    const slotH = 148
 
     card.party.forEach((member, i) => {
       const x = startX + i * (slotW + 6)
-      panel(this, x, slotY, slotW, 146, 0xffffff, 0xc8bca0)
-      monsterImage(this, x + Math.floor(slotW / 2), slotY + 90, member.genome, member.level, 1.45)
-      label(this, x + Math.floor(slotW / 2), slotY + 96, monsterName(member.genome, member.level, lang), {
+      panel(this, x, slotY, slotW, slotH, 0xffffff, 0xc8bca0).setDepth(1)
+      monsterImage(this, x + Math.floor(slotW / 2), slotY + 82, member.genome, member.level, 1.35).setDepth(2)
+      label(this, x + Math.floor(slotW / 2), slotY + 86, monsterName(member.genome, member.level, lang), {
         size: 14,
         align: 'center',
-        wrap: slotW - 8,
-      })
-      label(this, x + Math.floor(slotW / 2), slotY + 124, 'Lv.25', { size: 14, color: 0x5a5078, align: 'center' })
+        wrap: slotW - 6,
+      }).setDepth(2)
+      label(this, x + Math.floor(slotW / 2), slotY + 124, 'Lv.25', { size: 14, color: 0x5a5078, align: 'center' }).setDepth(2)
     })
 
-    label(this, WIDTH / 2, top + 262, t('cardCloneRules'), {
+    const rulesLbl = label(this, WIDTH / 2, slotY + slotH + 8, t('cardCloneRules'), {
       size: 14,
       color: 0x4a4262,
       align: 'center',
       wrap: WIDTH - 44,
-    })
+    }).setDepth(1)
 
-    const btnY = top + panelH + 14
+    const panelH = slotY + slotH + 8 + rulesLbl.height + 12 - top
+    panel(this, 10, top, WIDTH - 20, panelH)
+
+    const btnY = top + panelH + 10
     if (card.isSelf) {
       label(this, WIDTH / 2, btnY, t('cardSelfNote'), { size: 14, color: 0xffd89b, align: 'center', wrap: WIDTH - 36 })
       button(this, {
@@ -151,7 +162,7 @@ export class CardViewScene extends BaseScene {
       button(this, {
         id: 'back-town',
         x: 16,
-        y: btnY + 108,
+        y: btnY + 106,
         w: WIDTH - 32,
         h: 48,
         size: 14,
@@ -167,7 +178,7 @@ export class CardViewScene extends BaseScene {
       x: 16,
       y: btnY,
       w: WIDTH - 32,
-      h: 56,
+      h: 54,
       size: 18,
       fill: COLORS.accent,
       color: 0xffffff,
@@ -178,7 +189,7 @@ export class CardViewScene extends BaseScene {
     button(this, {
       id: 'report-card',
       x: 16,
-      y: btnY + 66,
+      y: btnY + 62,
       w: 160,
       h: 48,
       size: 14,
@@ -189,7 +200,7 @@ export class CardViewScene extends BaseScene {
     button(this, {
       id: 'block-card',
       x: 184,
-      y: btnY + 66,
+      y: btnY + 62,
       w: 160,
       h: 48,
       size: 14,
@@ -201,7 +212,7 @@ export class CardViewScene extends BaseScene {
     button(this, {
       id: 'back-town',
       x: 16,
-      y: btnY + 124,
+      y: btnY + 118,
       w: WIDTH - 32,
       h: 48,
       size: 14,

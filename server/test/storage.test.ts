@@ -121,6 +121,7 @@ describe('lock, shards, batch release, and party presets', () => {
       getCardOwner: (cardId) => inner.getCardOwner(cardId),
       deleteCard: (cardId) => inner.deleteCard(cardId),
       addReport: (report) => inner.addReport(report),
+      listReports: () => inner.listReports(),
       update(id, change) {
         return inner.update(id, (draft) => {
           if (retryOnce) {

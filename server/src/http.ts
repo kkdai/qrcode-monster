@@ -16,7 +16,7 @@ import type {
   RestoreResponse,
 } from '@qrm/shared'
 import { authenticate, hashSecret, issueBackup, issueCredentials, sameHash } from './auth.ts'
-import { ackDefense, blockPlayer, ensureCard, fileCardReport, lookupCard, rotateCard, setCardPaused } from './cards.ts'
+import { ackDefense, blockPlayer, ensureCard, fileCardReport, lookupCard, rotateCard, setCardPaused, unblockAll } from './cards.ts'
 import type { Config } from './config.ts'
 import { GameError } from './errors.ts'
 import {
@@ -44,6 +44,7 @@ import {
   parseCardPause,
   parseCardReport,
   parseCreatePlayer,
+  parseDefenseAck,
   parseLock,
   parseNickname,
   parseParty,
@@ -282,8 +283,17 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
   })
   app.post('/api/card/defense/ack', async (req, res) => {
     const { id } = await signedIn(req)
+    const seen = parseDefenseAck(req.body)
     const player = await store.update(id, (draft) => {
-      ackDefense(draft)
+      ackDefense(draft, seen)
+      return publicPlayer(draft)
+    })
+    res.json({ player } satisfies PlayerResponse)
+  })
+  app.post('/api/card/unblock-all', async (req, res) => {
+    const { id } = await signedIn(req)
+    const player = await store.update(id, (draft) => {
+      unblockAll(draft)
       return publicPlayer(draft)
     })
     res.json({ player } satisfies PlayerResponse)

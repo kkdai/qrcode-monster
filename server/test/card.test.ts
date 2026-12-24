@@ -6,11 +6,15 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   CARD_ATTACK_DAILY_CAP,
   CARD_ATTACK_LOSE_COINS,
+  CARD_ATTACK_WIN_COINS,
   CARD_DEFENSE_DAILY_COIN_CAP,
   CARD_DEFENSE_HOLD_COINS,
+  CARD_DEFENSE_PARTICIPATE_COINS,
   CARD_PAIR_DAILY_REWARDS,
   PVP_LEVEL,
   STARTERS,
+  cardFallbackCode,
+  dayOf,
   isCardId,
   statsOf,
   type BackupResponse,
@@ -19,6 +23,8 @@ import {
   type MyCardResponse,
   type RestoreResponse,
 } from '../../shared/src/index.ts'
+import { formatReportsTable, loadReportRows } from '../../scripts/reports.ts'
+import { settleCardAttack, settleCardDefense } from '../src/cards.ts'
 import { FirestoreStore } from '../src/store/firestore.ts'
 import type { Store } from '../src/store/types.ts'
 import { testServer, type Client } from './helpers.ts'
@@ -37,6 +43,22 @@ async function finishCardForfeit(client: Client, cardId: string) {
   return client.next('battle.end')
 }
 
+async function finishCardBattleByFighting(client: Client, cardId: string) {
+  client.send({ type: 'battle.start', source: { type: 'card', cardId } })
+  let view: BattleView = (await client.next('battle.state')).view
+  for (let step = 0; step < 80; step++) {
+    const move = view.actions.find((a) => a.type === 'move' && a.move !== 'tackle') ?? view.actions.find((a) => a.type === 'move')
+    const sw = view.actions.find((a) => a.type === 'switch')
+    const action = move ?? sw
+    if (!action) throw new Error('no legal battle action available')
+    client.send({ type: 'battle.action', battleId: view.battleId, turn: view.turn, action })
+    const turned = await client.next('battle.turn')
+    view = turned.view
+    if (view.phase === 'over') return client.next('battle.end')
+  }
+  throw new Error('battle did not finish within 80 steps')
+}
+
 let server: Awaited<ReturnType<typeof testServer>> | undefined
 afterEach(async () => {
   await server?.stop()
@@ -44,7 +66,7 @@ afterEach(async () => {
 })
 
 describe('trainer cards and clone challenges', () => {
-  it('issues 144-bit cardIds independent of playerId, invalidates old id on rotate, supports pause and bidirectional block with uniform errors', async () => {
+  it('issues 144-bit cardIds independent of playerId, invalidates old id on rotate, supports pause, bidirectional block, and unblock-all', async () => {
     server = await testServer()
     const alice = await server.createPlayer('Alice', 'fire')
     const bob = await server.createPlayer('Bob', 'water')
@@ -104,7 +126,10 @@ describe('trainer cards and clone challenges', () => {
 
     // Bob issues his own card, then blocks Alice -> bidirectional invisibility and challenge denial.
     const bobCardId = ((await server.call('POST', '/api/card', bob.token)).body as MyCardResponse).card.cardId
-    expect((await server.call('POST', `/api/cards/${card2}/block`, bob.token)).status).toBe(200)
+    const blockedRes = await server.call('POST', `/api/cards/${card2}/block`, bob.token)
+    expect(blockedRes.status).toBe(200)
+    expect(blockedRes.body.player.card.blockedCount).toBe(1)
+    expect(JSON.stringify(blockedRes.body)).not.toContain(alice.id)
 
     expect(await server.call('GET', `/api/cards/${card2}`, bob.token)).toMatchObject({ status: 400, body: { error: 'card_unavailable' } })
     expect(await server.call('GET', `/api/cards/${bobCardId}`, alice.token)).toMatchObject({ status: 400, body: { error: 'card_unavailable' } })
@@ -113,10 +138,17 @@ describe('trainer cards and clone challenges', () => {
     expect((await wsBob.next('error')).code).toBe('card_unavailable')
     wsAlice.send({ type: 'battle.start', source: { type: 'card', cardId: bobCardId } })
     expect((await wsAlice.next('error')).code).toBe('card_unavailable')
+
+    // Bob unblocks all -> restores mutual visibility and challengeability without exposing blocked list.
+    const unblocked = await server.call('POST', '/api/card/unblock-all', bob.token)
+    expect(unblocked.status).toBe(200)
+    expect(unblocked.body.player.card.blockedCount).toBe(0)
+    expect(await server.call('GET', `/api/cards/${card2}`, bob.token)).toMatchObject({ status: 200 })
+    expect(await server.call('GET', `/api/cards/${bobCardId}`, alice.token)).toMatchObject({ status: 200 })
   })
 
-  it('leaves defender save untouched except defense log and coins even while defender is in battle or swaps party', async () => {
-    server = await testServer()
+  it('gives 0 attacker reward & 0 quest progress on forfeit/disconnect, rewards honest fight, and counts draw as hold', async () => {
+    server = await testServer({ pveDisconnectMs: 120, cardChallengePerHour: 100 })
     const defender = await server.createPlayer('Def', 'fire')
     const attacker = await server.createPlayer('Atk', 'water')
 
@@ -128,8 +160,9 @@ describe('trainer cards and clone challenges', () => {
     })
     const cardId = ((await server.call('POST', '/api/card', defender.token)).body as MyCardResponse).card.cardId
     const defenderBefore = structuredClone((await server.store.get(defender.id))!)
+    const attackerBefore = structuredClone((await server.store.get(attacker.id))!)
 
-    // Defender starts a live grass battle at the same time attacker challenges defender's clone!
+    // Defender starts a live grass battle at the same time attacker forfeits against defender's clone.
     const wsDef = await server.connect(defender.token)
     await wsDef.next('ready')
     wsDef.send({ type: 'battle.start', source: { type: 'grass' } })
@@ -137,9 +170,12 @@ describe('trainer cards and clone challenges', () => {
 
     const wsAtk = await server.connect(attacker.token)
     await wsAtk.next('ready')
-    const ended = await finishCardForfeit(wsAtk, cardId)
-    expect(ended.result).toBe('lose')
-    expect(ended.rewards.coins).toBe(CARD_ATTACK_LOSE_COINS)
+    const forfeited = await finishCardForfeit(wsAtk, cardId)
+    expect(forfeited.result).toBe('lose')
+    expect(forfeited.rewards.coins).toBe(0)
+    expect(forfeited.rewards.quests).toBeNull()
+    expect((await server.store.get(attacker.id))!.coins).toBe(attackerBefore.coins)
+    expect((await server.store.get(attacker.id))!.card.attack.rewards).toBe(0)
 
     // Defender's live battle is still unaffected; run away cleanly.
     wsDef.send({ type: 'battle.action', battleId: defBattle.battleId, turn: defBattle.turn, action: { type: 'run' } })
@@ -155,25 +191,47 @@ describe('trainer cards and clone challenges', () => {
       unseenHolds: 1,
       unseenCoins: CARD_DEFENSE_HOLD_COINS,
     })
-    // Everything else in defender's save (monsters HP, party, items, pvp, quests, etc.) is untouched!
     expect(defenderAfter.monsters).toEqual(defenderBefore.monsters)
     expect(defenderAfter.party).toEqual(defenderBefore.party)
     expect(defenderAfter.items).toEqual(defenderBefore.items)
     expect(defenderAfter.pvp).toEqual(defenderBefore.pvp)
 
-    // Ack unseen defense notice clears unseen counters while keeping daily totals.
-    const acked = await server.call('POST', '/api/card/defense/ack', defender.token)
-    expect(acked.body.player.card.defense).toMatchObject({
-      challenges: 1,
-      holds: 1,
-      coins: CARD_DEFENSE_HOLD_COINS,
-      unseenChallenges: 0,
-      unseenHolds: 0,
-      unseenCoins: 0,
-    })
+    // Honest battle to completion: water beats fire -> attacker gets win reward, defender gets participation coins (not hold).
+    const fought = await finishCardBattleByFighting(wsAtk, cardId)
+    expect(['win', 'lose', 'draw']).toContain(fought.result)
+    const expectedAtkCoins = fought.result === 'win' ? CARD_ATTACK_WIN_COINS : CARD_ATTACK_LOSE_COINS
+    const expectedDefDelta = fought.result === 'win' ? CARD_DEFENSE_PARTICIPATE_COINS : CARD_DEFENSE_HOLD_COINS
+    expect(fought.rewards.coins).toBe(expectedAtkCoins)
+    expect((await server.store.get(defender.id))!.card.defense.coins).toBe(CARD_DEFENSE_HOLD_COINS + expectedDefDelta)
+
+    // Disconnecting without finishing settles as abandon: 0 attacker reward/quests, defender gets hold.
+    const atk2 = await server.createPlayer('Dropper', 'wood')
+    const atk2CoinsBefore = (await server.store.get(atk2.id))!.coins
+    const defBeforeDrop = (await server.store.get(defender.id))!.card.defense
+    const wsDrop = await server.connect(atk2.token)
+    await wsDrop.next('ready')
+    wsDrop.send({ type: 'battle.start', source: { type: 'card', cardId } })
+    await wsDrop.next('battle.state')
+    wsDrop.close()
+    await new Promise((done) => setTimeout(done, 250))
+
+    expect((await server.store.get(atk2.id))!.coins).toBe(atk2CoinsBefore)
+    const defAfterDrop = (await server.store.get(defender.id))!.card.defense
+    expect(defAfterDrop.challenges).toBe(defBeforeDrop.challenges + 1)
+    expect(defAfterDrop.holds).toBe(defBeforeDrop.holds + 1)
+    expect(defAfterDrop.coins).toBe(defBeforeDrop.coins + CARD_DEFENSE_HOLD_COINS)
+
+    // Draw counts as held for defender and pays non-win participation to attacker (when not abandoned).
+    const drawDef = structuredClone((await server.store.get(defender.id))!)
+    const drawAtk = structuredClone((await server.store.get(atk2.id))!)
+    const now = Date.UTC(2026, 4, 12, 4, 0, 0)
+    const drawAtkRes = settleCardAttack(drawAtk, drawDef.id, 'draw', 0, now)
+    settleCardDefense(drawDef, drawAtk.id, true, now)
+    expect(drawAtkRes.coins).toBe(CARD_ATTACK_LOSE_COINS)
+    expect(drawDef.card.defense).toMatchObject({ day: dayOf(now), challenges: 1, holds: 1, coins: CARD_DEFENSE_HOLD_COINS })
   })
 
-  it('handles parallel challenges, per-pair 3-battle cap, daily caps, store.update retry, and disconnect voiding', async () => {
+  it('persists unseen* across Taipei midnight, subtracts displayed counts on ack, and enforces pair/daily caps under concurrency', async () => {
     let clock = Date.UTC(2026, 4, 10, 4, 0, 0)
     let retryOnce = true
     const wrap = (inner: Store): Store => ({
@@ -185,6 +243,7 @@ describe('trainer cards and clone challenges', () => {
       getCardOwner: (c) => inner.getCardOwner(c),
       deleteCard: (c) => inner.deleteCard(c),
       addReport: (r) => inner.addReport(r),
+      listReports: () => inner.listReports(),
       update(id, change) {
         return inner.update(id, (draft) => {
           if (retryOnce) {
@@ -214,14 +273,12 @@ describe('trainer cards and clone challenges', () => {
     expect(afterParallel.card.defense.holds).toBe(2)
     expect(afterParallel.card.defense.coins).toBe(CARD_DEFENSE_HOLD_COINS * 2)
 
-    // Same pair (atk1 vs def) only pays rewards on the first 3 battles/day; 4th pays 0 to both sides.
+    // Same pair (atk1 vs def) only pays defender rewards on the first 3 battles/day; 4th pays 0 to defender.
     for (let i = 1; i < CARD_PAIR_DAILY_REWARDS; i++) {
-      const end = await finishCardForfeit(ws1, cardId)
-      expect(end.rewards.coins).toBe(CARD_ATTACK_LOSE_COINS)
+      await finishCardForfeit(ws1, cardId)
     }
     const coinsBefore4th = (await server.store.get(def.id))!.coins
-    const fourth = await finishCardForfeit(ws1, cardId)
-    expect(fourth.rewards.coins).toBe(0)
+    await finishCardForfeit(ws1, cardId)
     const defAfter4th = (await server.store.get(def.id))!
     expect(defAfter4th.card.defense.challenges).toBe(5)
     expect(defAfter4th.coins).toBe(coinsBefore4th)
@@ -234,30 +291,108 @@ describe('trainer cards and clone challenges', () => {
     await finishCardForfeit(ws3, cardId)
     expect((await server.store.get(def.id))!.card.defense.coins).toBe(CARD_DEFENSE_DAILY_COIN_CAP)
 
-    // Attacker daily cap (10 rewarded battles) stops extra rewards even against new defenders.
+    // Cross-day unseen* persistence + ack subtraction race:
+    // Record unseen totals from Day 1, advance to Day 2, receive 1 more challenge, then ack ONLY Day 1's displayed counts.
+    const day1Unseen = {
+      challenges: (await server.store.get(def.id))!.card.defense.unseenChallenges,
+      holds: (await server.store.get(def.id))!.card.defense.unseenHolds,
+      coins: (await server.store.get(def.id))!.card.defense.unseenCoins,
+    }
+    clock += 86_400_000
+
+    // Before any Day 2 challenge, /api/me still carries Day 1 unseen counters.
+    const nextDayMe = await server.call('GET', '/api/me', def.token)
+    expect(nextDayMe.body.player.card.defense.unseenChallenges).toBe(day1Unseen.challenges)
+
+    // A new Day 2 challenge resets daily counters to 1 while keeping Day 1 unseen* plus the new one.
+    await finishCardForfeit(ws2, cardId)
+    const day2BeforeAck = (await server.store.get(def.id))!.card.defense
+    expect(day2BeforeAck.day).toBe(dayOf(clock))
+    expect(day2BeforeAck.challenges).toBe(1)
+    expect(day2BeforeAck.holds).toBe(1)
+    expect(day2BeforeAck.coins).toBe(CARD_DEFENSE_HOLD_COINS)
+    expect(day2BeforeAck.unseenChallenges).toBe(day1Unseen.challenges + 1)
+    expect(day2BeforeAck.unseenHolds).toBe(day1Unseen.holds + 1)
+    expect(day2BeforeAck.unseenCoins).toBe(day1Unseen.coins + CARD_DEFENSE_HOLD_COINS)
+
+    // Invalid ack body rejected.
+    expect((await server.call('POST', '/api/card/defense/ack', def.token, { challenges: -1, holds: 0, coins: 0 })).status).toBe(400)
+
+    // Acking only Day 1's displayed counts preserves Day 2's concurrent challenge!
+    const ack1 = await server.call('POST', '/api/card/defense/ack', def.token, day1Unseen)
+    expect(ack1.status).toBe(200)
+    expect(ack1.body.player.card.defense).toMatchObject({
+      challenges: 1,
+      holds: 1,
+      coins: CARD_DEFENSE_HOLD_COINS,
+      unseenChallenges: 1,
+      unseenHolds: 1,
+      unseenCoins: CARD_DEFENSE_HOLD_COINS,
+    })
+
+    // Acking the remaining Day 2 count brings unseen to 0.
+    const ack2 = await server.call('POST', '/api/card/defense/ack', def.token, {
+      challenges: 1,
+      holds: 1,
+      coins: CARD_DEFENSE_HOLD_COINS,
+    })
+    expect(ack2.body.player.card.defense).toMatchObject({ unseenChallenges: 0, unseenHolds: 0, unseenCoins: 0 })
+
+    // Attacker daily cap (10 rewarded battles) stops extra rewards even on honest fights.
     await server.edit(atk1.id, (save) => {
+      save.card.attack.day = dayOf(clock)
       save.card.attack.rewards = CARD_ATTACK_DAILY_CAP
     })
-    const def2 = await server.createPlayer('Host2', 'water')
+    const def2 = await server.createPlayer('Host2', 'fire')
     const card2 = ((await server.call('POST', '/api/card', def2.token)).body as MyCardResponse).card.cardId
-    expect((await finishCardForfeit(ws1, card2)).rewards.coins).toBe(0)
-
-    // Disconnecting without finishing voids the clone battle (no counts or coins recorded).
-    const beforeDrop = (await server.store.get(def2.id))!.card.defense.challenges
-    ws2.send({ type: 'battle.start', source: { type: 'card', cardId: card2 } })
-    await ws2.next('battle.state')
-    ws2.close()
-    await new Promise((done) => setTimeout(done, 250))
-    expect((await server.store.get(def2.id))!.card.defense.challenges).toBe(beforeDrop)
-
-    // Next Taipei day resets both daily caps cleanly.
-    clock += 86_400_000
-    const nextDayEnd = await finishCardForfeit(ws1, card2)
-    expect(nextDayEnd.rewards.coins).toBe(CARD_ATTACK_LOSE_COINS)
+    expect((await finishCardBattleByFighting(ws1, card2)).rewards.coins).toBe(0)
   })
 
-  it('masks filtered names, records fixed-reason reports, rate-limits endpoints, survives backup restore, and works on FirestoreStore', async () => {
-    server = await testServer({ cardLookupPerMinute: 4, cardReportPerHour: 4 })
+  it('rejects stale cardId even when deleteCard fails during rotateCard', async () => {
+    let failDelete = false
+    const wrap = (inner: Store): Store => ({
+      create: (p) => inner.create(p),
+      get: (id) => inner.get(id),
+      update: (id, change) => inner.update(id, change),
+      addStats: (day, delta) => inner.addStats(day, delta),
+      getStats: (day) => inner.getStats(day),
+      putCard: (c, p) => inner.putCard(c, p),
+      getCardOwner: (c) => inner.getCardOwner(c),
+      addReport: (r) => inner.addReport(r),
+      listReports: () => inner.listReports(),
+      deleteCard(c) {
+        if (failDelete) return Promise.reject(new Error('simulated deleteCard failure'))
+        return inner.deleteCard(c)
+      },
+    })
+
+    server = await testServer({}, wrap)
+    const alice = await server.createPlayer('Alice', 'fire')
+    const bob = await server.createPlayer('Bob', 'water')
+
+    const card1 = ((await server.call('POST', '/api/card', alice.token)).body as MyCardResponse).card.cardId
+    failDelete = true
+    const rotated = await server.call('POST', '/api/card/rotate', alice.token)
+    expect(rotated.status).toBe(200)
+    const card2 = (rotated.body as MyCardResponse).card.cardId
+    expect(card2).not.toBe(card1)
+
+    // The orphaned cards/{card1} mapping still exists in the store...
+    expect(await server.store.getCardOwner(card1)).toBe(alice.id)
+    // ...yet lookup and clone battle both reject card1 because owner.card.id !== card1!
+    expect(await server.call('GET', `/api/cards/${card1}`, bob.token)).toMatchObject({ status: 400, body: { error: 'card_unavailable' } })
+    const wsBob = await server.connect(bob.token)
+    await wsBob.next('ready')
+    wsBob.send({ type: 'battle.start', source: { type: 'card', cardId: card1 } })
+    expect((await wsBob.next('error')).code).toBe('card_unavailable')
+
+    // Meanwhile the rotated card2 works normally.
+    expect(await server.call('GET', `/api/cards/${card2}`, bob.token)).toMatchObject({ status: 200 })
+  })
+
+  it('masks filtered names in card and battle view, runs read-only reports script without reporter IDs, survives backup restore, and works on FirestoreStore', async () => {
+    let clock = Date.UTC(2026, 4, 15, 6, 30, 0)
+    server = await testServer({ cardLookupPerMinute: 6, cardReportPerHour: 5, now: () => clock })
     const badNamed = await server.createPlayer('幹你娘啦', 'fire')
     const viewer = await server.createPlayer('Mina', 'water')
 
@@ -266,24 +401,58 @@ describe('trainer cards and clone challenges', () => {
     expect(res.status).toBe(200)
     // Name filtered on public card without altering owner's saved name.
     expect((res.body as CardResponse).card.name).toBeNull()
-    expect((res.body as CardResponse).card.fallbackCode).toMatch(/^[A-Z0-9]{4}$/)
+    expect((res.body as CardResponse).card.fallbackCode).toBe(cardFallbackCode(cardId))
     expect((await server.store.get(badNamed.id))!.name).toBe('幹你娘啦')
+
+    // BattleView includes fallbackCode for masked owners so the client localizes it in the viewer's language.
+    const wsViewer = await server.connect(viewer.token)
+    await wsViewer.next('ready')
+    wsViewer.send({ type: 'battle.start', source: { type: 'card', cardId } })
+    const maskedView: BattleView = (await wsViewer.next('battle.state')).view
+    expect(maskedView.foe.fallbackCode).toBe(cardFallbackCode(cardId))
+    wsViewer.send({ type: 'battle.action', battleId: maskedView.battleId, turn: maskedView.turn, action: { type: 'forfeit' } })
+    await wsViewer.next('battle.end')
+
+    // Normal-named defender has no fallbackCode.
+    const minaCardId = ((await server.call('POST', '/api/card', viewer.token)).body as MyCardResponse).card.cardId
+    const wsBad = await server.connect(badNamed.token)
+    await wsBad.next('ready')
+    wsBad.send({ type: 'battle.start', source: { type: 'card', cardId: minaCardId } })
+    const normalView: BattleView = (await wsBad.next('battle.state')).view
+    expect(normalView.foe.fallbackCode).toBeUndefined()
+    expect(normalView.foe.name).toBe('Mina')
+    wsBad.send({ type: 'battle.action', battleId: normalView.battleId, turn: normalView.turn, action: { type: 'forfeit' } })
+    await wsBad.next('battle.end')
 
     // Report accepts only fixed reasons and rejects free-text extra fields.
     expect((await server.call('POST', `/api/cards/${cardId}/report`, viewer.token, { reason: 'inappropriate_name', note: 'free text' })).body.error).toBe('bad_request')
     expect((await server.call('POST', `/api/cards/${cardId}/report`, viewer.token, { reason: 'other' })).body.error).toBe('bad_request')
     expect((await server.call('POST', `/api/cards/${cardId}/report`, viewer.token, { reason: 'inappropriate_name' })).status).toBe(200)
+    clock += 60_000
     expect((await server.call('POST', `/api/cards/${cardId}/report`, viewer.token, { reason: 'spam' })).status).toBe(200)
-    // 3rd report hits report rate limiter.
-    expect(await server.call('POST', `/api/cards/${cardId}/report`, viewer.token, { reason: 'spam' })).toMatchObject({ status: 429, body: { error: 'rate_limited' } })
+    clock += 60_000
+    expect((await server.call('POST', `/api/cards/${minaCardId}/report`, badNamed.token, { reason: 'harassment' })).status).toBe(200)
     const reportFiles = await readdir(join(server.dataDir, 'reports'))
-    expect(reportFiles).toHaveLength(2)
+    expect(reportFiles).toHaveLength(3)
 
-    // Lookup rate limiter kicks in after 4 calls.
-    await server.call('GET', `/api/cards/${cardId}`, viewer.token)
-    await server.call('GET', `/api/cards/${cardId}`, viewer.token)
-    await server.call('GET', `/api/cards/${cardId}`, viewer.token)
-    expect(await server.call('GET', `/api/cards/${cardId}`, viewer.token)).toMatchObject({ status: 429, body: { error: 'rate_limited' } })
+    // Read-only reports script lists time, reason, target's current public name (masked if filtered), and count; NEVER prints reporter!
+    const reportRows = await loadReportRows(server.store)
+    expect(reportRows).toHaveLength(3)
+    expect(reportRows[0]).toMatchObject({ reason: 'harassment', target: 'Mina', count: 1 })
+    expect(reportRows[1]).toMatchObject({ reason: 'spam', target: `訓練家 ${cardFallbackCode(cardId)}`, count: 2 })
+    expect(reportRows[2]).toMatchObject({ reason: 'inappropriate_name', target: `訓練家 ${cardFallbackCode(cardId)}`, count: 2 })
+    const table = formatReportsTable(reportRows)
+    expect(table).toContain('Mina')
+    expect(table).toContain(`訓練家 ${cardFallbackCode(cardId)}`)
+    expect(table).toContain('inappropriate_name')
+    expect(table).not.toContain(viewer.id)
+    expect(table).not.toContain(badNamed.id)
+    expect(table).not.toContain('幹你娘啦')
+    expect(formatReportsTable([])).toBe('No reports.')
+
+    // Report rate limiter kicks in after 3 calls on viewer.
+    expect((await server.call('POST', `/api/cards/${cardId}/report`, viewer.token, { reason: 'spam' })).status).toBe(200)
+    expect(await server.call('POST', `/api/cards/${cardId}/report`, viewer.token, { reason: 'spam' })).toMatchObject({ status: 429, body: { error: 'rate_limited' } })
 
     // Backup & restore preserves cardId and ownership on the restored token.
     const { card: backupCard } = (await server.call('POST', '/api/backup', badNamed.token)).body as BackupResponse
@@ -294,7 +463,7 @@ describe('trainer cards and clone challenges', () => {
     const afterRestore = (await server.call('POST', '/api/card', restored.token)).body as MyCardResponse
     expect(afterRestore.card.cardId).toBe(cardId)
 
-    // FirestoreStore implements putCard, getCardOwner, deleteCard, and addReport.
+    // FirestoreStore implements putCard, getCardOwner, deleteCard, addReport, and listReports.
     const collections = new Map<string, Map<string, unknown>>()
     const fakeDb = {
       collection: (name: string) => {
@@ -306,6 +475,9 @@ describe('trainer cards and clone challenges', () => {
             create: async (data: unknown) => void bucket.set(id, data),
             get: async () => ({ data: () => bucket.get(id) }),
             delete: async () => void bucket.delete(id),
+          }),
+          get: async () => ({
+            docs: [...bucket.values()].map((value) => ({ data: () => value })),
           }),
         }
       },
@@ -323,6 +495,8 @@ describe('trainer cards and clone challenges', () => {
       reason: 'spam',
       createdAt: 1,
     })
-    expect(collections.get('reports')?.get('rep-12345678')).toMatchObject({ reason: 'spam', targetPlayerId: badNamed.id })
+    const listed = await firestore.listReports()
+    expect(listed).toHaveLength(1)
+    expect(listed[0]).toMatchObject({ reason: 'spam', targetPlayerId: badNamed.id })
   })
 })

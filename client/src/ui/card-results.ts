@@ -6,7 +6,7 @@ import { goTo } from './screen.ts'
 import { COLORS, button, label, panel } from './widgets.ts'
 
 /** End-of-battle modal for AI-controlled trainer card clone challenges. */
-export function showCloneResults(scene: BaseScene, result: BattleResult, rewards: Rewards) {
+export function showCloneResults(scene: BaseScene, result: BattleResult, rewards: Rewards, forfeited = false) {
   sound.play(result === 'win' ? 'level' : 'faint')
   const extra = rewards.quests ? 48 : 0
   const height = 250 + extra
@@ -19,7 +19,7 @@ export function showCloneResults(scene: BaseScene, result: BattleResult, rewards
 
   const verdict = result === 'win' ? 'win' : result === 'draw' ? 'draw' : 'lose'
   line(22, t(verdict), 36, verdict === 'win' ? COLORS.accent : COLORS.ink)
-  line(90, rewards.coins > 0 ? t('matchCoins', { n: rewards.coins }) : t('cardNoCoins'), 14, 0x8a6400)
+  line(90, rewards.coins > 0 ? t('matchCoins', { n: rewards.coins }) : t(forfeited ? 'cardForfeitNoCoins' : 'cardNoCoins'), 14, 0x8a6400)
 
   if (rewards.quests) {
     const questLine = rewards.quests.allDone

@@ -115,6 +115,15 @@ export function parseCardPause(body: unknown): boolean {
   return paused
 }
 
+export function parseDefenseAck(body: unknown): { challenges: number; holds: number; coins: number } {
+  const { challenges, holds, coins } = fields(body)
+  return {
+    challenges: integer(challenges, 0, 1_000_000),
+    holds: integer(holds, 0, 1_000_000),
+    coins: integer(coins, 0, 1_000_000),
+  }
+}
+
 /** Fixed-reason report only: rejects unknown reasons or any free-text extra fields. */
 export function parseCardReport(body: unknown): ReportReason {
   const record = fields(body)

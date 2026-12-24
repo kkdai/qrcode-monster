@@ -77,57 +77,70 @@ export class MyCardScene extends BaseScene {
     const lang = getLanguage()
     const displayName = formatCardName(card.name, card.fallbackCode, lang)
 
-    const top = SAFE.top + 64
-    const previewH = 194
-    this.parts.push(panel(this, 10, top, WIDTH - 20, previewH))
+    const top = SAFE.top + 60
+    let curY = top + 10
+    const nameLbl = label(this, 22, curY, displayName, { size: 16, wrap: WIDTH - 44 }).setDepth(1)
+    curY += nameLbl.height + 4
 
-    this.parts.push(label(this, 22, top + 10, displayName, { size: 16 }))
-    const dexLine = t('cardDexLine', { n: card.dexCount, total: TOTAL_FAMILIES })
-    this.parts.push(label(this, WIDTH - 22, top + 12, dexLine, { size: 14, color: 0x3f5f8a, align: 'right' }))
-
-    let infoY = top + 34
+    const extraLabels: Phaser.GameObjects.Text[] = []
     const titles: string[] = []
     if (card.heroTitle) titles.push(t('heroTitle'))
     const dexTitle = dexTitleOf(card.dexCount)?.[lang]
     if (dexTitle) titles.push(dexTitle)
     if (titles.length > 0) {
-      this.parts.push(label(this, 22, infoY, titles.join(' ・ '), { size: 14, color: 0x8a6400, wrap: WIDTH - 44 }))
-      infoY += 20
+      const titleLbl = label(this, 22, curY, titles.join(' ・ '), { size: 14, color: 0x8a6400, wrap: WIDTH - 44 }).setDepth(1)
+      extraLabels.push(titleLbl)
+      curY += titleLbl.height + 4
     } else if (!card.name) {
-      this.parts.push(label(this, 22, infoY, t('cardMaskedNote', { name: displayName }), { size: 14, color: COLORS.red, wrap: WIDTH - 44 }))
-      infoY += 20
+      const maskLbl = label(this, 22, curY, t('cardMaskedNote', { name: displayName }), {
+        size: 14,
+        color: COLORS.red,
+        wrap: WIDTH - 44,
+      }).setDepth(1)
+      extraLabels.push(maskLbl)
+      curY += maskLbl.height + 4
     }
 
+    const dexLbl = label(this, 22, curY, t('cardDexLine', { n: card.dexCount, total: TOTAL_FAMILIES }), {
+      size: 14,
+      color: 0x3f5f8a,
+    }).setDepth(1)
+    curY += dexLbl.height + 4
+
     // Party showcase (up to 3 sprites).
+    const spriteBottom = curY + 68
+    const sprites: Phaser.GameObjects.Image[] = []
     const count = Math.max(1, card.party.length)
     const span = Math.floor((WIDTH - 48) / count)
     card.party.forEach((member, i) => {
       const cx = 24 + span * i + Math.floor(span / 2)
-      this.parts.push(monsterImage(this, cx, top + 138, member.genome, member.level, 1.35))
+      sprites.push(monsterImage(this, cx, spriteBottom, member.genome, member.level, 1.35).setDepth(1))
     })
 
     const today = dayOf(Date.now())
     const def = player.card.defense.day === today ? player.card.defense : { challenges: 0, holds: 0, coins: 0 }
-    this.parts.push(
-      label(
-        this,
-        WIDTH / 2,
-        top + 148,
-        t('cardDefenseLine', { c: def.challenges, h: def.holds, coins: def.coins }),
-        { size: 14, color: 0x4a4262, align: 'center', wrap: WIDTH - 40 },
-      ),
-    )
+    const defLbl = label(
+      this,
+      WIDTH / 2,
+      spriteBottom + 6,
+      t('cardDefenseLine', { c: def.challenges, h: def.holds, coins: def.coins }),
+      { size: 14, color: 0x4a4262, align: 'center', wrap: WIDTH - 40 },
+    ).setDepth(1)
+
+    const previewH = spriteBottom + 6 + defLbl.height + 10 - top
+    const previewBox = panel(this, 10, top, WIDTH - 20, previewH)
+    this.parts.push(previewBox, nameLbl, ...extraLabels, dexLbl, ...sprites, defLbl)
 
     // Public disclosure note shown before generating a card PNG.
     const noticeY = top + previewH + 8
-    const noticeText = label(this, 24, noticeY + 8, t('cardPublicNotice'), { size: 14, wrap: WIDTH - 48 })
+    const noticeText = label(this, 22, noticeY + 8, t('cardPublicNotice'), { size: 14, wrap: WIDTH - 44 }).setDepth(1)
     const noticeH = Math.max(54, noticeText.height + 16)
     const noticeBox = panel(this, 10, noticeY, WIDTH - 20, noticeH, 0xfff3d0)
-    noticeText.setDepth(1)
     this.parts.push(noticeBox, noticeText)
 
     const btnTop = noticeY + noticeH + 8
     const paused = player.card.paused
+    const blockedCount = player.card.blockedCount
 
     this.parts.push(
       button(this, {
@@ -145,7 +158,7 @@ export class MyCardScene extends BaseScene {
         id: 'copy-card-link',
         x: 16,
         y: btnTop + 56,
-        w: WIDTH - 32,
+        w: 160,
         h: 48,
         size: 14,
         text: t('cardCopyLink'),
@@ -153,9 +166,9 @@ export class MyCardScene extends BaseScene {
       }),
       button(this, {
         id: 'toggle-pause',
-        x: 16,
-        y: btnTop + 110,
-        w: WIDTH - 32,
+        x: 184,
+        y: btnTop + 56,
+        w: 160,
         h: 48,
         size: 14,
         fill: paused ? COLORS.gold : COLORS.panel,
@@ -165,13 +178,25 @@ export class MyCardScene extends BaseScene {
       button(this, {
         id: 'rotate-card',
         x: 16,
-        y: btnTop + 164,
-        w: WIDTH - 32,
+        y: btnTop + 110,
+        w: 160,
         h: 48,
         size: 14,
         fill: 0xffe0d0,
         text: t('cardRotateBtn'),
         onPress: () => void this.rotate(),
+      }),
+      button(this, {
+        id: 'unblock-all',
+        x: 184,
+        y: btnTop + 110,
+        w: 160,
+        h: 48,
+        size: 14,
+        fill: blockedCount > 0 ? 0xffd8d8 : COLORS.panel,
+        enabled: blockedCount > 0,
+        text: t('cardUnblockAllBtn'),
+        onPress: () => void this.unblockAll(),
       }),
     )
   }
@@ -267,6 +292,21 @@ export class MyCardScene extends BaseScene {
       this.busy = false
       this.drawOverview()
       toast(this, t('cardRotatedToast'))
+    } catch (error) {
+      this.busy = false
+      toast(this, errorText(error instanceof ApiError ? error.code : 'network'))
+    }
+  }
+
+  private async unblockAll() {
+    if (this.busy || !app.player || app.player.card.blockedCount <= 0) return
+    if (!(await confirm(this, t('cardUnblockAllAsk', { n: app.player.card.blockedCount })))) return
+    this.busy = true
+    try {
+      await app.unblockAllCards()
+      this.busy = false
+      this.drawOverview()
+      toast(this, t('cardUnblockedAllToast'))
     } catch (error) {
       this.busy = false
       toast(this, errorText(error instanceof ApiError ? error.code : 'network'))

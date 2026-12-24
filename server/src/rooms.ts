@@ -31,6 +31,8 @@ export interface RoomOptions {
   disconnectMs: number
   /** True for AI-controlled trainer card clone battles. */
   clone?: boolean
+  /** Fallback 4-char code when a clone foe's name was filtered, so the viewer localizes it. */
+  foeFallbackCode?: string
   send(playerId: string, message: ServerMessage): void
   /** Persists the outcome. Called at most once. */
   settle(state: BattleState): Promise<void>
@@ -89,7 +91,7 @@ export class BattleRoom {
     const side = this.sideOf(playerId)
     if (side === null || this.ended || this.away.has(side)) return
     const expire = () => {
-      if (this.options.players[1] === null) {
+      if (this.options.players[1] === null && !this.options.clone) {
         // An abandoned PvE battle is void: the save stays as it was before it.
         this.dispose()
         this.options.closed()
@@ -200,6 +202,7 @@ export class BattleRoom {
       you: { name: you.name, active: you.active, party: you.members.map(withMax), items: you.items },
       foe: {
         name: foe.name,
+        ...(side === 0 && this.options.foeFallbackCode ? { fallbackCode: this.options.foeFallbackCode } : {}),
         active: { genome, level, ...(nickname ? { nickname } : {}), hp, maxHp: statsOf(genome, level).hp, ailment: ailment?.kind ?? null, buff: buff?.kind ?? null },
         size: foe.members.length,
         standing: foe.members.filter((member) => member.hp > 0).length,

@@ -325,8 +325,12 @@ class App {
     await this.post('/api/card/pause', { paused })
   }
 
-  async ackCardDefense(): Promise<void> {
-    await this.post('/api/card/defense/ack', {})
+  async ackCardDefense(seen: { challenges: number; holds: number; coins: number }): Promise<void> {
+    await this.post('/api/card/defense/ack', seen)
+  }
+
+  async unblockAllCards(): Promise<void> {
+    await this.post('/api/card/unblock-all', {})
   }
 
   async getCard(cardId: string): Promise<PublicCard> {

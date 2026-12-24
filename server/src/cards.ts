@@ -66,7 +66,9 @@ export async function ensureCard(store: Store, playerId: string): Promise<{ play
     }
   })
   // If a concurrent request set a different cardId first, clean up the unused candidate mapping.
-  if (result.cardId !== candidate) await store.deleteCard(candidate)
+  if (result.cardId !== candidate) {
+    await store.deleteCard(candidate).catch((error) => console.error('failed to delete unused card', candidate, error))
+  }
   return { player: result.player, card: result.card }
 }
 
@@ -83,7 +85,10 @@ export async function rotateCard(store: Store, playerId: string): Promise<{ play
       card: buildPublicCard(draft, nextId, true),
     }
   })
-  if (previousId && previousId !== nextId) await store.deleteCard(previousId)
+  // Even if cleanup fails, lookup checks owner.card.id === cardId so the old id is already dead.
+  if (previousId && previousId !== nextId) {
+    await store.deleteCard(previousId).catch((error) => console.error('failed to delete retired card', previousId, error))
+  }
   return { player, card }
 }
 
@@ -91,10 +96,16 @@ export function setCardPaused(player: PlayerSave, paused: boolean) {
   player.card.paused = paused
 }
 
-export function ackDefense(player: PlayerSave) {
-  player.card.defense.unseenChallenges = 0
-  player.card.defense.unseenHolds = 0
-  player.card.defense.unseenCoins = 0
+/** Subtracts only the counts already displayed to the user so concurrent new challenges are preserved. */
+export function ackDefense(player: PlayerSave, seen: { challenges: number; holds: number; coins: number }) {
+  const def = player.card.defense
+  def.unseenChallenges = Math.max(0, def.unseenChallenges - seen.challenges)
+  def.unseenHolds = Math.max(0, def.unseenHolds - seen.holds)
+  def.unseenCoins = Math.max(0, def.unseenCoins - seen.coins)
+}
+
+export function unblockAll(player: PlayerSave) {
+  player.card.blocked = []
 }
 
 export function blockPlayer(player: PlayerSave, targetPlayerId: string) {
@@ -145,18 +156,21 @@ export async function fileCardReport(
 }
 
 /** Clones the defender's party at Lv.25 with full HP, AI control, and no items/nicknames/monster IDs. */
-export function cloneTeamFor(defender: PlayerSave, cardId: string): TeamInit {
-  const safeName = isPublicNameAllowed(defender.name)
-    ? defender.name
-    : formatCardName(null, cardFallbackCode(cardId), 'en')
+export function cloneTeamFor(defender: PlayerSave, cardId: string): { team: TeamInit; fallbackCode?: string } {
+  const allowed = isPublicNameAllowed(defender.name)
+  const fallbackCode = allowed ? undefined : cardFallbackCode(cardId)
+  const safeName = allowed ? defender.name : formatCardName(null, fallbackCode!, 'en')
   return {
-    name: safeName,
-    ai: true,
-    members: partyOf(defender).map(({ genome }, index) => ({
-      id: `clone-${index}`,
-      genome,
-      level: PVP_LEVEL,
-    })),
+    team: {
+      name: safeName,
+      ai: true,
+      members: partyOf(defender).map(({ genome }, index) => ({
+        id: `clone-${index}`,
+        genome,
+        level: PVP_LEVEL,
+      })),
+    },
+    ...(fallbackCode ? { fallbackCode } : {}),
   }
 }
 
@@ -193,23 +207,18 @@ export function settleCardAttack(
 
 /**
  * Updates ONLY the defender's defense log and coin reward inside store.update.
- * Never mutates party, monsters, items, quests, or any other save state.
+ * Daily counters reset across midnight, while unseen* persists until acknowledged.
  */
 export function settleCardDefense(defender: PlayerSave, attackerId: string, held: boolean, now: number) {
   const day = dayOf(now)
-  if (defender.card.defense.day !== day) {
-    defender.card.defense = {
-      day,
-      challenges: 0,
-      holds: 0,
-      coins: 0,
-      byAttacker: {},
-      unseenChallenges: 0,
-      unseenHolds: 0,
-      unseenCoins: 0,
-    }
-  }
   const defense = defender.card.defense
+  if (defense.day !== day) {
+    defense.day = day
+    defense.challenges = 0
+    defense.holds = 0
+    defense.coins = 0
+    defense.byAttacker = {}
+  }
   defense.challenges += 1
   defense.unseenChallenges += 1
   if (held) {

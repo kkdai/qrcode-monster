@@ -313,11 +313,15 @@ export class Hub {
       if (!defender || defender.card.id !== cardId || defender.card.paused || isBlockedBetween(attacker, defender)) {
         throw new GameError('card_unavailable')
       }
+      const { team: cloneTeam, fallbackCode } = cloneTeamFor(defender, cardId)
       const state = createBattle({
         kind: 'pvp',
-        teams: [teamFor(attacker, true), cloneTeamFor(defender, cardId)],
+        teams: [teamFor(attacker, true), cloneTeam],
       })
-      this.open([playerId, null], state, this.rng(), (final) => this.settleCardBattle(playerId, ownerId, final), true)
+      this.open([playerId, null], state, this.rng(), (final) => this.settleCardBattle(playerId, ownerId, final), {
+        clone: true,
+        ...(fallbackCode ? { foeFallbackCode: fallbackCode } : {}),
+      })
     } finally {
       this.starting.delete(playerId)
     }
@@ -328,7 +332,7 @@ export class Hub {
     state: BattleState,
     rng: Rng,
     settle: (state: BattleState) => Promise<void>,
-    clone = false,
+    extra: { clone?: boolean; foeFallbackCode?: string } = {},
   ) {
     const pvp = players[1] !== null
     const seated = players.filter((id) => id !== null)
@@ -339,7 +343,8 @@ export class Hub {
       rng,
       turnMs: pvp ? this.config.pvpTurnMs : null,
       disconnectMs: pvp ? this.config.pvpDisconnectMs : this.config.pveDisconnectMs,
-      ...(clone ? { clone: true } : {}),
+      ...(extra.clone ? { clone: true } : {}),
+      ...(extra.foeFallbackCode ? { foeFallbackCode: extra.foeFallbackCode } : {}),
       send: (playerId, message) => this.send(playerId, message),
       settle,
       closed: () => {
@@ -403,10 +408,16 @@ export class Hub {
   private async settleCardBattle(attackerId: string, defenderId: string, state: BattleState) {
     const now = this.config.now()
     const outcome = resultFor(state, 0) as 'win' | 'lose' | 'draw'
-    const held = outcome === 'lose'
+    const reason = state.phase.type === 'over' ? state.phase.reason : null
+    const abandoned = reason === 'forfeit' || reason === 'disconnect'
+    // Both attacker defeat (including forfeit/disconnect) and draw count as a successful defense hold.
+    const held = abandoned || outcome !== 'win'
     const superHits = state.teams[0].superHits
 
     const { coins, quests, player, activity } = await this.store.update(attackerId, (draft) => {
+      if (abandoned) {
+        return { coins: 0, quests: null, activity: markSeen(draft, now), player: publicPlayer(draft) }
+      }
       const settled = settleCardAttack(draft, defenderId, outcome, superHits, now)
       return { ...settled, activity: markSeen(draft, now), player: publicPlayer(draft) }
     })
@@ -424,7 +435,9 @@ export class Hub {
     this.stats.record({ battles: 1, ...(quests?.allDone ? { questsAllDone: 1 } : {}) }, now)
     this.release(attackerId)
     const rewards = { coins, whiteout: null, growth: [], caught: null, firstClear: false, quests }
-    this.send(attackerId, { type: 'battle.end', result: outcome, rewards, player })
+    if (this.connections.has(attackerId)) {
+      this.send(attackerId, { type: 'battle.end', result: outcome, rewards, player })
+    }
   }
 
   /** Frees the player before they hear the battle ended, so their next request is not rejected. */

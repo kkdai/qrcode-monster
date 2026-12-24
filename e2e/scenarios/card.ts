@@ -4,11 +4,18 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import jsQR from 'jsqr'
 import { PNG } from 'pngjs'
+import { STARTERS, statsOf } from '../../shared/src/index.ts'
 import { newPlayer, save, scanText } from '../actions.ts'
-import { SCREENSHOTS, type Viewport } from '../driver.ts'
+import { SCREENSHOTS, type Game, type Viewport } from '../driver.ts'
 import { VIEWS, scenario } from '../harness.ts'
 
 const SMALL_VIEW: Viewport = { name: 'small', width: 360, height: 640, touch: true, scale: 2 }
+
+/** Waits for the 160ms scene fade-in to finish so screenshots are always captured at full brightness. */
+async function shotSettled(game: Game, name: string) {
+  await game.page.waitForTimeout(400)
+  await game.shot(name)
+}
 
 function downscaleToWidth(src: PNG, targetWidth: number): PNG {
   const targetHeight = Math.round((src.height * targetWidth) / src.width)
@@ -42,18 +49,59 @@ function downscaleToWidth(src: PNG, targetWidth: number): PNG {
   return out
 }
 
-await scenario(async ({ url, step, open }) => {
-  // Browser A (Alice): create player, open Menu -> Trainer Card, verify disclosure, generate & download PNG card.
+await scenario(async ({ url, dataDir, step, open }) => {
+  // Browser A (Alice): create player with a 12-char long name, then seed 3 monsters + both titles (hero + dex).
   const alice = await open(VIEWS.mobile)
-  await newPlayer(alice.game, '小艾', 'fire')
+  const longName = '星光訓練家小艾莉絲的傳說'
+  await newPlayer(alice.game, longName, 'fire')
+  await alice.game.waitScene('town')
+
+  const initialAlice = await save(alice.game)
+  const aliceFile = join(dataDir, `${initialAlice.id}.json`)
+  const stored = JSON.parse(await readFile(aliceFile, 'utf8'))
+  stored.trainersBeaten = ['rookie', 'marketGuardian', 'harborGuardian', 'arcadeGuardian', 'mountainGuardian', 'towerGuardian']
+  stored.families = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [String(i), 3]))
+  const seededParty = [
+    { id: stored.party[0] as string, genome: STARTERS.fire, level: 25 },
+    { id: 'party-water', genome: STARTERS.water, level: 28 },
+    { id: 'party-wood', genome: STARTERS.wood, level: 32 },
+  ]
+  for (const m of seededParty) {
+    stored.monsters[m.id] = { id: m.id, genome: m.genome, level: m.level, exp: 0, hp: statsOf(m.genome, m.level).hp, caughtAt: 1 }
+  }
+  stored.party = seededParty.map((m) => m.id)
+  await writeFile(aliceFile, JSON.stringify(stored))
+
+  // Mark story intros seen so town loads directly without cutscenes.
+  await alice.page.evaluate(
+    ([id]) => {
+      const storage = (globalThis as unknown as { localStorage: { setItem(k: string, v: string): void } }).localStorage
+      storage.setItem(
+        'qrm.world',
+        JSON.stringify({
+          [id!]: {
+            storiesSeen: ['traitsIntro', 'townIntro', 'ending'],
+            marksShown: ['market', 'harbor', 'arcade', 'mountain'],
+            visited: ['town'],
+          },
+        }),
+      )
+    },
+    [initialAlice.id as string],
+  )
+  await alice.page.reload()
+  await alice.game.waitScene('title')
+  await alice.game.tap('start')
   await alice.game.waitScene('town')
 
   await alice.game.tap('menu')
   await alice.game.waitScene('menu')
   await alice.game.tap('trainer-card')
   await alice.game.waitScene('my-card')
-  await alice.game.sees(/不會顯示玩家 ID/)
-  await alice.game.shot('s4a-01-my-card')
+  await alice.game.waitFor('make-card-img')
+  await alice.game.sees(/不公開玩家 ID/)
+  await alice.game.sees(/遇到同一隻/)
+  await shotSettled(alice.game, 's4a-01-my-card')
 
   const aliceSave = await save(alice.game)
   const cardId = aliceSave.card.id as string
@@ -63,8 +111,7 @@ await scenario(async ({ url, step, open }) => {
   await alice.game.tap('make-card-img')
   await alice.game.waitFor('save-card')
   await alice.page.locator('img.saved-image').waitFor({ state: 'visible' })
-  await alice.page.waitForTimeout(200)
-  await alice.game.shot('s4a-02-card-png-preview')
+  await shotSettled(alice.game, 's4a-02-card-png-preview')
 
   const [dl] = await Promise.all([alice.page.waitForEvent('download'), alice.game.tap('save-card')])
   const pngPath = join(SCREENSHOTS, 'trainer-card-alice.png')
@@ -84,33 +131,37 @@ await scenario(async ({ url, step, open }) => {
   await alice.game.tap('back') // exit preview
   await alice.game.waitFor('make-card-img')
   assert.equal(await alice.page.locator('#overlay > *').count(), 0, 'no DOM overlay left on my-card')
-  step('Alice created 1080x1350 trainer card PNG with scannable #card QR')
+  step('Alice created 3-monster, long-name, 2-title 1080x1350 trainer card PNG with scannable #card QR')
 
   // Browser B (Bob, NEW player): open #card URL directly -> finishes intro -> sees Alice's card automatically!
   const bob = await open(VIEWS.mobile, { query: `#card=${cardId}` })
   await newPlayer(bob.game, '阿柏', 'water')
   await bob.game.waitScene('card-view')
-  await bob.game.sees(/小艾/)
+  await bob.game.waitFor('challenge-card')
+  await bob.game.sees(new RegExp(longName))
   await bob.game.sees(/Lv\.25/)
-  await bob.game.shot('s4a-03-card-view-after-intro')
+  await shotSettled(bob.game, 's4a-03-card-view-after-intro')
 
-  // Challenge Alice's Lv.25 clone -> verify PvP rules (no bag/run), play 1 turn, then forfeit cleanly.
+  // Challenge Alice's Lv.25 clone -> verify PvP rules (no bag/run), forfeit gives 0 coins.
   await bob.game.tap('challenge-card')
   await bob.game.waitScene('battle')
   await bob.game.waitFor('fight')
   const battleIds = await bob.game.ids()
   assert.ok(!battleIds.includes('bag'), 'no items in clone battle')
   assert.ok(battleIds.includes('forfeit'), 'forfeit available in clone battle')
-  await bob.game.shot('s4a-04-clone-battle')
+  await shotSettled(bob.game, 's4a-04-clone-battle')
 
+  const bobCoinsBefore = (await save(bob.game)).coins
   await bob.game.tap('forfeit')
   await bob.game.tap('yes')
   await bob.game.waitFor('leave')
-  await bob.game.shot('s4a-05-clone-result')
+  await bob.game.sees(/認輸不發放獎勵/)
+  assert.equal((await save(bob.game)).coins, bobCoinsBefore, 'forfeit grants 0 coins')
+  await shotSettled(bob.game, 's4a-05-clone-result')
   await bob.game.tap('leave')
   await bob.game.waitScene('town')
   await bob.game.waitFor('scan')
-  step('New player opened #card link, finished intro, and completed clone challenge')
+  step('New player opened #card link, finished intro, and forfeited clone challenge with 0 reward')
 
   // In-game scan of Alice's card QR opens CardViewScene without spawning a monster or consuming scans!
   const scansBefore = (await save(bob.game)).daily.scans
@@ -120,7 +171,7 @@ await scenario(async ({ url, step, open }) => {
   await bob.page.locator('input[type=text]').fill(`${url}/#card=${cardId}`)
   await bob.game.tap('ok')
   await bob.game.waitScene('card-view')
-  await bob.game.sees(/小艾/)
+  await bob.game.sees(new RegExp(longName))
   assert.equal((await save(bob.game)).daily.scans, scansBefore, 'scanning card QR does not consume daily scans')
 
   // Bob reports Alice with a fixed reason, then returns to town to test foreign-domain #card QR.
@@ -138,13 +189,13 @@ await scenario(async ({ url, step, open }) => {
   await bob.game.advance('scan')
   step('verified same-origin card scan vs foreign-domain regular QR')
 
-  // Alice reloads -> sees one-time defense summary on login, and reloading again does not repeat it.
+  // Alice reloads -> sees one-time defense summary on login (without hardcoded 今天), and reloading again does not repeat it.
   await alice.page.reload()
   await alice.game.waitScene('title')
   await alice.game.tap('start')
   await alice.game.waitScene('town')
-  await alice.game.sees(/1 場名片挑戰/)
-  await alice.game.shot('s4a-06-defense-notice')
+  await alice.game.sees(/有 1 場名片挑戰/)
+  await shotSettled(alice.game, 's4a-06-defense-notice')
   await alice.game.advance('scan')
 
   await alice.page.reload()
@@ -154,19 +205,21 @@ await scenario(async ({ url, step, open }) => {
   await alice.game.waitFor('scan')
   step('Alice saw once-per-login defense notification')
 
-  // Verify 360x640 and 390x844 across all 3 languages (zh-TW, en, ja) for MyCard & CardView.
+  // Verify 360x640 and 390x844 across all 3 languages (zh-TW, en, ja) for MyCard & CardView (all with 3 monsters + long name + 2 titles).
   const aliceToken = await alice.page.evaluate(() => (globalThis as unknown as { localStorage: { getItem(k: string): string } }).localStorage.getItem('qrm.token'))
+  const aliceWorld = await alice.page.evaluate(() => (globalThis as unknown as { localStorage: { getItem(k: string): string } }).localStorage.getItem('qrm.world'))
   const bobToken = await bob.page.evaluate(() => (globalThis as unknown as { localStorage: { getItem(k: string): string } }).localStorage.getItem('qrm.token'))
   for (const view of [VIEWS.mobile, SMALL_VIEW]) {
     for (const lang of ['zh-TW', 'en', 'ja'] as const) {
       const a = await open(view)
       await a.page.evaluate(
-        ([t, l]) => {
+        ([t, l, w]) => {
           const s = (globalThis as unknown as { localStorage: { setItem(k: string, v: string): void } }).localStorage
           s.setItem('qrm.token', t!)
           s.setItem('qrm.lang', l!)
+          if (w) s.setItem('qrm.world', w)
         },
-        [aliceToken, lang],
+        [aliceToken, lang, aliceWorld],
       )
       await a.page.reload()
       await a.game.waitScene('title')
@@ -177,7 +230,7 @@ await scenario(async ({ url, step, open }) => {
       await a.game.tap('trainer-card')
       await a.game.waitScene('my-card')
       await a.game.waitFor('make-card-img')
-      await a.game.shot(`s4a-${view.width}-${lang}-my-card`)
+      await shotSettled(a.game, `s4a-${view.width}-${lang}-my-card`)
       assert.deepEqual(a.errors, [], `${view.width} ${lang} my-card errors`)
       await a.context.close()
 
@@ -193,14 +246,14 @@ await scenario(async ({ url, step, open }) => {
       await b.page.reload()
       await b.game.waitScene('card-view')
       await b.game.waitFor('challenge-card')
-      await b.game.shot(`s4a-${view.width}-${lang}-card-view`)
+      await shotSettled(b.game, `s4a-${view.width}-${lang}-card-view`)
       assert.deepEqual(b.errors, [], `${view.width} ${lang} card-view errors`)
       await b.context.close()
     }
   }
-  step('verified 390x844 and 360x640 my-card and card-view across zh-TW, en, ja')
+  step('verified full-brightness 390x844 and 360x640 my-card and card-view across zh-TW, en, ja')
 
-  // Block & rotate check via UI: Bob blocks Alice -> Alice's card becomes unavailable.
+  // Block & unblock-all check via UI: Bob blocks Alice -> unavailable -> Bob taps Unblock All -> available again!
   const bobBlock = await open(VIEWS.mobile, { query: `#card=${cardId}` })
   await bobBlock.page.evaluate((t) => (globalThis as unknown as { localStorage: { setItem(k: string, v: string): void } }).localStorage.setItem('qrm.token', t!), bobToken)
   await bobBlock.page.reload()
@@ -209,9 +262,29 @@ await scenario(async ({ url, step, open }) => {
   await bobBlock.game.tap('yes')
   await bobBlock.game.sees(/已封鎖/)
   await bobBlock.game.advance('scan')
+
   await bobBlock.page.goto(`${url}/?e2e&check=1#card=${cardId}`)
   await bobBlock.game.waitScene('card-view')
   await bobBlock.game.sees(/這張名片目前不能使用/)
+  await bobBlock.game.advance('scan')
+
+  // Open Bob's own MyCard and use Unblock All (must show count only, never Alice's name).
+  await bobBlock.game.tap('menu')
+  await bobBlock.game.waitScene('menu')
+  await bobBlock.game.tap('trainer-card')
+  await bobBlock.game.waitScene('my-card')
+  await bobBlock.game.waitFor('unblock-all')
+  await bobBlock.game.tap('unblock-all')
+  await bobBlock.game.sees(/共 1 位/)
+  await bobBlock.game.tap('yes')
+  await bobBlock.game.sees(/已解除全部封鎖/)
+
+  // Visiting Alice's card again now succeeds!
+  await bobBlock.page.goto(`${url}/?e2e&check=2#card=${cardId}`)
+  await bobBlock.game.waitScene('card-view')
+  await bobBlock.game.waitFor('challenge-card')
+  await bobBlock.game.sees(new RegExp(longName))
+
   // Expect only the single intentional HTTP 400 from looking up a blocked card.
   assert.deepEqual(
     bobBlock.errors.filter((msg) => !/400 \(Bad Request\)/.test(msg)),
@@ -219,7 +292,7 @@ await scenario(async ({ url, step, open }) => {
     'bobBlock unexpected console errors',
   )
   await bobBlock.context.close()
-  step('verified UI block makes card unavailable')
+  step('verified UI block and unblock-all flow')
 
   assert.deepEqual(alice.errors, [], 'alice console errors')
   assert.deepEqual(bob.errors, [], 'bob console errors')

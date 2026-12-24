@@ -158,6 +158,7 @@ describe('backup and restore', () => {
       getCardOwner: (cardId) => inner.getCardOwner(cardId),
       deleteCard: (cardId) => inner.deleteCard(cardId),
       addReport: (report) => inner.addReport(report),
+      listReports: () => inner.listReports(),
       async get(id) {
         const result = await inner.get(id)
         if (pauseNextGet) {

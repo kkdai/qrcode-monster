@@ -189,10 +189,11 @@ export class TownScene extends BaseScene {
     if (!player) return
 
     const def = player.card.defense
-    if (def.day === dayOf(Date.now()) && def.unseenChallenges > 0) {
+    if (def.unseenChallenges > 0) {
+      const seen = { challenges: def.unseenChallenges, holds: def.unseenHolds, coins: def.unseenCoins }
       await this.during(async () => {
-        await say(this, t('cardDefenseNotice', { c: def.unseenChallenges, h: def.unseenHolds, coins: def.unseenCoins }))
-        await app.ackCardDefense().catch(() => {})
+        await say(this, t('cardDefenseNotice', { c: seen.challenges, h: seen.holds, coins: seen.coins }))
+        await app.ackCardDefense(seen).catch(() => {})
       })
       if (!this.scene.isActive()) return
     }

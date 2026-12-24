@@ -70,6 +70,8 @@ export interface Store {
   deleteCard(cardId: string): Promise<void>
   /** Persists a structured abuse report with minimal required fields. */
   addReport(report: CardReport): Promise<void>
+  /** Reads all stored abuse reports for read-only moderation tooling. */
+  listReports(): Promise<CardReport[]>
 }
 
 export const isPlayerId = (id: string) => /^[0-9a-f]{32}$/.test(id)

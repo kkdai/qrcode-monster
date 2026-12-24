@@ -92,4 +92,9 @@ export class FirestoreStore implements Store {
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(report.id)) throw new GameError('bad_request')
     await this.db.collection('reports').doc(report.id).create(report)
   }
+
+  async listReports(): Promise<CardReport[]> {
+    const snapshot = await this.db.collection('reports').get()
+    return snapshot.docs.map((doc) => doc.data() as CardReport)
+  }
 }

@@ -17,6 +17,7 @@
     "test": "vitest run",
     "smoke": "node scripts/smoke.ts",
     "stats": "node scripts/stats.ts",
+    "reports": "node scripts/reports.ts",
     "sim": "node scripts/sim.ts",
     "about:qr": "node scripts/about-qr.ts",
     "about:og": "node scripts/about-og.ts",

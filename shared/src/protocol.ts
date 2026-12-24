@@ -87,7 +87,7 @@ export interface BattleView {
   turn: number
   phase: 'choose' | 'replace' | 'over'
   you: { name: string; active: number; party: Array<Fighter & { maxHp: number }>; items: Record<ItemId, number> }
-  foe: { name: string; active: FoeView; size: number; standing: number }
+  foe: { name: string; fallbackCode?: string; active: FoeView; size: number; standing: number }
   actions: Action[]
   captureBlock: 'not_wild' | 'already_caught' | 'storage_full' | null
   /** Active guardian battle rule, or null in standard battles. */

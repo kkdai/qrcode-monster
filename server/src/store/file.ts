@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { isCardId, upgradeSave, type PlayerSave } from '@qrm/shared'
@@ -157,5 +157,25 @@ export class FileStore implements Store {
     const temp = `${file}.${randomUUID()}.tmp`
     await writeFile(temp, JSON.stringify(report))
     await rename(temp, file)
+  }
+
+  async listReports(): Promise<CardReport[]> {
+    let entries: string[]
+    try {
+      entries = await readdir(this.reportsDir())
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
+    }
+    const reports: CardReport[] = []
+    for (const name of entries) {
+      if (!name.endsWith('.json')) continue
+      try {
+        reports.push(JSON.parse(await readFile(join(this.reportsDir(), name), 'utf8')) as CardReport)
+      } catch {
+        // Skip unreadable or partial files.
+      }
+    }
+    return reports
   }
 }

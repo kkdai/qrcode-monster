@@ -129,7 +129,7 @@ export function renderTrainerCard(card: PublicCard, origin = location.origin): H
   if (dexTitle) titles.push(dexTitle)
   if (titles.length > 0) {
     const titleStr = titles.join(' ・ ')
-    const titleSize = fitFontSize(ctx, titleStr, headW - 48, 38, 32, family)
+    const titleSize = fitFontSize(ctx, titleStr, headW - 48, 38, 26, family)
     ctx.fillStyle = '#8a6400'
     ctx.font = `bold ${titleSize}px ${family}`
     ctx.fillText(titleStr, SHARE_WIDTH / 2, headY + 96)
@@ -182,7 +182,7 @@ export function renderTrainerCard(card: PublicCard, origin = location.origin): H
     ctx.drawImage(spriteCanvas, bounds.x, bounds.y, bounds.w, bounds.h, drawX, drawY, drawW, drawH)
 
     const speciesLabel = monsterName(member.genome, member.level, lang)
-    const capSize = fitFontSize(ctx, speciesLabel, slotW - 24, 36, 28, family)
+    const capSize = fitFontSize(ctx, speciesLabel, slotW - 24, 36, 24, family)
     ctx.fillStyle = '#ffffff'
     ctx.font = `bold ${capSize}px ${family}`
     ctx.fillText(speciesLabel, cx, stageY + 362)
