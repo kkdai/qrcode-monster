@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ELEMENTS, FAMILY_NAMES, withFamily, type Genome, type Stage } from '../../shared/src/index.ts'
+import { ELEMENTS, FAMILIES_PER_ELEMENT, FAMILY_NAMES, familyGenome, withFamily, type Genome, type Stage } from '../../shared/src/index.ts'
 import { drawMonster } from '../src/sprites/monster.ts'
 import { SIZE } from '../src/sprites/raster.ts'
 
@@ -38,6 +38,32 @@ describe('monster sprites', () => {
       expect(drawMonster(genome, 2).pixels).toEqual(front)
       expect(drawMonster(genome, 2, true).pixels).not.toEqual(front)
       expect(drawMonster(genome, 3).pixels).not.toEqual(front)
+    }
+  })
+
+  it('leaves at least 4px padding inside the dex detail stage card for all 64 families at stage 3', () => {
+    const innerWidth = 100 - 8 // 100px card minus 4px border on each side
+    const scale = 1.5
+    const halfCanvas = (SIZE * scale) / 2
+    const centerX = innerWidth / 2
+    for (const element of ELEMENTS) {
+      for (let i = 0; i < FAMILIES_PER_ELEMENT; i++) {
+        const { pixels } = drawMonster(familyGenome(element, i), 3, false)
+        let minX = SIZE
+        let maxX = -1
+        for (let y = 0; y < SIZE; y++) {
+          for (let x = 0; x < SIZE; x++) {
+            if (pixels[y * SIZE + x]! >= 0) {
+              if (x < minX) minX = x
+              if (x > maxX) maxX = x
+            }
+          }
+        }
+        const left = centerX - halfCanvas + minX * scale
+        const right = centerX - halfCanvas + (maxX + 1) * scale
+        expect(left, `${element}-${i} left`).toBeGreaterThanOrEqual(4)
+        expect(innerWidth - right, `${element}-${i} right`).toBeGreaterThanOrEqual(4)
+      }
     }
   })
 }, 60_000)

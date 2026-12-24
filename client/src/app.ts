@@ -3,6 +3,7 @@ import {
   LANGUAGES,
   type BattleSource,
   type CreatePlayerResponse,
+  type DexClaimResponse,
   type ErrorCode,
   type Language,
   type PlayerResponse,
@@ -140,6 +141,12 @@ class App {
 
   async post(path: string, body: unknown = {}) {
     this.player = (await api<PlayerResponse>('POST', path, this.token, body)).player
+  }
+
+  async claimDex(): Promise<DexClaimResponse['reward']> {
+    const response = await api<DexClaimResponse>('POST', '/api/dex/claim', this.token, {})
+    this.player = response.player
+    return response.reward
   }
 
   private connect() {
