@@ -2,7 +2,8 @@ import type { Localized } from './family.ts'
 import type { Genome } from './genome.ts'
 import { QUEST_COUNT, type QuestsSave } from './quests.ts'
 import { TOWER_FLOORS, marksOf } from './regions.ts'
-import { familyKeyOf, stageOf, type FamilyKey, type Stage } from './species.ts'
+import { familyKeyOf, stageOf, type Element, type FamilyKey, type Stage } from './species.ts'
+import { PRESET_COUNT, type PartyPreset, type Shards } from './storage.ts'
 
 // Present in every supported runtime, but not part of the ES lib this package compiles against.
 declare function structuredClone<T>(value: T): T
@@ -54,6 +55,7 @@ export interface MonsterSave {
   exp: number
   hp: number
   nickname?: string
+  locked?: boolean
   caughtAt: number
 }
 
@@ -64,7 +66,9 @@ export interface PlayerSave {
   name: string
   coins: number
   items: Record<ItemId, number>
+  shards: Shards
   party: string[]
+  presets: PartyPreset[]
   monsters: Record<string, MonsterSave>
   scans: Record<Genome, { caught: boolean; lastDay: string }>
   families: Record<FamilyKey, Stage>
@@ -158,9 +162,49 @@ export function upgradeSave(raw: unknown): PlayerSave {
     capsulePlus: nonNegInt(rawItems.capsulePlus),
   }
 
+  const rawShards = (copy.shards ?? {}) as Partial<Record<Element, unknown>>
+  const shards: Shards = {
+    fire: nonNegInt(rawShards.fire),
+    water: nonNegInt(rawShards.water),
+    electric: nonNegInt(rawShards.electric),
+    wood: nonNegInt(rawShards.wood),
+  }
+
+  const rawPresets: unknown[] = Array.isArray(copy.presets) ? copy.presets : []
+  const presets: PartyPreset[] = Array.from({ length: PRESET_COUNT }, (_, index) => {
+    const entry = rawPresets[index]
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { name: '', ids: [] }
+    const record = entry as Record<string, unknown>
+    const rawName = typeof record.name === 'string' ? record.name.trim() : ''
+    const name = [...rawName].length <= 12 && !/\p{C}/u.test(rawName) ? rawName : ''
+    const seen = new Set<string>()
+    const ids: string[] = []
+    if (Array.isArray(record.ids)) {
+      for (const item of record.ids) {
+        if (typeof item === 'string' && item.length > 0 && item.length <= 64 && !seen.has(item)) {
+          seen.add(item)
+          ids.push(item)
+          if (ids.length >= MAX_PARTY) break
+        }
+      }
+    }
+    return { name, ids }
+  })
+
+  if (copy.monsters && typeof copy.monsters === 'object' && !Array.isArray(copy.monsters)) {
+    for (const monster of Object.values(copy.monsters)) {
+      if (!monster || typeof monster !== 'object') continue
+      const record = monster as unknown as Record<string, unknown>
+      if (record.locked === true) record.locked = true
+      else delete record.locked
+    }
+  }
+
   return {
     ...(copy as PlayerSave),
     items,
+    shards,
+    presets,
     families,
     dexClaimed,
     quests,

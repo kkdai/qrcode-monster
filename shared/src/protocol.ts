@@ -4,6 +4,7 @@ import type { Ailment, Buff } from './moves.ts'
 import type { QuestReward } from './quests.ts'
 import type { RegionId, RuleId, TrainerId } from './regions.ts'
 import type { ItemId, PublicPlayer, StarterId } from './save.ts'
+import type { Shards } from './storage.ts'
 import type { Growth } from './stats.ts'
 
 export interface CreatePlayerRequest {
@@ -33,6 +34,13 @@ export interface RestoreResponse {
 }
 export interface DexClaimResponse extends PlayerResponse {
   reward: { claimed: number; coins: number; capsules: number }
+}
+export interface ReleaseResponse extends PlayerResponse {
+  released: number
+  shards: Shards
+}
+export interface ApplyPresetResponse extends PlayerResponse {
+  missing: number
 }
 
 export type BattleSource =
@@ -129,6 +137,10 @@ export type ErrorCode =
   | 'not_enough_coins'
   | 'invalid_party'
   | 'last_monster'
+  | 'monster_locked'
+  | 'in_party'
+  | 'in_preset'
+  | 'preset_empty'
   | 'backup_invalid'
   | 'region_locked'
   | 'floor_locked'

@@ -2,14 +2,21 @@ import {
   DAILY_PVP_REWARDS,
   DEX_MILESTONES,
   ITEM_PRICES,
+  MAX_BATCH_RELEASE,
+  MAX_PARTY,
+  PRESET_COUNT,
   QUEST_COUNT,
   STARTERS,
   STARTER_LEVEL,
   applyQuestProgress,
   dayOf,
   emptyItems,
+  emptyPresets,
+  emptyShards,
   familyKeyOf,
   itemUnlocked,
+  releaseBlockOf,
+  shardYield,
   stageOf,
   statsOf,
   type ItemId,
@@ -17,6 +24,7 @@ import {
   type PlayerSave,
   type PublicPlayer,
   type QuestReward,
+  type Shards,
   type StarterId,
 } from '@qrm/shared'
 import { GameError } from './errors.ts'
@@ -36,7 +44,9 @@ export function newPlayer(init: {
     name: init.name,
     coins: 200,
     items: { ...emptyItems(), potion: 3, capsule: 5 },
+    shards: emptyShards(),
     party: [init.monsterId],
+    presets: emptyPresets(),
     monsters: {
       [init.monsterId]: {
         id: init.monsterId,
@@ -124,12 +134,74 @@ export function rename(player: PlayerSave, id: string, nickname: string | null) 
   else delete monster.nickname
 }
 
-export function release(player: PlayerSave, id: string) {
-  ownedMonster(player, id)
-  const party = player.party.filter((member) => member !== id)
-  if (party.length === 0) throw new GameError('last_monster')
-  player.party = party
-  delete player.monsters[id]
+export function setLocked(player: PlayerSave, id: string, locked: boolean) {
+  const monster = ownedMonster(player, id)
+  if (locked) monster.locked = true
+  else delete monster.locked
+}
+
+/** Releases one or more monsters atomically and grants their element shards. Dex history stays untouched. */
+export function releaseMany(player: PlayerSave, ids: readonly string[]): Shards {
+  if (ids.length === 0 || ids.length > MAX_BATCH_RELEASE || new Set(ids).size !== ids.length) {
+    throw new GameError('bad_request')
+  }
+  const targets = ids.map((id) => ownedMonster(player, id))
+  for (const monster of targets) {
+    const block = releaseBlockOf(player, monster.id)
+    if (block) throw new GameError(block)
+  }
+  if (Object.keys(player.monsters).length - targets.length < 1) {
+    throw new GameError('last_monster')
+  }
+  const gained = emptyShards()
+  for (const monster of targets) {
+    const { element, count } = shardYield(monster)
+    gained[element] += count
+    player.shards[element] += count
+    delete player.monsters[monster.id]
+  }
+  return gained
+}
+
+export function release(player: PlayerSave, id: string): Shards {
+  return releaseMany(player, [id])
+}
+
+export function savePreset(player: PlayerSave, slot: number, name?: string) {
+  if (slot < 0 || slot >= PRESET_COUNT) throw new GameError('bad_request')
+  const preset = player.presets[slot]!
+  preset.ids = [...player.party]
+  if (name !== undefined) preset.name = name
+}
+
+export function renamePreset(player: PlayerSave, slot: number, name: string) {
+  if (slot < 0 || slot >= PRESET_COUNT) throw new GameError('bad_request')
+  player.presets[slot]!.name = name
+}
+
+export function clearPreset(player: PlayerSave, slot: number) {
+  if (slot < 0 || slot >= PRESET_COUNT) throw new GameError('bad_request')
+  player.presets[slot]!.ids = []
+}
+
+/** Applies a saved preset to the active party, skipping any missing members or failing if none remain. */
+export function applyPreset(player: PlayerSave, slot: number): { missing: number } {
+  if (slot < 0 || slot >= PRESET_COUNT) throw new GameError('bad_request')
+  const preset = player.presets[slot]!
+  const valid: string[] = []
+  const seen = new Set<string>()
+  for (const id of preset.ids) {
+    if (!seen.has(id) && Object.hasOwn(player.monsters, id)) {
+      seen.add(id)
+      valid.push(id)
+      if (valid.length >= MAX_PARTY) break
+    }
+  }
+  const missing = preset.ids.length - valid.length
+  if (valid.length === 0) throw new GameError('preset_empty')
+  player.party = valid
+  if (missing > 0) preset.ids = valid
+  return { missing }
 }
 
 export function claimDexMilestones(player: PlayerSave): { claimed: number; coins: number; capsules: number } {
