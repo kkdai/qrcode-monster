@@ -74,6 +74,8 @@ export interface BattleView {
   captureBlock: 'not_wild' | 'already_caught' | 'storage_full' | null
   /** Active guardian battle rule, or null in standard battles. */
   rule: RuleId | null
+  /** Next rule to trigger (for `noise`, rotates hearth -> fog -> overload), or null when no rule is active. */
+  ruleNext: RuleId | null
   /** Rounds until a periodic rule triggers (1 = next resolution), or null when not periodic. */
   ruleIn: number | null
   /** Your action for this turn is already in. */
@@ -129,5 +131,6 @@ export type ErrorCode =
   | 'last_monster'
   | 'backup_invalid'
   | 'region_locked'
+  | 'floor_locked'
   | 'item_locked'
   | 'server_error'

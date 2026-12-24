@@ -5,6 +5,7 @@ import {
   MAX_PARTY,
   RARITIES,
   REGIONS,
+  TOWER_FLOORS,
   TRAINERS,
   applyQuestProgress,
   dayOf,
@@ -15,6 +16,7 @@ import {
   regionOpen,
   speciesOf,
   stageOf,
+  towerFloorIndex,
   type BattleResult,
   type BattleSource,
   type BattleState,
@@ -72,6 +74,8 @@ export function planEncounter(player: PlayerSave, source: BattleSource, now: num
   if (source.type === 'trainer') {
     const trainer = TRAINERS[source.id]
     if (trainer.region !== null && !regionOpen(player, trainer.region)) throw new GameError('region_locked')
+    const floor = towerFloorIndex(source.id)
+    if (floor >= 0 && floor !== player.towerFloor) throw new GameError('floor_locked')
     const members = trainer.team.map((member, index) => ({ id: `${source.id}-${index}`, ...member }))
     const rule = 'rule' in trainer ? trainer.rule : null
     // Higher-region trainer EXP bonus applies only on the first win so rematches cannot be farmed for 3x EXP.
@@ -167,6 +171,14 @@ export function settleEncounter(
       isNewScan = true
     }
     player.scans[source.genome] = { caught: result === 'caught' || (known?.caught ?? false), lastDay: daily.day }
+  }
+
+  if (source.type === 'trainer') {
+    const floor = towerFloorIndex(source.id)
+    if (floor >= 0) {
+      // Derived from the fought floor rather than `+= 1` so store.update retries stay idempotent.
+      player.towerFloor = result === 'win' ? (floor + 1) % TOWER_FLOORS.length : 0
+    }
   }
 
   if (team.members.every((fighter) => fighter.hp <= 0)) {

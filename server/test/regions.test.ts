@@ -90,16 +90,16 @@ describe('regions, guardians and new shop items on server', () => {
     expect(rematch.rewards.firstClear).toBe(false)
     expect(rematch.rewards.coins).toBe((20 + 5 * 22) * 3)
 
-    // Even with all 4 marks, Signal Tower stays locked in Stage 2.
+    // With all 4 marks, Signal Tower opens (floor 1 is playable; skipping to floor 5 is floor_locked; no wild grass).
     await server.edit(me.id, (save) => {
       for (const r of MARK_REGIONS) {
         if (!save.trainersBeaten.includes(REGIONS[r].guardian)) save.trainersBeaten.push(REGIONS[r].guardian)
       }
     })
     client.send({ type: 'battle.start', source: { type: 'trainer', id: 'towerGuardian' } })
-    expect((await client.next('error')).code).toBe('region_locked')
+    expect((await client.next('error')).code).toBe('floor_locked')
     client.send({ type: 'battle.start', source: { type: 'grass', region: 'tower' } })
-    expect((await client.next('error')).code).toBe('region_locked')
+    expect((await client.next('error')).code).toBe('bad_request')
   })
 
   it('spawns regional wild encounters within level bounds, max rare, and ~70% main element', () => {
