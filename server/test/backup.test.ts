@@ -27,7 +27,7 @@ describe('backup and restore', () => {
     // Add progress to verify everything comes back intact.
     await server.edit(id, (save) => {
       save.coins = 777
-      save.items = { potion: 9, capsule: 12 }
+      Object.assign(save.items, { potion: 9, capsule: 12 })
       save.trainersBeaten = ['rookie']
       save.pvp = { wins: 3, losses: 1 }
       save.scans[STARTERS.fire] = { caught: true, lastDay: '2026-12-24' }

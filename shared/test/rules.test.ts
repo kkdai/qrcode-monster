@@ -5,14 +5,17 @@ import {
   FAMILY_NAMES,
   GENOME_PREFIX,
   LANGUAGES,
+  MAX_ENERGY,
   MAX_LEVEL,
   QUEST_ALL_CAPSULES,
   QUEST_ALL_COINS,
   QUEST_COINS,
   QUEST_COUNT,
+  REGIONS,
   STARTERS,
   abandon,
   applyQuestProgress,
+  catchChance,
   createBattle,
   createRng,
   dailyQuests,
@@ -22,12 +25,16 @@ import {
   familyGenome,
   familyKeyOf,
   gainExp,
+  itemUnlocked,
   legalActions,
+  marksOf,
   monsterName,
   movesOf,
   questStatuses,
   randomGenome,
+  regionOpen,
   resolve,
+  ruleCountdown,
   speciesOf,
   statsOf,
   upgradeSave,
@@ -271,6 +278,7 @@ describe('upgradeSave', () => {
     expect(once.dexClaimed).toBe(0)
     expect(once.quests).toEqual({ day: '2026-01-01', progress: [0, 0, 0] })
     expect(once.lastSeenDay).toBe('')
+    expect(once.items).toEqual({ potion: 2, potionBig: 0, tonic: 0, capsule: 4, capsulePlus: 0 })
     expect(once.coins).toBe(350)
     expect(upgradeSave(once)).toEqual(once)
 
@@ -339,5 +347,192 @@ describe('daily quests', () => {
     const nextDefs = dailyQuests('p1', nextDay)
     const r3 = applyQuestProgress(draft, { [nextDefs[0]!.kind]: nextDefs[0]!.target }, nextDay)
     expect(r3).toEqual({ completed: [nextDefs[0]!.kind], allDone: false, coins: QUEST_COINS, capsules: 0 })
+  })
+})
+
+describe('regions, guardian rules and new items', () => {
+  it('unlocks regions sequentially, derives marks from trainersBeaten, and keeps tower closed', () => {
+    const empty = { trainersBeaten: [] as string[] }
+    expect(regionOpen(empty, 'market')).toBe(false)
+    expect(marksOf(empty)).toEqual([])
+    expect(itemUnlocked(empty, 'potion')).toBe(true)
+    expect(itemUnlocked(empty, 'tonic')).toBe(true)
+    expect(itemUnlocked(empty, 'potionBig')).toBe(false)
+    expect(itemUnlocked(empty, 'capsulePlus')).toBe(false)
+
+    const beatRookie = { trainersBeaten: ['rookie'] }
+    expect(regionOpen(beatRookie, 'market')).toBe(true)
+    expect(regionOpen(beatRookie, 'harbor')).toBe(false)
+    expect(marksOf(beatRookie)).toEqual([])
+
+    const beatMarket = { trainersBeaten: ['rookie', REGIONS.market.guardian] }
+    expect(regionOpen(beatMarket, 'harbor')).toBe(true)
+    expect(regionOpen(beatMarket, 'arcade')).toBe(false)
+    expect(marksOf(beatMarket)).toEqual(['market'])
+    expect(itemUnlocked(beatMarket, 'potionBig')).toBe(true)
+    expect(itemUnlocked(beatMarket, 'capsulePlus')).toBe(true)
+
+    const allFour = {
+      trainersBeaten: [
+        'rookie',
+        REGIONS.market.guardian,
+        REGIONS.harbor.guardian,
+        REGIONS.arcade.guardian,
+        REGIONS.mountain.guardian,
+      ],
+    }
+    expect(marksOf(allFour)).toEqual(['market', 'harbor', 'arcade', 'mountain'])
+    expect(regionOpen(allFour, 'mountain')).toBe(true)
+    expect(regionOpen(allFour, 'tower')).toBe(false)
+  })
+
+  it('hearth scorches non-fire active monsters every 3rd round without fainting them', () => {
+    let state = createBattle({
+      kind: 'trainer',
+      rule: 'hearth',
+      teams: [
+        { name: 'me', members: [{ id: 'a', genome: STARTERS.water, level: 20 }] },
+        { name: 'foe', ai: true, members: [{ id: 'b', genome: STARTERS.fire, level: 20 }] },
+      ],
+    })
+    expect(ruleCountdown(state)).toBe(3)
+    state = resolve(state, [tackle, tackle], steady).state
+    expect(ruleCountdown(state)).toBe(2)
+    state = resolve(state, [tackle, tackle], steady).state
+    expect(ruleCountdown(state)).toBe(1)
+
+    // Drop water monster to 2 HP before round 3 so non-lethal floor at 1 HP is verified.
+    state.teams[0].members[0]!.hp = 2
+    state.teams[1].members[0]!.hp = 100
+    // Both use a 0-power/non-lethal move? Let's use fireShield on fire side (or switch/potion) so water stays alive to end of round.
+    state.teams[0].items.tonic = 0
+    state.teams[1].members[0]!.energy = 5
+    const r3 = resolve(state, [tackle, { type: 'move', move: 'fireShield' }], steady)
+    expect(ruleCountdown(r3.state)).toBe(3)
+    const hearthEvents = r3.events.filter((e) => e.type === 'rule' && e.rule === 'hearth')
+    expect(hearthEvents).toEqual([{ type: 'rule', rule: 'hearth', side: 0, amount: 1, hp: 1 }])
+    expect(r3.state.teams[0].members[0]!.hp).toBe(1)
+    expect(r3.state.teams[1].members[0]!.hp).toBeGreaterThan(0)
+  })
+
+  it('fog halves only the first damaging hit of every 3rd round', () => {
+    const base = createBattle({
+      kind: 'trainer',
+      rule: 'fog',
+      teams: [
+        { name: 'me', members: [{ id: 'a', genome: STARTERS.fire, level: 25 }] },
+        { name: 'foe', ai: true, members: [{ id: 'b', genome: STARTERS.fire, level: 25 }] },
+      ],
+    })
+    base.rounds = 2
+    expect(ruleCountdown(base)).toBe(1)
+
+    const plain = { ...structuredClone(base), rule: null as null }
+    const fogged = resolve(base, [tackle, tackle], steady)
+    const normal = resolve(plain, [tackle, tackle], steady)
+
+    const fogDamages = fogged.events.filter((e) => e.type === 'damage')
+    const plainDamages = normal.events.filter((e) => e.type === 'damage')
+    expect(fogged.events.filter((e) => e.type === 'rule' && e.rule === 'fog')).toHaveLength(1)
+    expect(fogDamages[0]!.amount).toBe(Math.max(1, Math.floor(plainDamages[0]!.amount / 2)))
+    expect(fogDamages[1]!.amount).toBe(plainDamages[1]!.amount)
+  })
+
+  it('overload grants +1 extra energy on every 3rd round end, capped at MAX_ENERGY', () => {
+    const state = createBattle({
+      kind: 'trainer',
+      rule: 'overload',
+      teams: [
+        { name: 'me', members: [{ id: 'a', genome: STARTERS.fire, level: 20 }] },
+        { name: 'foe', ai: true, members: [{ id: 'b', genome: STARTERS.wood, level: 20 }] },
+      ],
+    })
+    state.rounds = 2
+    state.teams[0].members[0]!.energy = 1
+    state.teams[1].members[0]!.energy = 4
+    const r3 = resolve(state, [tackle, tackle], steady)
+    // Normal +1 plus overload +1 => side 0: 1+2=3, side 1: min(5, 4+2)=5.
+    expect(r3.state.teams[0].members[0]!.energy).toBe(3)
+    expect(r3.state.teams[1].members[0]!.energy).toBe(MAX_ENERGY)
+    expect(r3.events.filter((e) => e.type === 'rule' && e.rule === 'overload')).toHaveLength(2)
+  })
+
+  it('vines grants regen to any monster switching in on either side', () => {
+    const state = createBattle({
+      kind: 'trainer',
+      rule: 'vines',
+      teams: [
+        { name: 'me', members: [member('a', undefined, 20), member('b', undefined, 20)] },
+        { name: 'foe', ai: true, members: [member('c', 1, 20), member('d', undefined, 20)] },
+      ],
+    })
+    expect(ruleCountdown(state)).toBeNull()
+    const switched = resolve(state, [{ type: 'switch', index: 1 }, tackle], steady)
+    expect(switched.state.teams[0].members[1]!.buff?.kind).toBe('regen')
+    expect(switched.events).toContainEqual({ type: 'rule', rule: 'vines', side: 0 })
+
+    // Knock out foe lead so AI auto-switches bench in and also gets regen.
+    const ko = resolve(switched.state, [tackle, tackle], steady)
+    expect(ko.state.teams[1].active).toBe(1)
+    expect(ko.state.teams[1].members[1]!.buff?.kind).toBe('regen')
+    expect(ko.events).toContainEqual({ type: 'rule', rule: 'vines', side: 1 })
+  })
+
+  it('keeps rule=null battles identical and supports potionBig, tonic, and capsulePlus', () => {
+    const state = createBattle({
+      kind: 'wild',
+      teams: [
+        {
+          name: 'me',
+          members: [{ id: 'a', genome: STARTERS.fire, level: 20, hp: 10 }],
+          items: { potionBig: 1, tonic: 1, capsulePlus: 1 },
+        },
+        { name: 'wild', ai: true, members: [{ id: 'w', genome: STARTERS.water, level: 20 }] },
+      ],
+    })
+    expect(state.rule).toBeNull()
+    expect(ruleCountdown(state)).toBeNull()
+
+    // Tonic illegal without ailment; potionBig & capsulePlus legal.
+    expect(legalActions(state, 0)).toContainEqual({ type: 'potionBig' })
+    expect(legalActions(state, 0)).toContainEqual({ type: 'capsulePlus' })
+    expect(legalActions(state, 0)).not.toContainEqual({ type: 'tonic' })
+
+    // Use potionBig: heals 80% of max HP.
+    const maxHp = statsOf(STARTERS.fire, 20).hp
+    const healed = resolve(state, [{ type: 'potionBig' }, { type: 'move', move: 'waterShield' }], steady)
+    expect(healed.state.teams[0].items.potionBig).toBe(0)
+    expect(healed.events).toContainEqual({
+      type: 'heal',
+      side: 0,
+      amount: Math.floor(maxHp * 0.8),
+      hp: 10 + Math.floor(maxHp * 0.8),
+      source: 'potion',
+    })
+
+    // Add burn ailment -> tonic becomes legal and cures it.
+    healed.state.teams[0].members[0]!.ailment = { kind: 'burn', turns: 3 }
+    expect(legalActions(healed.state, 0)).toContainEqual({ type: 'tonic' })
+    const cured = resolve(healed.state, [{ type: 'tonic' }, tackle], steady)
+    expect(cured.state.teams[0].items.tonic).toBe(0)
+    expect(cured.state.teams[0].members[0]!.ailment).toBeNull()
+    expect(cured.events).toContainEqual({ type: 'cure', side: 0, ailment: 'burn' })
+
+    // capsulePlus gives 1.5x catch chance, still capped at 0.95.
+    const normalRate = catchChance(STARTERS.water, 100, 100, false, 1)
+    const plusRate = catchChance(STARTERS.water, 100, 100, false, 1.5)
+    expect(plusRate).toBeCloseTo(normalRate * 1.5, 5)
+    expect(catchChance(STARTERS.water, 1, 100, true, 1.5)).toBe(0.95)
+
+    // PvP forbids all items.
+    const pvp = createBattle({
+      kind: 'pvp',
+      teams: [
+        { name: 'a', members: [{ id: 'a', genome: STARTERS.fire, level: 25, hp: 10 }], items: { potionBig: 5, tonic: 5, capsulePlus: 5 } },
+        { name: 'b', members: [{ id: 'b', genome: STARTERS.water, level: 25 }] },
+      ],
+    })
+    pvp.teams[0].members[0]!.ailment = { kind: 'burn', turns: 2 }
+    expect(legalActions(pvp, 0).filter((a) => a.type !== 'move' && a.type !== 'forfeit')).toEqual([])
   })
 })

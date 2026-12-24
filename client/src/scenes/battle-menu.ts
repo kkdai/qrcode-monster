@@ -130,11 +130,50 @@ export class BattleMenu {
 
   private bagPage(view: BattleView) {
     const can = (type: Action['type']) => view.actions.some((action) => action.type === type)
-    const why = view.captureBlock === 'already_caught' ? t('capsuleCaught') : view.captureBlock === 'storage_full' ? t('capsuleFull') : view.captureBlock ? t('capsuleNotWild') : ''
-    this.add(button(this.scene, { id: 'potion', x: 8, y: DY + 450, w: 168, h: 76, text: `${t('potion')} ×${view.you.items.potion}`, enabled: can('potion'), onPress: () => this.send({ type: 'potion' }) }))
-    this.add(button(this.scene, { id: 'capsule', x: 184, y: DY + 450, w: 168, h: 76, text: `${t('capsule')} ×${view.you.items.capsule}`, enabled: can('capsule'), onPress: () => this.send({ type: 'capsule' }) }))
-    if (why) this.parts.push(label(this.scene, 180, DY + 540, why, { size: 12, color: 0xffffff, align: 'center', stroke: COLORS.ink }))
-    this.back()
+    const why =
+      view.captureBlock === 'already_caught'
+        ? t('capsuleCaught')
+        : view.captureBlock === 'storage_full'
+          ? t('capsuleFull')
+          : view.captureBlock
+            ? t('capsuleNotWild')
+            : ''
+    if (why) this.prompt(why)
+    const rows = [
+      { id: 'potion' as const, x: 8, y: DY + 454 },
+      { id: 'potionBig' as const, x: 184, y: DY + 454 },
+      { id: 'tonic' as const, x: 8, y: DY + 512 },
+      { id: 'capsule' as const, x: 184, y: DY + 512 },
+      { id: 'capsulePlus' as const, x: 8, y: DY + 570 },
+    ]
+    for (const item of rows) {
+      this.add(
+        button(this.scene, {
+          id: item.id,
+          x: item.x,
+          y: item.y,
+          w: 168,
+          h: 52,
+          size: 14,
+          text: `${t(item.id)} ×${view.you.items[item.id]}`,
+          enabled: can(item.id),
+          onPress: () => this.send({ type: item.id }),
+        }),
+      )
+    }
+    this.add(
+      button(this.scene, {
+        id: 'back',
+        x: 184,
+        y: DY + 570,
+        w: 168,
+        h: 52,
+        size: 14,
+        text: t('back'),
+        sfx: 'cancel',
+        onPress: () => this.show(this.view!),
+      }),
+    )
   }
 
   private swapPage(view: BattleView, cancellable: boolean) {

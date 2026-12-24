@@ -1,6 +1,7 @@
 import type { Localized } from './family.ts'
 import type { Genome } from './genome.ts'
 import { QUEST_COUNT, type QuestsSave } from './quests.ts'
+import { marksOf } from './regions.ts'
 import { familyKeyOf, stageOf, type FamilyKey, type Stage } from './species.ts'
 
 // Present in every supported runtime, but not part of the ES lib this package compiles against.
@@ -11,8 +12,25 @@ export const MAX_PARTY = 3
 export const DAILY_NEW_SCANS = 30
 export const DAILY_PVP_REWARDS = 10
 export const PVP_LEVEL = 25
-export const ITEM_PRICES = { potion: 50, capsule: 80 } as const
+export const ITEM_PRICES = {
+  potion: 50,
+  potionBig: 150,
+  tonic: 60,
+  capsule: 80,
+  capsulePlus: 220,
+} as const
 export type ItemId = keyof typeof ITEM_PRICES
+export const ITEM_IDS = ['potion', 'potionBig', 'tonic', 'capsule', 'capsulePlus'] as const satisfies readonly ItemId[]
+
+export function emptyItems(): Record<ItemId, number> {
+  return { potion: 0, potionBig: 0, tonic: 0, capsule: 0, capsulePlus: 0 }
+}
+
+/** Big potion and enhanced seal frame unlock in the shop after earning the first region mark. */
+export function itemUnlocked(player: Pick<PlayerSave, 'trainersBeaten'>, item: ItemId): boolean {
+  if (item === 'potionBig' || item === 'capsulePlus') return marksOf(player).length >= 1
+  return true
+}
 
 export interface DexMilestone {
   count: number
@@ -120,9 +138,20 @@ export function upgradeSave(raw: unknown): PlayerSave {
   }
 
   const lastSeenDay = typeof copy.lastSeenDay === 'string' ? copy.lastSeenDay : ''
+  const rawItems = (copy.items ?? {}) as Partial<Record<ItemId, unknown>>
+  const nonNegInt = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0
+  const items: Record<ItemId, number> = {
+    potion: nonNegInt(rawItems.potion),
+    potionBig: nonNegInt(rawItems.potionBig),
+    tonic: nonNegInt(rawItems.tonic),
+    capsule: nonNegInt(rawItems.capsule),
+    capsulePlus: nonNegInt(rawItems.capsulePlus),
+  }
 
   return {
     ...(copy as PlayerSave),
+    items,
     families,
     dexClaimed,
     quests,
@@ -137,39 +166,6 @@ export const STARTERS = {
 } as const satisfies Record<string, Genome>
 export type StarterId = keyof typeof STARTERS
 export const STARTER_LEVEL = 5
-
-export interface Trainer {
-  name: { 'zh-TW': string; en: string; ja: string }
-  team: ReadonlyArray<{ genome: Genome; level: number }>
-  /** Paid once, on the first win. */
-  bonus: number
-}
-
-export const TRAINERS = {
-  rookie: {
-    name: { 'zh-TW': '送報生阿哲', en: 'Courier Zed', ja: 'しんぶん配達のゼット' },
-    team: [{ genome: '0200000a0a0a0a020000112233445566778899aabbccddeeff00112233445566', level: 5 }],
-    bonus: 100,
-  },
-  ranger: {
-    name: { 'zh-TW': '巡山員小藍', en: 'Ranger Blue', ja: 'レンジャーのアオ' },
-    team: [
-      { genome: '030000101010100301012233445566778899aabbccddeeff0011223344556677', level: 10 },
-      { genome: '010000101010100400003344556677889900aabbccddeeff1122334455667788', level: 10 },
-    ],
-    bonus: 250,
-  },
-  champion: {
-    name: { 'zh-TW': '塔主蕾娜', en: 'Tower Master Lena', ja: 'タワーマスターのレナ' },
-    team: [
-      { genome: '00a0001414141405020044556677889900aabbccddeeff112233445566778899', level: 18 },
-      { genome: '01a00014141414060001556677889900aabbccddeeff00112233445566778899', level: 18 },
-      { genome: '03a000141414140701006677889900aabbccddeeff00112233445566778899aa', level: 18 },
-    ],
-    bonus: 600,
-  },
-} as const satisfies Record<string, Trainer>
-export type TrainerId = keyof typeof TRAINERS
 
 export const TAIPEI_OFFSET_MS = 8 * 60 * 60 * 1000
 

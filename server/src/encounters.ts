@@ -4,6 +4,7 @@ import {
   MAX_MONSTERS,
   MAX_PARTY,
   RARITIES,
+  REGIONS,
   TRAINERS,
   applyQuestProgress,
   dayOf,
@@ -11,15 +12,18 @@ import {
   randomGenome,
   randomInt,
   recordFamily,
+  regionOpen,
   speciesOf,
   stageOf,
   type BattleResult,
   type BattleSource,
   type BattleState,
+  type Element,
   type Genome,
   type PlayerSave,
   type Rewards,
   type Rng,
+  type RuleId,
   type TeamInit,
 } from '@qrm/shared'
 import { GameError } from './errors.ts'
@@ -30,12 +34,17 @@ export interface Encounter {
   kind: 'wild' | 'trainer'
   foe: TeamInit
   captureBlock: BattleState['captureBlock']
+  rule: RuleId | null
 }
 
-function grassGenome(rng: Rng): Genome {
+function grassGenome(rng: Rng, element: Element | null = null): Genome {
+  const preferMain = element !== null ? rng() < 0.7 : null
   for (;;) {
     const genome = randomGenome(rng)
-    if (RARITIES.indexOf(speciesOf(genome).rarity) <= RARITIES.indexOf('rare')) return genome
+    const species = speciesOf(genome)
+    if (RARITIES.indexOf(species.rarity) > RARITIES.indexOf('rare')) continue
+    if (preferMain !== null && (species.element === element) !== preferMain) continue
+    return genome
   }
 }
 
@@ -49,13 +58,31 @@ function wild(genome: Genome, level: number): TeamInit {
 /** Decides the opponent. Reads the save but never changes it: nothing is written until the battle ends. */
 export function planEncounter(player: PlayerSave, source: BattleSource, now: number, rng: Rng): Encounter {
   if (source.type === 'grass') {
+    if (source.region !== undefined) {
+      if (!regionOpen(player, source.region)) throw new GameError('region_locked')
+      const region = REGIONS[source.region]
+      if (!region.wild) throw new GameError('bad_request')
+      const [minLv, maxLv] = region.wild
+      const foe = wild(grassGenome(rng, region.element), randomInt(rng, minLv, maxLv))
+      return { source, kind: 'wild', foe, captureBlock: storageBlock(player), rule: null }
+    }
     const foe = wild(grassGenome(rng), randomInt(rng, 2, 6))
-    return { source, kind: 'wild', foe, captureBlock: storageBlock(player) }
+    return { source, kind: 'wild', foe, captureBlock: storageBlock(player), rule: null }
   }
   if (source.type === 'trainer') {
     const trainer = TRAINERS[source.id]
+    if (trainer.region !== null && !regionOpen(player, trainer.region)) throw new GameError('region_locked')
     const members = trainer.team.map((member, index) => ({ id: `${source.id}-${index}`, ...member }))
-    return { source, kind: 'trainer', foe: { name: source.id, ai: true, members }, captureBlock: 'not_wild' }
+    const rule = 'rule' in trainer ? trainer.rule : null
+    // Higher-region trainer EXP bonus applies only on the first win so rematches cannot be farmed for 3x EXP.
+    const expScale = !player.trainersBeaten.includes(source.id) && 'expScale' in trainer ? trainer.expScale : undefined
+    return {
+      source,
+      kind: 'trainer',
+      foe: { name: source.id, ai: true, members, ...(expScale !== undefined ? { expScale } : {}) },
+      captureBlock: 'not_wild',
+      rule,
+    }
   }
 
   const known = Object.hasOwn(player.scans, source.genome) ? player.scans[source.genome] : undefined
@@ -66,7 +93,7 @@ export function planEncounter(player: PlayerSave, source: BattleSource, now: num
   const highest = Math.max(...partyOf(player).map((monster) => monster.level))
   const level = Math.min(MAX_LEVEL, Math.max(2, highest + randomInt(rng, -2, 1)))
   const captureBlock = known?.caught ? 'already_caught' : storageBlock(player)
-  return { source, kind: 'wild', foe: wild(source.genome, level), captureBlock }
+  return { source, kind: 'wild', foe: wild(source.genome, level), captureBlock, rule: null }
 }
 
 export function resultFor(state: BattleState, side: 0 | 1): BattleResult {
