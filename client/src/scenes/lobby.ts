@@ -141,7 +141,8 @@ export class LobbyScene extends BaseScene {
     const top = BOTTOM - 294
     const player = app.player
     const lead = player?.monsters[player.party[0]!]
-    if (lead) {
+    // A notice takes the monster's place: drawn over it, only a sliver would peek out.
+    if (lead && !this.notice) {
       shadowTexture(this)
       const floor = Math.round((this.cardBottom + top) / 2) + 56
       this.parts.push(this.add.image(WIDTH / 2, floor, 'shadow').setScale(3.1))
