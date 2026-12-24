@@ -1,5 +1,4 @@
 import { app } from '../app.ts'
-import { makeTiles } from '../art/tiles.ts'
 import { t } from '../i18n.ts'
 import { BaseScene, HEIGHT, WIDTH } from '../ui/base.ts'
 import { loading } from '../ui/screen.ts'
@@ -12,7 +11,6 @@ export class BootScene extends BaseScene {
   }
 
   async create() {
-    makeTiles(this)
     this.scene.launch('overlay')
     const stop = loading(this)
     try {

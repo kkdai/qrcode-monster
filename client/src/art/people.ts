@@ -75,6 +75,10 @@ export const LOOKS = {
   champion: { H: '#7a3aa8', T: '#38304a', C: '#f5c542', P: '#2a2038', B: '#181028' },
   villager: { H: '#8a5030', T: '#d8a040', C: '#7a4a90', P: '#5a6a48', B: '#3a2a20' },
   child: { H: '#303858', T: '#70c8a0', C: '#f08060', P: '#4868a0', B: '#2a2038' },
+  vendor: { H: '#2c1e2e', T: '#d84a3a', C: '#ffd24a', P: '#3c3448', B: '#201828' },
+  chief: { H: '#422030', T: '#8c2848', C: '#f5c542', P: '#282038', B: '#1a1024' },
+  sailor: { H: '#4a3828', T: '#2f6ea8', C: '#ffffff', P: '#243c5e', B: '#1e2430' },
+  captain: { H: '#d0d6e4', T: '#1e3a66', C: '#f5c542', P: '#1b2840', B: '#141824' },
 } as const
 
 export type LookId = keyof typeof LOOKS

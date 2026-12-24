@@ -1,4 +1,4 @@
-import type { BattleKind } from '@qrm/shared'
+import type { BattleKind, RegionId } from '@qrm/shared'
 import { blob, canvasTexture, rect } from '../art/pixel.ts'
 import { HEIGHT, type BaseScene } from '../ui/base.ts'
 import { LAYOUTS } from './battle-actor.ts'
@@ -9,14 +9,67 @@ const SKIES: Record<BattleKind, [string, string, string, string]> = {
   pvp: ['#4a3a8a', '#a888d8', '#6a5a9a', '#54467e'],
 }
 
-/** Sky, hills and two platforms, painted at half resolution. */
-export function arena(scene: BaseScene, kind: BattleKind) {
-  const [top, low, ground, shade] = SKIES[kind]
+/** Sky, hills and two platforms, painted at half resolution and themed by region when applicable. */
+export function arena(scene: BaseScene, kind: BattleKind, region: RegionId | null = null) {
+  const theme = kind === 'pvp' ? 'pvp' : region === 'market' ? 'market' : region === 'harbor' ? 'harbor' : kind
   // Painted around the two sprites, so the ground follows them on taller screens.
   const h = Math.ceil(HEIGHT / 2)
   const [foe, you] = [LAYOUTS.foe.sprite.y / 2, LAYOUTS.you.sprite.y / 2]
   const horizon = foe - 14
-  const key = canvasTexture(scene, `arena:${kind}`, 180, h, (ctx) => {
+  const key = canvasTexture(scene, `arena:${theme}`, 180, h, (ctx) => {
+    if (theme === 'market') {
+      const sky = ctx.createLinearGradient(0, 0, 0, horizon + 6)
+      sky.addColorStop(0, '#2a1844')
+      sky.addColorStop(0.65, '#7c3664')
+      sky.addColorStop(1, '#e87854')
+      ctx.fillStyle = sky
+      ctx.fillRect(0, 0, 180, horizon + 6)
+      // Distant night-market rooflines and warm hanging lanterns.
+      rect(ctx, '#241432', 0, horizon - 14, 48, 16)
+      rect(ctx, '#2c183c', 56, horizon - 18, 62, 20)
+      rect(ctx, '#241432', 128, horizon - 12, 52, 14)
+      for (let x = 10; x < 175; x += 22) {
+        rect(ctx, '#ff6848', x, horizon - 20 + (x % 3), 5, 6)
+        rect(ctx, '#fff0a8', x + 1, horizon - 19 + (x % 3), 3, 4)
+      }
+      rect(ctx, '#4e3b56', 0, horizon, 180, h - horizon)
+      for (let y = horizon + 5; y < h; y += 8) {
+        rect(ctx, '#3a2a42', 0, y, 180, 1)
+        for (let x = (y * 5) % 18; x < 180; x += 18) rect(ctx, '#665070', x, y + 2, 7, 2)
+      }
+      for (const [x, y, rx] of [[130, foe + 1, 46], [50, you + 1, 62]] as const) {
+        blob(ctx, 'rgba(0,0,0,0.28)', x, y + 3, rx, rx * 0.24)
+        blob(ctx, '#886878', x, y, rx, rx * 0.22)
+        blob(ctx, '#b8949e', x, y - 2, rx - 6, rx * 0.16)
+      }
+      return
+    }
+
+    if (theme === 'harbor') {
+      const sky = ctx.createLinearGradient(0, 0, 0, horizon + 6)
+      sky.addColorStop(0, '#4488cc')
+      sky.addColorStop(1, '#c8ecff')
+      ctx.fillStyle = sky
+      ctx.fillRect(0, 0, 180, horizon + 6)
+      for (const [x, y, r] of [[34, 24, 11], [48, 26, 9], [122, 18, 10]] as const) blob(ctx, 'rgba(255,255,255,0.85)', x, y + (horizon - 104) / 2, r, r * 0.5)
+      // Distant sea band and lighthouse silhouette.
+      rect(ctx, '#2f72b4', 0, horizon - 12, 180, 14)
+      for (let x = 8; x < 170; x += 26) rect(ctx, '#9ad8ff', x, horizon - 7, 10, 1)
+      rect(ctx, '#e8e4dc', 148, horizon - 30, 8, 20)
+      rect(ctx, '#d9485b', 148, horizon - 26, 8, 4)
+      rect(ctx, '#ffd850', 150, horizon - 34, 4, 4)
+      // Harbor timber pier floor.
+      rect(ctx, '#866a50', 0, horizon, 180, h - horizon)
+      for (let y = horizon + 6; y < h; y += 8) rect(ctx, '#68503c', 0, y, 180, 1)
+      for (const [x, y, rx] of [[130, foe + 1, 46], [50, you + 1, 62]] as const) {
+        blob(ctx, 'rgba(0,0,0,0.22)', x, y + 3, rx, rx * 0.24)
+        blob(ctx, '#b89a78', x, y, rx, rx * 0.22)
+        blob(ctx, '#d4b894', x, y - 2, rx - 6, rx * 0.16)
+      }
+      return
+    }
+
+    const [top, low, ground, shade] = SKIES[kind]
     const sky = ctx.createLinearGradient(0, 0, 0, horizon + 6)
     sky.addColorStop(0, top)
     sky.addColorStop(1, low)

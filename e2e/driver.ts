@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Browser, Page } from 'playwright'
-import { MAP, NPCS, SOLID } from '../client/src/art/map.ts'
+import { MAPS, isTileWalkable, type MapId } from '../client/src/art/map.ts'
 
 export const SCREENSHOTS = fileURLToPath(new URL('screenshots', import.meta.url))
 
@@ -61,7 +61,9 @@ export class Game {
   ids = async () => (await this.targets()).map((target) => target.id)
   texts = () => this.page.evaluate(() => window.qrm?.texts() ?? [])
   /** Waits for wording that is on screen. */
-  sees = (pattern: RegExp, ms?: number) => this.until(`text ${pattern}`, async () => (await this.texts()).find((text) => pattern.test(text)), ms)
+  /** Wrapping can split a CJK phrase across lines, so the joined text counts too. */
+  sees = (pattern: RegExp, ms?: number) =>
+    this.until(`text ${pattern}`, async () => (await this.texts()).find((text) => pattern.test(text) || pattern.test(text.replaceAll('\n', ''))), ms)
   waitOnline = () => this.until('link online', async () => (await this.linkState()) === 'online')
 
   async shot(name: string) {
@@ -116,7 +118,7 @@ export class Game {
   }
 
   position = () =>
-    this.page.evaluate(() => JSON.parse(localStorage.getItem('qrm.position') ?? '{"x":10,"y":11,"facing":"down"}') as { x: number; y: number; facing: string })
+    this.page.evaluate(() => JSON.parse(localStorage.getItem('qrm.position') ?? '{"map":"town","x":10,"y":11,"facing":"down"}') as { map?: MapId; x: number; y: number; facing: string })
 
   /** One tile in a direction, by d-pad on touch screens and arrow keys otherwise. */
   async step(direction: 'up' | 'down' | 'left' | 'right') {
@@ -125,11 +127,12 @@ export class Game {
     await this.page.waitForTimeout(150)
   }
 
-  /** Walks the shortest route over the town map, avoiding tall grass. */
-  async walkTo(x: number, y: number) {
+  /** Walks the shortest route over the current map, avoiding encounter tiles unless `allowEncounter` is set. */
+  async walkTo(x: number, y: number, options: { allowEncounter?: boolean; marketPuzzle?: boolean; harborTide?: number } = {}) {
     const from = await this.position()
+    const map = MAPS[from.map ?? 'town'] ?? MAPS.town
     const open = (cx: number, cy: number) =>
-      MAP[cy]?.[cx] !== undefined && !SOLID.has(MAP[cy]![cx]!) && MAP[cy]![cx] !== '"' && !NPCS.some((n) => n.x === cx && n.y === cy)
+      isTileWalkable(map, cx, cy, options) && (options.allowEncounter || map.grid[cy]?.[cx] !== map.encounterTile)
     const steps = [['up', 0, -1], ['down', 0, 1], ['left', -1, 0], ['right', 1, 0]] as const
     const queue: Array<{ x: number; y: number; path: Array<'up' | 'down' | 'left' | 'right'> }> = [{ x: from.x, y: from.y, path: [] }]
     const seen = new Set([`${from.x},${from.y}`])
