@@ -1,6 +1,7 @@
 import type Phaser from 'phaser'
 import {
   LANGUAGES,
+  TRAINERS,
   type BackupResponse,
   type BattleSource,
   type CreatePlayerResponse,
@@ -9,6 +10,7 @@ import {
   type Language,
   type PlayerResponse,
   type PublicPlayer,
+  type RegionId,
   type RestoreResponse,
   type ServerMessage,
   type StarterId,
@@ -77,6 +79,8 @@ class App {
   private link: Link | null = null
   /** Set while a battle is being requested or played. */
   inBattle = false
+  /** Region of the active battle, used to theme the battle arena background. */
+  battleRegion: RegionId | null = null
   private pendingStart: { done: () => void; fail: (code: ErrorCode | 'network') => void } | null = null
   /** Shown by the town the next time it opens. */
   notice: Notice | null = null
@@ -264,6 +268,7 @@ class App {
   /** Resolves once the server has opened the battle; its first state is then queued. */
   startBattle(source: BattleSource): Promise<void> {
     if (this.inBattle) return Promise.reject(new ApiError('busy'))
+    this.battleRegion = source.type === 'grass' ? (source.region ?? null) : source.type === 'trainer' ? TRAINERS[source.id].region : null
     this.battle.clear()
     return new Promise((done, fail) => {
       this.pendingStart = {

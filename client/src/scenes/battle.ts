@@ -1,5 +1,6 @@
-import { moveOf, type Action, type BattleEvent, type BattleView, type Element, type RuleId, type Side } from '@qrm/shared'
+import { moveOf, type Action, type BattleEvent, type BattleView, type Element, type RegionId, type RuleId, type Side } from '@qrm/shared'
 import { app, type BattleMessage } from '../app.ts'
+import { CLINIC_DOOR } from '../art/map.ts'
 import { sound } from '../audio.ts'
 import { errorText, t, trainerName } from '../i18n.ts'
 import { BaseScene, SAFE } from '../ui/base.ts'
@@ -61,7 +62,9 @@ export class BattleScene extends BaseScene {
   }
 
   private build(view: BattleView) {
-    arena(this, view.kind)
+    const inferred: RegionId | null =
+      app.battleRegion ?? (view.rule === 'hearth' ? 'market' : view.rule === 'fog' ? 'harbor' : null)
+    arena(this, view.kind, inferred)
     this.foe = new Actor(this, 'foe')
     this.you = new Actor(this, 'you')
     this.dots = this.add.graphics()
@@ -143,8 +146,11 @@ export class BattleScene extends BaseScene {
         if (kind === 'pvp') return showMatchResults(this, message.result, message.rewards, message.player)
         await showResults(this, message.result, message.rewards, message.player, (text) => this.tell(text))
         if (run !== this.run || !this.scene.isActive()) return
-        // A lost party wakes up at the clinic.
-        if (message.rewards.whiteout !== null) localStorage.removeItem('qrm.position')
+        // A lost party always wakes up outside the town clinic.
+        if (message.rewards.whiteout !== null) {
+          localStorage.setItem('qrm.position', JSON.stringify({ map: 'town', x: CLINIC_DOOR.x, y: CLINIC_DOOR.y, facing: 'down' }))
+        }
+        app.battleRegion = null
         return goTo(this, 'town')
       }
       case 'rejected':
