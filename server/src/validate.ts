@@ -1,6 +1,10 @@
 import {
+  GEARS,
   ITEM_PRICES,
+  LOADOUT_SIZE,
+  MAX_BATCH_RELEASE,
   MOVES,
+  PRESET_COUNT,
   REGIONS,
   STARTERS,
   TRAINERS,
@@ -9,6 +13,7 @@ import {
   type BattleSource,
   type ClientMessage,
   type CreatePlayerRequest,
+  type GearId,
   type ItemId,
   type MoveId,
   type RegionId,
@@ -58,6 +63,23 @@ export function parsePurchase(body: unknown): { item: ItemId; qty: number } {
   return { item: keyOf(ITEM_PRICES, item), qty: integer(qty, 1, 99) }
 }
 
+export function parseCraft(body: unknown): { gear: GearId; owned: number } {
+  const { gear, owned } = fields(body)
+  return { gear: keyOf(GEARS, gear), owned: integer(owned, 0, 1_000_000) }
+}
+
+/** Null takes the gear off. */
+export function parseEquip(body: unknown): GearId | null {
+  const { gear } = fields(body)
+  return gear === null ? null : keyOf(GEARS, gear)
+}
+
+export function parseMoves(body: unknown): MoveId[] {
+  const { moves } = fields(body)
+  if (!Array.isArray(moves) || moves.length !== LOADOUT_SIZE) throw new GameError('bad_request')
+  return moves.map((move) => keyOf(MOVES, move) as MoveId)
+}
+
 export function parseParty(body: unknown): string[] {
   const { ids } = fields(body)
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > 3) throw new GameError('invalid_party')
@@ -68,6 +90,40 @@ export function parseParty(body: unknown): string[] {
 export function parseNickname(body: unknown): string | null {
   const { nickname } = fields(body)
   return nickname === '' ? null : displayName(nickname)
+}
+
+export function parseLock(body: unknown): boolean {
+  const { locked } = fields(body)
+  if (typeof locked !== 'boolean') throw new GameError('bad_request')
+  return locked
+}
+
+export function parseBatchRelease(body: unknown): string[] {
+  const { ids } = fields(body)
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_BATCH_RELEASE) throw new GameError('bad_request')
+  const parsed = ids.map((id) => text(id, 64))
+  if (new Set(parsed).size !== parsed.length) throw new GameError('bad_request')
+  return parsed
+}
+
+export function parsePresetSlot(raw: string): number {
+  if (!/^\d+$/.test(raw)) throw new GameError('bad_request')
+  const slot = Number(raw)
+  if (!Number.isInteger(slot) || slot < 0 || slot >= PRESET_COUNT) throw new GameError('bad_request')
+  return slot
+}
+
+/** An empty string resets the preset name to the default label. */
+export function parsePresetName(body: unknown): string {
+  const { name } = fields(body)
+  return name === '' ? '' : displayName(name)
+}
+
+export function parsePresetSave(body: unknown): { name?: string } {
+  if (body === undefined) return {}
+  const { name } = fields(body)
+  if (name === undefined) return {}
+  return { name: name === '' ? '' : displayName(name) }
 }
 
 const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/

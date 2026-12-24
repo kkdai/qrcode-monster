@@ -1,5 +1,5 @@
 import type { Localized } from './family.ts'
-import type { Element } from './species.ts'
+import { ELEMENTS, type Element } from './species.ts'
 
 export const GEAR_IDS = [
   'stickyNote',
@@ -75,4 +75,19 @@ export const GEARS: Record<GearId, Gear> = {
     description: n('倒下時讓對手灼燒 1 回合。', 'Fainting burns the foe 1 turn.', '倒れると相手を1ターンやけど。'),
     cost: { fire: 15, water: 15 },
   },
+}
+
+/** Every copy the player has, in the bag or worn. Only crafting ever raises it. */
+export function gearOwned(
+  player: { gear: Partial<Record<GearId, number>>; monsters: Record<string, { gear?: GearId }> },
+  gear: GearId,
+): number {
+  return (player.gear[gear] ?? 0) + Object.values(player.monsters).filter((monster) => monster.gear === gear).length
+}
+
+/** The shards still missing to craft one, or null when the player can pay. */
+export function gearShortfall(shards: Record<Element, number>, gear: GearId): Partial<Record<Element, number>> | null {
+  const { cost } = GEARS[gear]
+  const missing = ELEMENTS.filter((element) => (cost[element] ?? 0) > shards[element])
+  return missing.length === 0 ? null : Object.fromEntries(missing.map((element) => [element, cost[element]! - shards[element]]))
 }

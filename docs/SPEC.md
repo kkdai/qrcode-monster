@@ -67,11 +67,15 @@ v1 的 React client 與 JS server 全部移除，不保留相容層，也不搬�
 
 ```ts
 type Genome = string            // 64 個小寫 hex
-interface MonsterSave { id: string; genome: Genome; level: number; exp: number; hp: number; nickname?: string; caughtAt: number; gear?: GearId; moves?: MoveId[] }
+interface MonsterSave { id: string; genome: Genome; level: number; exp: number; hp: number; nickname?: string; locked?: boolean; caughtAt: number; gear?: GearId; moves?: MoveId[] }
+interface PartyPreset { name: string; ids: string[] }
 interface PlayerSave {
   id: string; tokenHash: string; backupHash?: string; name: string; coins: number
   items: { potion: number; potionBig: number; tonic: number; capsule: number; capsulePlus: number }
+  shards: Record<Element, number>         // 放生獲得的各屬性像素碎片，用來製作裝備
+  gear: Partial<Record<GearId, number>>   // 背包裡沒人穿的裝備
   party: string[]                         // 1 到 3 隻，首位先上場
+  presets: PartyPreset[]                  // 3 組可命名的隊伍組合
   monsters: Record<string, MonsterSave>   // 上限 120
   scans: Record<Genome, { caught: boolean; lastDay: string }>
   families: Record<FamilyKey, Stage>      // 收服過的家族與最高進化階段（如 fire-0）
@@ -123,7 +127,8 @@ interface PlayerSave {
 - `maxHp = floor(baseHp × level / 25) + level + 10`，其他能力 `floor(base × level / 25) + 5`。
 - 進化：Lv.10 第二階，Lv.25 第三階。外觀變大變複雜，名稱改變，保留原本的部件特徵與配色。
 - 招式：Lv.1 有撞擊與屬性基本招，Lv.6 與 Lv.14 各學一招，所以最多 4 招。每個屬性另有 3 個進階招式，由 genome 決定學其中哪 2 個與順序。
-- Lv.35 學會第五招（原本沒學到的那個進階招式）。出戰固定 4 招，可從已學的 5 招自選（`MonsterSave.moves`，`shared/moves.ts` 的 `isLoadout` 驗證），必須包含撞擊（消耗 0，保證永遠有招可用）；未選或選擇失效時等於原本的 4 招。戰鬥中不可更換。重選免費：選招是拿來嘗試搭配的，碎片留給製作裝備。
+- Lv.35 學會第五招（原本沒學到的那個進階招式）。出戰固定 4 招，可從已學的 5 招自選（`MonsterSave.moves`，`shared/moves.ts` 的 `isLoadout` 驗證），必須包含撞擊（消耗 0，保證永遠有招可用）；未選或選擇失效時等於原本的 4 招。戰鬥中不可更換。重選免費：選招是拿來嘗試搭配的，碎片留給製作裝備。升到 Lv.35 時結算畫面詢問是否現在選招。
+- Lv.50 播放滿級演出；稱號「滿格大師」由等級推導，詳細頁、隊伍卡與分享圖加金框。
 - 擊敗對手得到 `floor(12 + 敵方等級 × 9 × 稀有度倍率 × 類型倍率)` 經驗。稀有度倍率 1/1.2/1.5/2，類型倍率野生 1、訓練家 1.5。
 - 前期加速：小鎮草叢與夜市街野怪經驗 ×2（每場）；首勝倍率為送報生阿哲、巡山員小藍 ×3，夜市街三位訓練家 ×2.5。
 - 出戰者得全額，隊伍其他存活成員得 50%。PvP 不給經驗，避免洗級。
@@ -155,7 +160,11 @@ Lv.20 覺醒，由 `genome` 第 31 byte（其他推導都沒用到）`% 12` 決�
 
 ### 裝備
 
-每隻一格（`MonsterSave.gear`），資料表與碎片成本在 `shared/gear.ts`，效果掛在 `shared/effects.ts`。製作、背包與裝卸畫面尚未實作。
+每隻一格（`MonsterSave.gear`），資料表與碎片成本在 `shared/gear.ts`，效果掛在 `shared/effects.ts`。
+
+- 製作：扣碎片與給裝備在同一次 `store.update`。請求帶 `owned`（背包加身上的總數，只有製作會讓它增加），因此重送不重複扣。
+- 裝卸：換下的裝備回背包；放生（單隻與批次）自動回收。製作、裝卸、選招在戰鬥中回 `in_battle`。
+- 畫面：怪獸詳細頁「裝備・招式」進入裝備頁或選招；倉庫點碎片列進入製作頁（10 種、成本、持有數、差額）。
 
 | 裝備 | 效果 | 碎片 |
 |---|---|---|
@@ -200,7 +209,8 @@ Lv.20 覺醒，由 `genome` 第 31 byte（其他推導都沒用到）`% 12` 決�
 
 - **每日委託**：每天依玩家 ID 與台北日期決定 3 個不重複委託（掃描新 QR 2 次、收服 1 隻、贏 3 場、打贏訓練家 1 場、升級 1 次／滿級勝場亦算、剋制屬性招式命中 5 次）。進度於戰鬥結算（含 PvP 勝場與剋制命中）同一次 `store.update` 更新，台北午夜重置。完成每項自動給 60 金幣，三項全完成再給 150 金幣與 2 封印框，結果放進 `Rewards`。
 - **家族圖鑑**：記錄收服過的 64 個家族與最高進化階段（`families`）；里程碑為 8／16／32／48／64 個家族，依序給予 200+2／400+4／800+6／1200+8／2000+10（金幣+封印框）與稱號（由收集數推導，不存檔），透過 `POST /api/dex/claim` 一次領取。
-- **存檔升級**：FileStore 與 FirestoreStore 讀取存檔時皆經由純函式 `upgradeSave` 補齊舊存檔缺少的欄位。
+- **存檔升級**：FileStore 與 FirestoreStore 讀取存檔時皆經由純函式 `upgradeSave` 補齊舊存檔缺少的欄位（含 `shards`、`presets`、`gear`，以及 `MonsterSave` 的 `locked`、`gear`、`moves` 壞值修正）。
+- **鎖定、像素碎片與隊伍組合**：怪獸可切換鎖定（`MonsterSave.locked`）；鎖定、在隊伍中或任何已儲存組合中的怪獸不可放生（伺服器回 `monster_locked`／`in_party`／`in_preset`／`last_monster`）。放生在同一次 `store.update` 內依稀有度（common 1／rare 3／epic 8／legendary 20）與每 10 級 +1 發放對應屬性碎片（重送不重複給），圖鑑紀錄不變；史詩與傳說放生需二次確認；支援最多 20 隻原子批次放生；碎片用於製作裝備。提供 3 組可命名、儲存、清空與一鍵套用的隊伍組合，套用時自動略過不存在成員（全遺失回 `preset_empty`），戰鬥中禁止切換，PvP 使用目前隊伍。
 - **匿名每日統計**：伺服器以台北日期累加純數字彙總（`newPlayers`、`activePlayers`、`returnedNextDay`、`battles`、`scans`、`catches`、`questsAllDone`、`pvpMatches`、`backups`、`restores`，不含任何識別資料），每 60 秒（及超過間隔後的活動與關機時）批次寫入 Store（FileStore 存 `stats/{day}.json`、Firestore 用 `FieldValue.increment` 寫 `stats/{day}`）。不開公開 API，透過 `npm run stats` 查看最近 14 天表格與隔日回訪率。
 
 ### 區域、守護者規則與進階道具
@@ -228,11 +238,12 @@ Lv.20 覺醒，由 `genome` 第 31 byte（其他推導都沒用到）`% 12` 決�
 | Backup | 備份卡說明與警語、產生含 QR（`#backup=`）的 PNG 卡片、分享或下載與長按儲存 |
 | Scan | 相機預覽加動態定位框、選擇圖片、手動輸入文字、範例 QR（自動辨識備份卡並進入還原流程） |
 | Battle | 敵右上、我左下、雙方血條、我方能量、訊息框、2×2 指令選單、招式選單顯示屬性、威力、能量與剋制提示 |
-| Party | 隊伍 3 格與倉庫，查看詳細（含特性；未滿 20 級顯示「Lv.20 覺醒」與名稱）、換位、命名、放生（要確認，至少保留 1 隻）、分享 1080×1350 怪獸卡 PNG（收服／進化後亦提供一次點擊可略過的分享選擇；圖上 QR 僅指向遊戲首頁，不含原始 QR 或 genome） |
+| Party | 隊伍 3 格與倉庫預覽，查看詳細（含特性名稱與說明，未滿 20 級顯示「Lv.20 覺醒」預告）、鎖定、換位、命名、放生（顯示碎片與限制；史詩／傳說二次確認）、分享 1080×1350 怪獸卡 PNG（收服／進化後亦提供一次點擊可略過的分享選擇；圖上 QR 僅指向遊戲首頁，不含原始 QR 或 genome），並可進入「隊伍組合」（3 組命名／儲存／清空／一鍵套用）與「倉庫管理」（屬性／稀有度／未鎖定篩選、排序、120 隻流暢捲動、像素碎片條、詳細頁特性預覽與最多 20 隻批次放生）。舊玩家進地圖時分次說明特性與裝備（每次進地圖最多一則，只記在本機） |
 | Dex | 「家族」（預設，四屬性 64 格、三階段詳細、稱號與里程碑領獎）與「QR 紀錄」雙分頁 |
 | Quests | 三張每日委託卡、進度條、全完成獎勵與台北午夜倒數 |
 | Shop | 商品、持有數、金幣 |
-| Lobby | 建立房間（顯示 5 碼房號）、輸入房號、快速配對、等待動畫 |
+| Gear | 一頁 4 件、共 10 件裝備：效果、成本、差額、持有數；有指定怪獸時可裝上與拆下 |
+| Lobby | 建立房間（顯示 5 碼房號）、輸入房號、快速配對、等待動畫；說明 Lv.25、特性有效、裝備與第五招無效 |
 
 ### 遊戲感最低標準
 
@@ -263,7 +274,9 @@ REST（除建立外需 `Authorization: Bearer <id>.<secret>`）：
 | POST | `/api/backup` | 產生一次性備份碼（取代舊碼），回傳 `{card, player}` |
 | POST | `/api/restore` `{card, secret}` | 免登入以備份碼換發新 token 並踢除舊連線（同 `secret` 可安全重送；每 IP 獨立限速） |
 | POST | `/api/heal`、`/api/shop` `{item, qty}`、`/api/party` `{ids}` | 小鎮操作 |
-| POST | `/api/monsters/:id/nickname`、`/api/monsters/:id/release` | 怪獸管理 |
+| POST | `/api/monsters/:id/nickname`、`/api/monsters/:id/lock`、`/api/monsters/:id/release`、`/api/monsters/release` | 怪獸命名、鎖定切換、單隻／批次放生（最多 20 隻，原子發放屬性碎片） |
+| POST | `/api/gear/craft` `{gear, owned}`、`/api/monsters/:id/gear` `{gear}`（`null` 為拆下）、`/api/monsters/:id/moves` `{moves}` | 製作裝備、裝上或拆下、選 4 招（戰鬥中回 409） |
+| POST | `/api/presets/:slot/save`、`/api/presets/:slot/rename`、`/api/presets/:slot/clear`、`/api/presets/:slot/apply` | 3 組隊伍組合管理與套用（戰鬥中回 409） |
 | POST | `/api/dex/claim` | 領取所有已達成而未領的家族圖鑑里程碑 |
 
 WebSocket `/ws`：

@@ -34,10 +34,11 @@ export class LobbyScene extends BaseScene {
       app.lobby = { waiting: null, offered: false }
       goTo(this, 'town')
     })
-    panel(this, 8, SAFE.top + 68, WIDTH - 16, 76)
+    panel(this, 8, SAFE.top + 68, WIDTH - 16, 96)
     const record = app.player?.pvp
     label(this, WIDTH / 2, SAFE.top + 78, t('record', { w: record?.wins ?? 0, l: record?.losses ?? 0 }), { size: 18, align: 'center' })
     label(this, WIDTH / 2, SAFE.top + 112, t('lobbyHint'), { size: 12, color: 0x5a5078, align: 'center', wrap: WIDTH - 32 })
+    label(this, WIDTH / 2, SAFE.top + 134, t('pvpRuleNote'), { size: 14, color: 0x5a5078, align: 'center' })
     app.onLobby = (problem) => this.changed(problem)
     this.onShutdown(() => (app.onLobby = () => {}))
     this.draw()
@@ -80,7 +81,7 @@ export class LobbyScene extends BaseScene {
     const lead = player?.monsters[player.party[0]!]
     if (lead) {
       shadowTexture(this)
-      const floor = Math.round((SAFE.top + 144 + top) / 2) + 66
+      const floor = Math.round((SAFE.top + 164 + top) / 2) + 66
       this.parts.push(this.add.image(WIDTH / 2, floor, 'shadow').setScale(3.3))
       this.parts.push(monsterImage(this, WIDTH / 2, floor, lead.genome, lead.level, 3))
     }

@@ -99,6 +99,8 @@ export async function adventurer({ dataDir, open }: Scenario) {
     page,
     errors,
     restart,
+    /** Rewrites the save on disk. */
+    edit,
     setParty: (level: number, hp?: number) =>
       edit((stored) => {
         for (const member of stored.party) {
@@ -119,7 +121,7 @@ export async function adventurer({ dataDir, open }: Scenario) {
       })
       // A seeded save has had the traits explanation, or it would stand in front of everything.
       const world = { storiesSeen: [] as string[], ...from.world }
-      world.storiesSeen = [...world.storiesSeen, 'traitsIntro']
+      world.storiesSeen = [...world.storiesSeen, 'traitsIntro', 'gearIntro']
       await page.evaluate(([player, seeded]) => localStorage.setItem('qrm.world', JSON.stringify({ [player!]: JSON.parse(seeded!) })), [id, JSON.stringify(world)])
       await restart(from.position)
       await game.waitFor('scan')
