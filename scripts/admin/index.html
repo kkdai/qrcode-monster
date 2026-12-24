@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>活動管理</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <p id="mode" role="status">讀取中…</p>
+      <nav aria-label="分頁">
+        <button type="button" data-tab="events" aria-current="page">活動</button>
+        <button type="button" data-tab="routes">路線</button>
+        <button type="button" data-tab="log">操作紀錄</button>
+      </nav>
+    </header>
+    <p id="message" role="alert" hidden></p>
+    <main id="main" tabindex="-1"></main>
+    <div id="print-area"></div>
+    <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

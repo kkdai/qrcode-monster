@@ -60,6 +60,20 @@ export interface CardReport {
   createdAt: number
 }
 
+/** One organizer action. Never holds keys or tokens. */
+export interface AdminLogEntry {
+  time: number
+  action: 'create-event' | 'update-event' | 'extend-event' | 'disable-event' | 'create-route' | 'export-qr'
+  targetId: string
+}
+
+/** Only the local admin tool writes and reads this; the game server never does. */
+export interface AdminLogStore {
+  addAdminLog(entry: AdminLogEntry): Promise<void>
+  /** Newest first. */
+  listAdminLog(limit: number): Promise<AdminLogEntry[]>
+}
+
 export interface Store {
   create(player: PlayerSave): Promise<void>
   get(id: string): Promise<PlayerSave | null>

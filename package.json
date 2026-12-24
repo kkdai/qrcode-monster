@@ -20,6 +20,7 @@
     "reports": "node scripts/reports.ts",
     "event": "node scripts/event.ts",
     "sim": "node scripts/sim.ts",
+    "admin": "node scripts/admin.ts",
     "about:qr": "node scripts/about-qr.ts",
     "about:og": "node scripts/about-og.ts",
     "e2e": "npm run build && node e2e/run.ts"

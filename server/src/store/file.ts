@@ -13,6 +13,8 @@ import {
   normalizeRaidRecord,
   normalizeStats,
   serializeRaidRecord,
+  type AdminLogEntry,
+  type AdminLogStore,
   type CardReport,
   type DailyStats,
   type StatsDelta,
@@ -21,7 +23,7 @@ import {
 
 type DataFolder = 'events' | 'event-stats' | 'routes' | 'route-stats'
 
-export class FileStore implements Store {
+export class FileStore implements Store, AdminLogStore {
   private readonly dir: string
   private readonly queues = new Map<string, Promise<unknown>>()
 
@@ -192,6 +194,25 @@ export class FileStore implements Store {
       }
     }
     return reports
+  }
+
+  async addAdminLog(entry: AdminLogEntry): Promise<void> {
+    const dir = join(this.dir, 'admin-log')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, `${String(entry.time).padStart(15, '0')}-${randomUUID()}.json`), JSON.stringify(entry), { flag: 'wx' })
+  }
+
+  async listAdminLog(limit: number): Promise<AdminLogEntry[]> {
+    const dir = join(this.dir, 'admin-log')
+    let names: string[]
+    try {
+      names = await readdir(dir)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
+    }
+    const newest = names.filter((name) => name.endsWith('.json')).sort().reverse().slice(0, limit)
+    return Promise.all(newest.map(async (name) => JSON.parse(await readFile(join(dir, name), 'utf8')) as AdminLogEntry))
   }
 
   private eventPath(folder: DataFolder, eventId: string) {

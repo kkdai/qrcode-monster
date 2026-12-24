@@ -10,13 +10,15 @@ import {
   normalizeRaidRecord,
   normalizeStats,
   serializeRaidRecord,
+  type AdminLogEntry,
+  type AdminLogStore,
   type CardReport,
   type DailyStats,
   type StatsDelta,
   type Store,
 } from './types.ts'
 
-export class FirestoreStore implements Store {
+export class FirestoreStore implements Store, AdminLogStore {
   private readonly db: Firestore
 
   constructor(db: Firestore) {
@@ -101,6 +103,15 @@ export class FirestoreStore implements Store {
   async listReports(): Promise<CardReport[]> {
     const snapshot = await this.db.collection('reports').get()
     return snapshot.docs.map((doc) => doc.data() as CardReport)
+  }
+
+  async addAdminLog(entry: AdminLogEntry): Promise<void> {
+    await this.db.collection('adminLog').add(entry)
+  }
+
+  async listAdminLog(limit: number): Promise<AdminLogEntry[]> {
+    const snapshot = await this.db.collection('adminLog').orderBy('time', 'desc').limit(limit).get()
+    return snapshot.docs.map((doc) => doc.data() as AdminLogEntry)
   }
 
   async getEvent(eventId: string): Promise<GameEvent | null> {

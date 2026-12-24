@@ -232,12 +232,19 @@ Lv.20 覺醒，由 `genome` 第 31 byte（其他推導都沒用到）`% 12` 決�
 - **次數＝可收服幾隻**：只有收服成功扣次數，在結算時檢查並扣，兩台裝置不會超過。逃走、斷線什麼都不記；打完但沒收服記一次失手。累計 3 次失手後，下一次收服球必定成功，沒有球就借一顆（沒用掉會收回）。每人每小時最多開 30 場（`EVENT_START_PER_HOUR`）。
 - 拒絕原因：`event_invalid`、`event_expired`、`event_not_started`、`event_ended`、`event_disabled`、`event_used_up`（另有 `storage_full`、`party_fainted`、`rate_limited`）。
 - 輪替 QR 每 30 秒一個時段，接受前後各一個時段。
-- 進度存在玩家存檔 `events`（最多 20 筆，結束的活動在下次開打時清掉），不回傳客戶端。活動只記總數（掃描人次、參加人數、收服數），沒有玩家名單。
+- 進度存在玩家存檔 `events`（最多 20 筆，結束超過 30 天的在下次開打時清掉，讓延長活動不會重算次數），不回傳客戶端。活動只記總數（掃描人次、參加人數、收服數），沒有玩家名單。
 - 金鑰：伺服器只要公鑰 `EVENT_PUBLIC_KEYS="kid:公鑰,kid:公鑰:off"`（`:off` 停用），沒設定時遊戲照常、活動 QR 一律不正確。私鑰只有發行工具從 `EVENT_SIGNING_KEY` 讀，放 Secret Manager，不進 repo、不上伺服器。
 - 活動頁列出可能遇到的家族剪影（收服過的顯示彩色）；不能玩時顯示空狀態圖與返回鍵。
 - 發行工具 `npm run event -- keygen|create|list|disable|qr`，預設用本機 FileStore，加 `--project` 才碰 Firestore。`qr` 產生可列印的 SVG／PNG；輪替活動則持續更新 `live.html` 給現場螢幕。
 
 **威脅模型**：簽章防偽造與竄改（不能自己做活動 QR、改 eventId 或時段）。它**不**防拍照轉傳：靜態 QR 的照片任何人、任何地點都能用；輪替 QR 只把可用時間縮到約一分鐘，拿到照片的人可在一分鐘內換到 10 分鐘的 pass，pass 也沒有綁定玩家。防線是每人收服上限、活動期間與停用開關。私鑰外洩時停用該 kid 並換新鑰匙。
+
+### 活動管理頁（只在本機開）
+
+- `npm run admin` 在操作者電腦啟動，只聽 127.0.0.1；遊戲伺服器沒有任何管理 API。預設用本機 FileStore，`--project` 才用操作者自己的 Google Cloud 權限讀寫 Firestore（此時 `--origin` 必填），畫面頂端標示「線上」，每次改動都要再確認（API 要帶專案名稱）。
+- 一次性 token 放在網址 `#` 後，每個 API 請求以 `Authorization` 帶上；檢查 `Host`、`Origin`，不開 CORS。私鑰從 `--key` 檔案或 `EVENT_SIGNING_KEY` 讀，只留在本機程序。
+- 只顯示活動與路線的總數。管理端用到的 Store 型別不含任何玩家存檔操作。
+- 已開始的活動只能停用或延長（結束 30 天內）。操作紀錄（時間、動作、對象 ID）附加寫入 `admin-log/`（Firestore `adminLog`），頁面顯示最近 100 筆。
 
 ### 集章路線
 

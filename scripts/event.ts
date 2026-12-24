@@ -53,7 +53,7 @@ const OPTIONS = {
   reward: { type: 'string' },
 } as const
 
-type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>['values']
+export type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>['values']
 
 function required(values: Values, name: keyof Values): string {
   const value = values[name]
@@ -61,14 +61,14 @@ function required(values: Values, name: keyof Values): string {
   return value
 }
 
-function parseTime(value: string): number {
+export function parseTime(value: string): number {
   const zoned = /(Z|[+-]\d\d:?\d\d)$/i.test(value) ? value : `${value.replace(' ', 'T')}+08:00`
   const time = Date.parse(zoned)
   if (Number.isNaN(time)) throw new Error(`not a time: ${value}`)
   return time
 }
 
-const taipei = (time: number) => new Date(time + TAIPEI_OFFSET_MS).toISOString().slice(0, 16).replace('T', ' ')
+export const taipei = (time: number) => new Date(time + TAIPEI_OFFSET_MS).toISOString().slice(0, 16).replace('T', ' ')
 
 export function buildEvent(values: Values, now: number): GameEvent {
   const spawns = (values.spawn ?? []).map((entry) => {
@@ -138,13 +138,13 @@ ${text.join('\n')}
 `
 }
 
-async function writePng(svg: string, file: string) {
+export async function renderPng(svg: string): Promise<Buffer> {
   const { chromium } = await import('playwright')
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage({ viewport: { width: 800, height: 1060 }, deviceScaleFactor: 2 })
     await page.setContent(`<style>body{margin:0}</style>${svg}`)
-    await page.screenshot({ path: file })
+    return await page.screenshot()
   } finally {
     await browser.close()
   }
@@ -159,7 +159,7 @@ export async function writeQr(event: GameEvent, origin: string, out: string, sig
   if (!event.rotating) {
     const svg = await posterSvg(event, url())
     await writeFile(join(out, `${event.eventId}.svg`), svg)
-    await writePng(svg, join(out, `${event.eventId}.png`))
+    await writeFile(join(out, `${event.eventId}.png`), await renderPng(svg))
     console.log(`wrote ${join(out, `${event.eventId}.svg`)} and .png`)
     return
   }
@@ -173,9 +173,13 @@ export async function writeQr(event: GameEvent, origin: string, out: string, sig
   }
 }
 
-/** One printable QR per stop, named for the route and the stop. */
-export async function writeRouteQrs(store: Store, route: GameRoute, origin: string, out: string, signing: ReturnType<typeof parseSigningKey>) {
-  await mkdir(out, { recursive: true })
+/** The printable poster of every stop, named for the route and the stop. */
+export async function routePosters(
+  store: Pick<Store, 'getEvent'>,
+  route: GameRoute,
+  origin: string,
+  signing: ReturnType<typeof parseSigningKey>,
+) {
   const events = []
   for (const stop of route.stops) {
     const event = await store.getEvent(stop.eventId)
@@ -183,18 +187,29 @@ export async function writeRouteQrs(store: Store, route: GameRoute, origin: stri
     if (event.rotating) throw new Error(`event ${stop.eventId} rotates and cannot be printed; show it with \`qr ${stop.eventId}\``)
     events.push({ stop, event })
   }
-  for (const [index, { stop, event }] of events.entries()) {
-    const name = {
-      'zh-TW': `${route.name['zh-TW']} ${index + 1}. ${stop.name['zh-TW']}`,
-      en: `${route.name.en} – ${stop.name.en}`,
-      ja: `${route.name.ja}・${stop.name.ja}`,
-    }
-    const svg = await posterSvg({ ...route, name }, `${new URL(origin).origin}/#event=${signEventToken(signing, event.eventId)}`)
+  return Promise.all(
+    events.map(async ({ stop, event }, index) => {
+      const name = {
+        'zh-TW': `${route.name['zh-TW']} ${index + 1}. ${stop.name['zh-TW']}`,
+        en: `${route.name.en} – ${stop.name.en}`,
+        ja: `${route.name.ja}・${stop.name.ja}`,
+      }
+      const url = `${new URL(origin).origin}/#event=${signEventToken(signing, event.eventId)}`
+      return { name, url, svg: await posterSvg({ ...route, name }, url) }
+    }),
+  )
+}
+
+/** One printable QR per stop. */
+export async function writeRouteQrs(store: Store, route: GameRoute, origin: string, out: string, signing: ReturnType<typeof parseSigningKey>) {
+  await mkdir(out, { recursive: true })
+  const posters = await routePosters(store, route, origin, signing)
+  for (const [index, { svg }] of posters.entries()) {
     const file = join(out, `${route.routeId}-${String(index + 1).padStart(2, '0')}`)
     await writeFile(`${file}.svg`, svg)
-    await writePng(svg, `${file}.png`)
+    await writeFile(`${file}.png`, await renderPng(svg))
   }
-  console.log(`wrote ${events.length} stops to ${out}`)
+  console.log(`wrote ${posters.length} stops to ${out}`)
 }
 
 async function listRoutes(store: Store) {
