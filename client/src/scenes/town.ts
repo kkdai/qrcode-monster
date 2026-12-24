@@ -1,11 +1,11 @@
 import Phaser from 'phaser'
-import { QUEST_COUNT, TRAINERS, dayOf, marksOf, questStatuses, regionOpen, type BattleSource, type RegionId } from '@qrm/shared'
+import { MARK_REGIONS, QUEST_COUNT, REGIONS, TOWER_FLOORS, dayOf, marksOf, questStatuses, regionOpen, towerFloorIndex, type BattleSource, type RegionId, type TrainerId } from '@qrm/shared'
 import { app } from '../app.ts'
-import { MAPS, SPAWN, isTileWalkable, type Exit, type MapDef, type MapId, type Npc } from '../art/map.ts'
+import { MAPS, SPAWN, arcadePower, isPassageOpen, isTileWalkable, operate, type Exit, type MapDef, type MapId, type Npc } from '../art/map.ts'
 import { personTexture, type Facing } from '../art/people.ts'
 import { TILE, buildMapAssets, paintGround, type MapAssets } from '../art/tiles.ts'
 import { sound } from '../audio.ts'
-import { errorText, t, trainerName, type TextKey } from '../i18n.ts'
+import { errorText, getLanguage, t, trainerName, type TextKey } from '../i18n.ts'
 import { ApiError } from '../net.ts'
 import { loadWorld, updateWorld, type WorldProgress } from '../progress.ts'
 import { BOTTOM, BaseScene, HEIGHT, SAFE, WIDTH, type Pad } from '../ui/base.ts'
@@ -14,7 +14,8 @@ import { dpad } from '../ui/dpad.ts'
 import { encounterTransition } from '../ui/fx.ts'
 import { finishRestoredUi } from '../ui/restore.ts'
 import { fadeIn, goTo, muteButton } from '../ui/screen.ts'
-import { playStory, showMarkCeremony } from '../ui/story.ts'
+import { heroTitle } from '../hero.ts'
+import { playStory, showMarkCeremony, showTitleCard } from '../ui/story.ts'
 import { COLORS, button, drawPanel, label } from '../ui/widgets.ts'
 
 const SCALE = 2
@@ -25,14 +26,41 @@ const POSITION_KEY = 'qrm.position'
 const DELTA: Record<Facing, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }
 const HELD_KEYS: Record<string, Facing> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right' }
 const STALL_KEYS: readonly TextKey[] = ['stallGrill', 'stallSweets', 'stallGames', 'stallTea']
-const FAST_TRAVEL_MAPS: readonly MapId[] = ['town', 'market', 'harbor']
+const CIRCUIT_KEYS: readonly TextKey[] = ['circuit_0', 'circuit_1', 'circuit_2']
+const SWITCH_TILES = ['p', 'q', 'r'] as const
 
-const STORIES: Record<string, readonly TextKey[]> = {
-  townIntro: ['story_town_1', 'story_town_2', 'story_town_3', 'story_town_4', 'story_town_5'],
-  marketEnter: ['story_market_in_1', 'story_market_in_2', 'story_market_in_3', 'story_market_in_4', 'story_market_in_5'],
-  marketClear: ['story_market_out_1', 'story_market_out_2', 'story_market_out_3', 'story_market_out_4', 'story_market_out_5'],
-  harborEnter: ['story_harbor_in_1', 'story_harbor_in_2', 'story_harbor_in_3', 'story_harbor_in_4', 'story_harbor_in_5'],
-  harborClear: ['story_harbor_out_1', 'story_harbor_out_2', 'story_harbor_out_3', 'story_harbor_out_4', 'story_harbor_out_5'],
+const lines = (prefix: string, count = 5) => Array.from({ length: count }, (_, i) => `${prefix}_${i + 1}` as TextKey)
+
+/** What plays on first arrival, and once after the region's guardian is beaten. */
+const REGION_STORIES: Partial<Record<MapId, { region: RegionId; enter: readonly TextKey[]; clear: readonly TextKey[] }>> = {
+  market: { region: 'market', enter: lines('story_market_in'), clear: lines('story_market_out') },
+  harbor: { region: 'harbor', enter: lines('story_harbor_in'), clear: lines('story_harbor_out') },
+  arcade: { region: 'arcade', enter: lines('story_arcade_in'), clear: lines('story_arcade_out') },
+  mountain: { region: 'mountain', enter: lines('story_mountain_in'), clear: lines('story_mountain_out', 6) },
+}
+
+const GUARDIAN_LINES: Partial<Record<TrainerId, { before: TextKey; after: TextKey }>> = {
+  marketGuardian: { before: 'marketGuardianPre', after: 'marketGuardianPost' },
+  harborGuardian: { before: 'harborGuardianPre', after: 'harborGuardianPost' },
+  arcadeGuardian: { before: 'arcadeGuardianPre', after: 'arcadeGuardianPost' },
+  mountainGuardian: { before: 'mountainGuardianPre', after: 'mountainGuardianPost' },
+  tower1: { before: 'tower1Pre', after: 'tower1Post' },
+  tower2: { before: 'tower2Pre', after: 'tower2Post' },
+  tower3: { before: 'tower3Pre', after: 'tower3Post' },
+  tower4: { before: 'tower4Pre', after: 'tower4Post' },
+  towerGuardian: { before: 'towerGuardianPre', after: 'towerGuardianPost' },
+}
+
+/** What people in town say once the Lord of Noise is gone. */
+const AFTER_ENDING: Partial<Record<TextKey, TextKey>> = {
+  npcScan: 'npcScanAfter',
+  npcGrass: 'npcGrassAfter',
+  npcTypes: 'npcTypesAfter',
+}
+const AFTER_ENDING_PROMPTS: Partial<Record<TrainerId, TextKey>> = {
+  rookie: 'rookieAfter',
+  ranger: 'rangerAfter',
+  champion: 'championAfter',
 }
 
 interface Position {
@@ -69,7 +97,7 @@ function loadPosition(world: WorldProgress): Position {
   return { map: 'town', x: SPAWN.x, y: SPAWN.y, facing: 'down' }
 }
 
-/** Renders any overworld map (town, Night Market, Old Harbor). Scene key stays `town`. */
+/** Renders any overworld map. Scene key stays `town`. */
 export class TownScene extends BaseScene {
   private map!: MapDef
   private assets!: MapAssets
@@ -82,6 +110,9 @@ export class TownScene extends BaseScene {
   private people = new Map<Npc, Phaser.GameObjects.Sprite>()
   private neonSprites = new Map<number, Phaser.GameObjects.Image>()
   private leverSprites = new Map<'a' | 'b', Phaser.GameObjects.Image>()
+  private switchSprites = new Map<number, Phaser.GameObjects.Image>()
+  private knotSprites: Phaser.GameObjects.Image[] = []
+  private plates: Phaser.GameObjects.GameObject[][] = []
   private neonProgress = 0
   private held: Facing[] = []
   private moving = false
@@ -100,6 +131,9 @@ export class TownScene extends BaseScene {
     this.people.clear()
     this.neonSprites.clear()
     this.leverSprites.clear()
+    this.switchSprites.clear()
+    this.knotSprites = []
+    this.plates = []
 
     this.worldProgress = loadWorld(app.player?.id)
     this.position = loadPosition(this.worldProgress)
@@ -118,7 +152,8 @@ export class TownScene extends BaseScene {
     this.buildWorld()
     this.buildHud()
     this.follow()
-    if (data?.banner) this.showBanner(t(this.map.nameKey))
+    // The tower's floor strip sits where the banner would, and the badge above it already names the place.
+    if (data?.banner && this.map.id !== 'tower') this.showBanner(t(this.map.nameKey))
 
     const onDown = (event: KeyboardEvent) => {
       if (!event.repeat) this.hold(HELD_KEYS[event.key], true)
@@ -162,43 +197,44 @@ export class TownScene extends BaseScene {
 
     if (this.map.id === 'town' && regionOpen(player, 'market') && !seen('townIntro')) {
       markSeen('townIntro')
-      await this.during(() => playStory(this, STORIES.townIntro!))
+      await this.during(() => playStory(this, lines('story_town')))
       return
     }
 
-    if (this.map.id === 'market') {
-      if (!seen('marketEnter')) {
-        markSeen('marketEnter')
-        await this.during(() => playStory(this, STORIES.marketEnter!))
-        if (!this.scene.isActive()) return
-      }
-      const earned = marksOf(player)
-      if (earned.includes('market') && !this.worldProgress.marksShown.includes('market')) {
-        await this.celebrateMark('market', 'marketClear', earned)
-      }
+    if ((this.map.id === 'town' || this.map.id === 'tower') && heroTitle(player) && !seen('ending')) {
+      markSeen('ending')
+      await this.during(async () => {
+        await playStory(this, lines('story_ending', 7))
+        if (this.scene.isActive()) await showTitleCard(this, heroTitle(player)!)
+      })
+      return
+    }
+    if (this.map.id === 'tower' && !seen('towerEnter')) {
+      markSeen('towerEnter')
+      await this.during(() => playStory(this, lines('story_tower_in', 6)))
       return
     }
 
-    if (this.map.id === 'harbor') {
-      if (!seen('harborEnter')) {
-        markSeen('harborEnter')
-        await this.during(() => playStory(this, STORIES.harborEnter!))
-        if (!this.scene.isActive()) return
-      }
-      const earned = marksOf(player)
-      if (earned.includes('harbor') && !this.worldProgress.marksShown.includes('harbor')) {
-        await this.celebrateMark('harbor', 'harborClear', earned)
-      }
+    const story = REGION_STORIES[this.map.id]
+    if (!story) return
+    const enterId = `${this.map.id}Enter`
+    if (!seen(enterId)) {
+      markSeen(enterId)
+      await this.during(() => playStory(this, story.enter))
+      if (!this.scene.isActive()) return
+    }
+    const earned = marksOf(player)
+    if (earned.includes(story.region) && !this.worldProgress.marksShown.includes(story.region)) {
+      await this.celebrateMark(story.region, story.clear, earned)
     }
   }
 
-  private async celebrateMark(region: RegionId, storyId: string, earned: RegionId[]) {
+  private async celebrateMark(region: RegionId, story: readonly TextKey[], earned: RegionId[]) {
     this.worldProgress = updateWorld(app.player?.id, (progress) => {
       if (!progress.marksShown.includes(region)) progress.marksShown.push(region)
-      if (!progress.storiesSeen.includes(storyId)) progress.storiesSeen.push(storyId)
     })
     await this.during(async () => {
-      await playStory(this, STORIES[storyId]!)
+      await playStory(this, story)
       if (!this.scene.isActive()) return
       await showMarkCeremony(this, region, earned)
     })
@@ -228,13 +264,23 @@ export class TownScene extends BaseScene {
   }
 
   private isExitOpen(exit: Exit): boolean {
-    if (!exit.to || !MAPS[exit.to]) return false
     if (!exit.requires) return true
     return Boolean(app.player && regionOpen(app.player, exit.requires))
   }
 
+  private lockedText(exit: Exit) {
+    const earned = app.player ? marksOf(app.player) : []
+    const missing = MARK_REGIONS.filter((region) => !earned.includes(region)).map((region) => REGIONS[region].name[getLanguage()])
+    return t(exit.lockedKey!, { list: missing.join(t('listComma')) })
+  }
+
+  private async openDoor(door: Exit) {
+    if (!this.isExitOpen(door)) return say(this, this.lockedText(door))
+    if (await confirm(this, t('towerEnterAsk', { n: (app.player?.towerFloor ?? 0) + 1 }))) this.travelTo(door.to, door.toX, door.toY, door.toFacing)
+  }
+
   private barrierAt(x: number, y: number): Exit | undefined {
-    return this.map.exits.find((exit) => !this.isExitOpen(exit) && (exit.barrierX ?? exit.x) === x && (exit.barrierY ?? exit.y) === y)
+    return this.map.exits.find((exit) => !exit.door && !this.isExitOpen(exit) && (exit.barrierX ?? exit.x) === x && (exit.barrierY ?? exit.y) === y)
   }
 
   private exitAt(x: number, y: number): Exit | undefined {
@@ -258,7 +304,7 @@ export class TownScene extends BaseScene {
   private buildWorld() {
     this.paintFloors()
     this.floor = this.add.image(0, 0, this.assets.key('ground')).setOrigin(0).setScale(SCALE)
-    if (this.map.theme === 'town' || this.map.theme === 'harbor') {
+    if (this.map.theme !== 'market') {
       const k1 = this.assets.key('ground')
       const k2 = this.assets.key('ground2')
       this.time.addEvent({
@@ -306,6 +352,30 @@ export class TownScene extends BaseScene {
           const kelp = this.add.image((x + 0.5) * CELL, (y + 1) * CELL, this.assets.key('kelp')).setOrigin(0.5, 1).setScale(SCALE)
           this.actors.add(kelp)
           this.tweens.add({ targets: kelp, angle: { from: -5, to: 5 }, yoyo: true, repeat: -1, duration: 1000, delay: ((x + y) % 6) * 160, ease: 'Sine.inOut' })
+        } else if (this.map.theme === 'arcade' && tile === '"') {
+          const spark = this.add.image((x + 0.5) * CELL, (y + 0.5) * CELL, this.assets.key('spark')).setScale(SCALE).setAlpha(0)
+          this.actors.add(spark)
+          this.tweens.add({ targets: spark, alpha: 1, yoyo: true, repeat: -1, duration: 140, repeatDelay: 900, delay: ((x * 5 + y * 3) % 11) * 130 })
+        } else if (this.map.theme === 'arcade' && (tile === 'p' || tile === 'q' || tile === 'r')) {
+          const index = SWITCH_TILES.indexOf(tile)
+          const on = (this.worldProgress.arcadeSwitches & (1 << index)) !== 0
+          const sprite = this.add
+            .image((x + 0.5) * CELL, (y + 1) * CELL, this.assets.key(`switch:${index}:${on ? 1 : 0}`))
+            .setOrigin(0.5, 1)
+            .setScale(SCALE)
+          this.switchSprites.set(index, sprite)
+          this.actors.add(sprite)
+        } else if (this.map.theme === 'mountain' && tile === '"') {
+          const tuft = this.add.image((x + 0.5) * CELL, (y + 1) * CELL + 1, this.assets.key('tuft')).setOrigin(0.5, 1).setScale(SCALE, SCALE * 0.75)
+          this.actors.add(tuft)
+          this.tweens.add({ targets: tuft, angle: { from: -4, to: 4 }, yoyo: true, repeat: -1, duration: 900, delay: ((x + y) % 7) * 130, ease: 'Sine.inOut' })
+        } else if (this.map.theme === 'mountain' && tile === 'P') {
+          const sprite = this.add
+            .image((x + 0.5) * CELL, (y + 1) * CELL, this.assets.key(`knot:${this.worldProgress.mountainVines}`))
+            .setOrigin(0.5, 1)
+            .setScale(SCALE)
+          this.knotSprites.push(sprite)
+          this.actors.add(sprite)
         } else if (this.map.theme === 'harbor' && (tile === 'a' || tile === 'b')) {
           const on = (this.worldProgress.harborTide & (tile === 'a' ? 1 : 2)) !== 0
           const sprite = this.add
@@ -337,6 +407,15 @@ export class TownScene extends BaseScene {
       this.tweens.add({ targets: beacon, scale: 1.5, alpha: 0.1, yoyo: true, repeat: -1, duration: 1100, ease: 'Sine.inOut' })
     }
 
+    if (this.map.theme === 'mountain') {
+      for (const [x, y, width, duration] of [[60, 260, 260, 9000], [420, 520, 320, 12000], [200, 760, 240, 10500]] as const) {
+        const mist = this.add.ellipse(x, y, width, 46, 0xe8f4f0, 0.2)
+        mist.setData('front', 3)
+        this.actors.add(mist)
+        this.tweens.add({ targets: mist, x: x + 180, alpha: 0.45, yoyo: true, repeat: -1, duration, ease: 'Sine.inOut' })
+      }
+    }
+
     for (const building of this.map.buildings) {
       const key = this.assets.buildingKey(building)
       const bottom = (building.y + building.h) * CELL
@@ -344,17 +423,28 @@ export class TownScene extends BaseScene {
       if (building.labelKey) {
         const name = t(building.labelKey)
         const x = (building.x + building.w / 2) * CELL
-        const plate = this.add.rectangle(x, building.y * CELL + 6, Math.max(64, name.length * 14 + 24), 22, COLORS.ink, 0.85).setStrokeStyle(2, 0xfff0c8)
         const text = label(this, x, building.y * CELL + 6, name, { size: 12, color: 0xfff0c8, align: 'center' }).setOrigin(0.5)
+        const plate = this.add.rectangle(x, building.y * CELL + 6, Math.max(64, text.width + 16), 22, COLORS.ink, 0.85).setStrokeStyle(2, 0xfff0c8)
         plate.setData('front', 1)
         text.setData('front', 2)
         this.actors.add([plate, text])
+        this.plates.push([plate, text])
       }
     }
 
+    if (this.map.id === 'tower') this.buildFloorMarkers()
+    const door = this.map.exits.find((exit) => exit.door)
+    if (door && this.isExitOpen(door)) {
+      // One glowing door across the two tiles in front of the tower.
+      const glow = this.add.image((door.x + 1) * CELL, (door.y + 1) * CELL + 3 * SCALE, this.assets.key('towerDoor')).setOrigin(0.5, 1).setScale(SCALE)
+      this.actors.add(glow)
+      this.tweens.add({ targets: glow, alpha: 0.65, yoyo: true, repeat: -1, duration: 800 })
+    }
+
     for (const exit of this.map.exits) {
+      if (exit.door) continue
       if (this.isExitOpen(exit)) {
-        const arrow = exit.x === 0 ? '‹' : exit.x === this.map.width - 1 ? '›' : exit.y === 0 ? '⌃' : '⌄'
+        const arrow = { left: '‹', right: '›', up: '⌃', down: '⌄' }[exit.toFacing]
         const marker = label(this, (exit.x + 0.5) * CELL, (exit.y + 0.5) * CELL, arrow, {
           size: 18,
           color: COLORS.gold,
@@ -388,6 +478,28 @@ export class TownScene extends BaseScene {
     this.sortActors()
   }
 
+  /** Floor numbers, a tick on floors passed in this run and an arrow over the next guard. */
+  private buildFloorMarkers() {
+    const current = app.player?.towerFloor ?? 0
+    for (const npc of this.map.npcs) {
+      if (npc.talk.kind !== 'trainer') continue
+      const floor = towerFloorIndex(npc.talk.id)
+      const x = (npc.x + 0.5) * CELL
+      const tag = label(this, 2 * CELL, (npc.y + 0.5) * CELL, `${floor + 1}F${floor < current ? ' ✓' : ''}`, {
+        size: 16,
+        color: floor < current ? 0x80f0a0 : floor === current ? COLORS.gold : 0xc8cce0,
+        stroke: COLORS.ink,
+      }).setOrigin(0.5)
+      tag.setData('front', 1)
+      this.actors.add(tag)
+      if (floor !== current) continue
+      const arrow = label(this, x, (npc.y - 0.45) * CELL, '▼', { size: 16, color: COLORS.gold, stroke: COLORS.ink, align: 'center' }).setOrigin(0.5)
+      arrow.setData('front', 2)
+      this.tweens.add({ targets: arrow, y: arrow.y + 6, yoyo: true, repeat: -1, duration: 420 })
+      this.actors.add(arrow)
+    }
+  }
+
   private sortActors() {
     const depth = (object: Phaser.GameObjects.GameObject) => {
       const front = object.getData('front') as number | undefined
@@ -406,6 +518,11 @@ export class TownScene extends BaseScene {
     const x = Phaser.Math.Clamp(this.hero.x - WIDTH / 2, 0, maxX)
     const y = Phaser.Math.Clamp(this.hero.y - HEIGHT * 0.45, 0, maxY)
     this.world.setPosition(-Math.round(x), -Math.round(y))
+    // A building name that scrolls under the top buttons is hidden instead of peeking out around them.
+    for (const [plate, text] of this.plates) {
+      const hidden = (plate as Phaser.GameObjects.Rectangle).y - 11 + this.world.y < SAFE.top + 108
+      for (const object of [plate, text]) (object as Phaser.GameObjects.Rectangle).setVisible(!hidden)
+    }
   }
 
   private buildHud() {
@@ -440,6 +557,15 @@ export class TownScene extends BaseScene {
       .rectangle(WIDTH - 6 - badgeW / 2, top + 60 + placeText.height / 2, badgeW, placeText.height + 8, COLORS.ink, 0.85)
       .setStrokeStyle(2, COLORS.gold)
       .setDepth(10)
+
+    if (this.map.id === 'tower') {
+      const floor = (app.player?.towerFloor ?? 0) + 1
+      this.add.rectangle(6, top + 108, WIDTH - 12, 48, COLORS.ink, 0.88).setOrigin(0).setStrokeStyle(2, COLORS.gold).setDepth(10)
+      const head = label(this, WIDTH / 2, 0, t('towerFloorHud', { n: floor, total: TOWER_FLOORS.length }), { size: 14, color: COLORS.gold, align: 'center' }).setDepth(11)
+      const rule = label(this, WIDTH / 2, 0, t('towerRuleHud'), { size: 14, color: 0xfff4d0, align: 'center' }).setDepth(11)
+      head.setY(Math.round(top + 108 + (48 - head.height - rule.height) / 2))
+      rule.setY(head.y + head.height)
+    }
 
     dpad(this, 8, BOTTOM - 150, {
       hold: (direction, down) => this.hold(direction, down),
@@ -510,12 +636,19 @@ export class TownScene extends BaseScene {
     const [dx, dy] = DELTA[direction]
     const x = this.position.x + dx
     const y = this.position.y + dy
+    const door = this.exitAt(x, y)
+    if (door?.door) {
+      this.hero.setFrame(`${direction}:0`)
+      this.held = []
+      void this.during(() => this.openDoor(door))
+      return
+    }
     if (!this.walkable(x, y)) {
       this.hero.setFrame(`${direction}:0`)
       const blocked = this.barrierAt(x, y)
       if (blocked) {
         this.held = []
-        void this.during(() => say(this, t(blocked.lockedKey)))
+        void this.during(() => say(this, this.lockedText(blocked)))
       }
       return
     }
@@ -544,10 +677,13 @@ export class TownScene extends BaseScene {
 
     const exit = this.exitAt(this.position.x, this.position.y)
     if (exit) {
-      if (this.isExitOpen(exit) && exit.to) {
-        this.travelTo(exit.to, exit.toX, exit.toY, exit.toFacing)
+      if (this.isExitOpen(exit)) {
+        const floor = app.player?.towerFloor ?? 0
+        const leave = () => this.travelTo(exit.to, exit.toX, exit.toY, exit.toFacing)
+        if (this.map.id !== 'tower' || floor === 0) leave()
+        else void this.during(() => say(this, t('towerLeave', { n: floor + 1 }))).then(leave)
       } else {
-        void this.during(() => say(this, t(exit.lockedKey)))
+        void this.during(() => say(this, this.lockedText(exit)))
       }
       return
     }
@@ -627,18 +763,41 @@ export class TownScene extends BaseScene {
     }
   }
 
-  private async pullLever(lever: 'a' | 'b') {
-    const bit = lever === 'a' ? 1 : 2
-    const next = this.worldProgress.harborTide ^ bit
-    const on = (next & bit) !== 0
+  /** Applies a lever, switch or vine knot and redraws what it moves. */
+  private useMechanism(tile: string) {
     this.worldProgress = updateWorld(app.player?.id, (progress) => {
-      progress.harborTide = next
+      Object.assign(progress, operate(tile, progress))
     })
-    this.leverSprites.get(lever)?.setTexture(this.assets.key(`lever:${on ? 1 : 0}`))
+    const { harborTide, arcadeSwitches, mountainVines } = this.worldProgress
+    for (const [lever, sprite] of this.leverSprites) sprite.setTexture(this.assets.key(`lever:${harborTide & (lever === 'a' ? 1 : 2) ? 1 : 0}`))
+    for (const [index, sprite] of this.switchSprites) sprite.setTexture(this.assets.key(`switch:${index}:${arcadeSwitches & (1 << index) ? 1 : 0}`))
+    for (const sprite of this.knotSprites) sprite.setTexture(this.assets.key(`knot:${mountainVines}`))
     this.paintFloors()
     this.floor.setTexture(this.assets.key('ground'))
+  }
+
+  private async pullLever(lever: 'a' | 'b') {
+    this.useMechanism(lever)
+    const on = (this.worldProgress.harborTide & (lever === 'a' ? 1 : 2)) !== 0
     sound.play(on ? 'confirm' : 'cancel')
     await say(this, t(lever === 'a' ? (on ? 'harborLeverAOn' : 'harborLeverAOff') : on ? 'harborLeverBOn' : 'harborLeverBOff'))
+  }
+
+  private async useCircuit(tile: string) {
+    this.useMechanism(tile)
+    const power = arcadePower(this.worldProgress.arcadeSwitches)
+    const live = CIRCUIT_KEYS.filter((_, circuit) => power & (1 << circuit)).map((key) => t(key))
+    sound.play(live.length === CIRCUIT_KEYS.length ? 'level' : 'confirm')
+    const status = live.length ? t('circuitsOn', { list: live.join(t('listComma')) }) : t('circuitsOff')
+    const intro = tile === 'R' ? t('arcadeReset') : tile === 'M' ? t('arcadeBreaker') : t('arcadeSwitch', { n: SWITCH_TILES.indexOf(tile as 'p') + 1 })
+    await say(this, `${intro}\n${status}`)
+  }
+
+  private async touchKnot() {
+    this.useMechanism('P')
+    sound.play('confirm')
+    this.cameras.main.shake(200, 0.006)
+    await say(this, t('vineMoved', { n: this.worldProgress.mountainVines + 1 }))
   }
 
   private async interactSign(sign: { key: TextKey; fastTravel?: boolean }) {
@@ -646,9 +805,9 @@ export class TownScene extends BaseScene {
       await say(this, t(sign.key))
       return
     }
-    // Only implemented, already-visited, unlocked maps appear in fast travel (never arcade/mountain).
-    const targets = FAST_TRAVEL_MAPS.filter(
-      (id) => id !== this.map.id && this.worldProgress.visited.includes(id) && canEnterMap(MAPS[id]),
+    // The tower has no sign of its own: its door is the only way in.
+    const targets = (Object.keys(MAPS) as MapId[]).filter(
+      (id) => id !== this.map.id && MAPS[id].signs.some((entry) => entry.fastTravel) && this.worldProgress.visited.includes(id) && canEnterMap(MAPS[id]),
     )
     if (targets.length === 0) {
       await say(this, t(sign.key))
@@ -670,8 +829,11 @@ export class TownScene extends BaseScene {
     const x = this.position.x + dx
     const y = this.position.y + dy
 
+    const door = this.exitAt(x, y)
+    if (door?.door) return this.during(() => this.openDoor(door))
+
     const barrier = this.barrierAt(x, y)
-    if (barrier) return this.during(() => say(this, t(barrier.lockedKey)))
+    if (barrier) return this.during(() => say(this, this.lockedText(barrier)))
 
     const sign = this.map.signs.find((entry) => entry.x === x && entry.y === y)
     if (sign) return this.during(() => this.interactSign(sign))
@@ -691,8 +853,17 @@ export class TownScene extends BaseScene {
     if (this.map.theme === 'harbor' && (tile === 'a' || tile === 'b')) {
       return this.during(() => this.pullLever(tile))
     }
-    if (this.map.theme === 'harbor' && tile === 'C') {
-      return this.during(() => say(this, t('gateArcadeConstruction')))
+    if (this.map.theme === 'arcade' && tile && 'pqrRM'.includes(tile)) {
+      return this.during(() => this.useCircuit(tile))
+    }
+    if (this.map.theme === 'arcade' && tile && 'ijk'.includes(tile) && !isPassageOpen(tile, this.worldProgress)) {
+      return this.during(() => say(this, t('shutterLocked', { line: t(CIRCUIT_KEYS['ijk'.indexOf(tile)]!) })))
+    }
+    if (this.map.theme === 'mountain' && tile === 'P') {
+      return this.during(() => this.touchKnot())
+    }
+    if (this.map.theme === 'mountain' && tile && 'xyz'.includes(tile) && !isPassageOpen(tile, this.worldProgress)) {
+      return this.during(() => say(this, t('vineBlocked', { n: 'xyz'.indexOf(tile) + 1 })))
     }
 
     const npc = this.npcAt(x, y)
@@ -702,24 +873,29 @@ export class TownScene extends BaseScene {
     sprite.setFrame(`${back[this.position.facing]}:0`)
     sound.play('confirm')
     const talk = npc.talk
-    if (talk.kind === 'say') return this.during(() => say(this, t(talk.key)))
+    const ended = Boolean(app.player && heroTitle(app.player))
+    if (talk.kind === 'say') return this.during(() => say(this, t((ended && AFTER_ENDING[talk.key]) || talk.key)))
     if (talk.kind === 'tower') return goTo(this, 'lobby')
     if (talk.kind === 'shop') return goTo(this, 'shop')
     if (talk.kind === 'heal') {
       return this.during(async () => {
-        if (!(await confirm(this, t('healAsk')))) return
+        const floor = app.player?.towerFloor ?? 0
+        const ask = floor > 0 ? t('healTowerAsk', { n: floor + 1 }) : t(ended ? 'healAskAfter' : 'healAsk')
+        if (!(await confirm(this, ask))) return
         await app.post('/api/heal')
         sound.play('heal')
         this.healSparkles()
         await say(this, t('healDone'))
       })
     }
+    const floor = towerFloorIndex(talk.id)
+    const current = app.player?.towerFloor ?? 0
+    if (floor > current) return this.during(() => say(this, t('e_floor_locked')))
+    if (floor >= 0 && floor < current) return this.during(() => say(this, t('towerPassed')))
     const beaten = Boolean(app.player?.trainersBeaten.includes(talk.id))
-    const trainer = TRAINERS[talk.id]
-    const promptText =
-      trainer.kind === 'guardian' && (talk.id === 'marketGuardian' || talk.id === 'harborGuardian')
-        ? t(talk.id === 'marketGuardian' ? (beaten ? 'marketGuardianPost' : 'marketGuardianPre') : beaten ? 'harborGuardianPost' : 'harborGuardianPre')
-        : t(beaten ? 'trainerAgain' : 'trainerAsk', { name: trainerName(talk.id) })
+    const guardian = GUARDIAN_LINES[talk.id]
+    const afterPrompt = ended ? AFTER_ENDING_PROMPTS[talk.id] : undefined
+    const promptText = guardian ? t(beaten ? guardian.after : guardian.before) : t(afterPrompt ?? (beaten ? 'trainerAgain' : 'trainerAsk'), { name: trainerName(talk.id) })
     const accepted = await choose(this, promptText, [
       { id: 'yes', text: t('yes'), value: true },
       { id: 'cancel', text: t('no'), value: false },

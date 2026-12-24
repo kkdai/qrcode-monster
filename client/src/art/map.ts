@@ -1,13 +1,13 @@
-import type { RegionId, TrainerId } from '@qrm/shared'
+import { TOWER_FLOORS, type RegionId, type TrainerId } from '@qrm/shared'
 import type { TextKey } from '../i18n.ts'
 import type { Facing, LookId } from './people.ts'
 
-export type MapId = 'town' | 'market' | 'harbor'
-export type MusicId = 'town' | 'market' | 'harbor'
+export type MapId = 'town' | 'market' | 'harbor' | 'arcade' | 'mountain' | 'tower'
+export type MusicId = MapId
 
 export interface Building {
   id: string
-  style: 'tower' | 'heal' | 'shop' | 'stallGrill' | 'stallSweets' | 'stallGames' | 'stallTea' | 'marketHeal' | 'harborHeal' | 'lighthouse' | 'containerRed' | 'containerBlue'
+  style: 'tower' | 'heal' | 'shop' | 'stallGrill' | 'stallSweets' | 'stallGames' | 'stallTea' | 'marketHeal' | 'harborHeal' | 'lighthouse' | 'containerRed' | 'containerBlue' | 'arcadeHeal' | 'screenWall' | 'mountainHeal' | 'teaHouse'
   labelKey?: TextKey
   x: number
   y: number
@@ -33,8 +33,7 @@ export interface Npc {
 export interface Exit {
   x: number
   y: number
-  /** Destination map; null means under construction (shows `lockedKey`). */
-  to: MapId | null
+  to: MapId
   toX: number
   toY: number
   toFacing: Facing
@@ -43,7 +42,10 @@ export interface Exit {
   /** Optional tile where a visual barrier sits while locked (defaults to exit tile). */
   barrierX?: number
   barrierY?: number
-  lockedKey: TextKey
+  /** Said at the barrier; only exits with `requires` have one. */
+  lockedKey?: TextKey
+  /** A door in a wall: entered by walking into it, after a confirmation. */
+  door?: boolean
 }
 
 export interface SignPost {
@@ -60,7 +62,7 @@ export interface MapDef {
   region: RegionId | null
   nameKey: TextKey
   music: MusicId
-  theme: 'town' | 'market' | 'harbor'
+  theme: MapId
   grid: readonly string[]
   width: number
   height: number
@@ -81,9 +83,57 @@ export interface MapDef {
  * " encounter terrain (tall grass / steam & boxes / seaweeds)
  * T tree (2x2 top-left, t rest)   W wall/cliff   B building   S sign
  * 0 1 2 3 market neon puzzle signs   G market puzzle shutter gate   K hidden corner object
- * a b harbor tide levers   X Y harbor tide channels (bit 0 / bit 1)   C construction barricade
+ * a b harbor tide levers   X Y harbor tide channels (bit 0 / bit 1)
+ * p q r arcade switches   R arcade reset   M arcade main breaker   i j k arcade shutters
+ * V screen wall   m arcade cabinet
+ * x y z vine passages (open in arrangement 0 / 1 / 2)   P vine knot   e tea bush
  */
-export const SOLID = new Set(['T', 't', '~', '#', 'B', 'S', 'W', '0', '1', '2', '3', 'K', 'a', 'b', 'C'])
+export const SOLID = new Set(['T', 't', '~', '#', 'B', 'S', 'W', '0', '1', '2', '3', 'K', 'a', 'b', 'p', 'q', 'r', 'R', 'M', 'V', 'm', 'P', 'e'])
+
+/** Puzzle state kept on the device. */
+export interface Mechanisms {
+  marketPuzzle: boolean
+  /** Two-bit mask (bit 0 = lever a, bit 1 = lever b) controlling harbor tide gates. */
+  harborTide: number
+  /** Three-bit mask of which arcade switches are flipped. */
+  arcadeSwitches: number
+  /** Which of the three vine arrangements is showing. */
+  mountainVines: number
+}
+
+/** Circuits (0 triangle, 1 circle, 2 square) each arcade switch inverts, as a bit mask. */
+export const SWITCH_CIRCUITS = [0b011, 0b110, 0b100] as const
+export const arcadePower = (switches: number) => SWITCH_CIRCUITS.reduce((power, mask, index) => (switches & (1 << index) ? power ^ mask : power), 0)
+/** Switches 1 and 3 power all three circuits. The breaker by the far side sets exactly this. */
+export const ARCADE_SOLVED = 0b101
+export const VINE_ARRANGEMENTS = 3
+
+/** Tiles the player works by facing them and pressing A (the market's signs keep their own order logic). */
+export const MECHANISM_TILES = ['a', 'b', 'p', 'q', 'r', 'R', 'M', 'P']
+
+/** The state after touching the mechanism drawn as `tile`, or null when that tile is not one. */
+export function operate<T extends Mechanisms>(tile: string, state: T): T | null {
+  switch (tile) {
+    case 'a':
+      return { ...state, harborTide: state.harborTide ^ 1 }
+    case 'b':
+      return { ...state, harborTide: state.harborTide ^ 2 }
+    case 'p':
+      return { ...state, arcadeSwitches: state.arcadeSwitches ^ 1 }
+    case 'q':
+      return { ...state, arcadeSwitches: state.arcadeSwitches ^ 2 }
+    case 'r':
+      return { ...state, arcadeSwitches: state.arcadeSwitches ^ 4 }
+    case 'R':
+      return { ...state, arcadeSwitches: 0 }
+    case 'M':
+      return { ...state, arcadeSwitches: ARCADE_SOLVED }
+    case 'P':
+      return { ...state, mountainVines: (state.mountainVines + 1) % VINE_ARRANGEMENTS }
+    default:
+      return null
+  }
+}
 
 const TOWN_GRID = [
   'TtTtTtTtTtTtTtTtTtTtTt',
@@ -155,7 +205,7 @@ const HARBOR_GRID = [
   '~~~~~~~~~~~~~~~~~~~~~~~~',
   '~~~~~~~~~~~~~~~~~~~~~~~~',
   '~~~~~~~~~~~~~~~~~~~~~~~~',
-  '~~~~~~~~~~..C...~~~~~~~~',
+  '~~~~~~~~~~......~~~~~~~~',
   '~.......~~......~~~~~~~~',
   '~.BBBB..~~.BBBB.~~.BBB.~',
   '~.BBBB..~~.BBBB.~~.BBB.~',
@@ -180,6 +230,108 @@ const HARBOR_GRID = [
   '~~~~~~~~~~~~~~~~~~~~~~~~',
   '~~~~~~~~~~~~~~~~~~~~~~~~',
   '~~~~~~~~~~~~~~~~~~~~~~~~',
+] as const
+
+const ARCADE_GRID = [
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWW.WWWWWWWWWWW',
+  'W.....K.VVV...VVV......W',
+  'W......................W',
+  'W..mm..............mm..W',
+  'W......................W',
+  'W......M...............W',
+  'WVVVVVVVVVVVkVVVVVVVVVVW',
+  'W......................W',
+  'W..""".....mm....""""..W',
+  'WVVVVVjVVVVVVVVVVVVVVVVW',
+  'W......................W',
+  'W..mm..""""""..mm......W',
+  'WVVVVVVVVVVVVVVVViVVVVVW',
+  'W......................W',
+  'W.BBBB...p...q...r..R..W',
+  'W.BBBB.................W',
+  'W.BBBB..mm.......BBBB..W',
+  'W................BBBB..W',
+  'W..S......,==,.........W',
+  'W.""""""...==..."""""""W',
+  'W.""""""...==..."""""""W',
+  'WWWWWWWWWWWW=WWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+] as const
+
+const MOUNTAIN_GRID = [
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'W....................K.W',
+  'W..ee..............ee..W',
+  'W......P...............W',
+  'W##########xx##########W',
+  'W......................W',
+  'W.."""""...........P...W',
+  'W.."""""....""""""".ee.W',
+  'W......................W',
+  'W##########~~~~~###zz##W',
+  'W......................W',
+  'W....P......BBBB.......W',
+  'W...........BBBB.......W',
+  'W..eeeee........"""""..W',
+  'W######yy##########zz##W',
+  'W......................W',
+  'W.BBBB......P..........W',
+  'W.BBBB.................W',
+  'W.BBBB.....,==,..."""""W',
+  'W..S.......,==,..."""""W',
+  'W.......""""==.........W',
+  'WWWWWWWWWWWW=WWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWWWWWW',
+] as const
+
+const TOWER_GRID = [
+  'WWWWWWWWWWWWW',
+  'WWWWWWWWWWWWW',
+  'WWWWWWWWWWWWW',
+  'WWWWWWWWWWWWW',
+  'WWWWWWWWWWWWW',
+  'WV.V.....V.VW',
+  'W...........W',
+  'W...........W',
+  'WW==WWWWWWWWW',
+  'WV.........VW',
+  'W...........W',
+  'W...........W',
+  'WWWWWWWWW==WW',
+  'WV.........VW',
+  'W...........W',
+  'W...........W',
+  'WW==WWWWWWWWW',
+  'WV.........VW',
+  'W...........W',
+  'W...........W',
+  'WWWWWWWWW==WW',
+  'WV.........VW',
+  'W...........W',
+  'W...........W',
+  'WWWWWW=WWWWWW',
+  'WWWWWWWWWWWWW',
+  'WWWWWWWWWWWWW',
+  'WWWWWWWWWWWWW',
+  'WWWWWWWWWWWWW',
+  'WWWWWWWWWWWWW',
+  'WWWWWWWWWWWWW',
 ] as const
 
 export const MAPS: Record<MapId, MapDef> = {
@@ -222,6 +374,7 @@ export const MAPS: Record<MapId, MapDef> = {
         barrierY: 12,
         lockedKey: 'gateNeedRookie',
       },
+      ...[10, 11].map((x) => ({ x, y: 5, to: 'tower' as const, toX: 6, toY: 23, toFacing: 'up' as const, requires: 'tower' as const, lockedKey: 'towerSealed' as const, door: true })),
     ],
     spawn: { x: 10, y: 11, facing: 'down' },
     encounterTile: '"',
@@ -262,7 +415,6 @@ export const MAPS: Record<MapId, MapDef> = {
         toX: 20,
         toY: 12,
         toFacing: 'left',
-        lockedKey: 'gateConstruction',
       },
       {
         x: 23,
@@ -316,23 +468,118 @@ export const MAPS: Record<MapId, MapDef> = {
         toX: 22,
         toY: 12,
         toFacing: 'left',
-        lockedKey: 'gateConstruction',
       },
+      { x: 12, y: 3, to: 'arcade', toX: 12, toY: 23, toFacing: 'up', requires: 'arcade', lockedKey: 'gateNeedHarborGuardian' },
     ],
     spawn: { x: 1, y: 12, facing: 'right' },
     encounterTile: '"',
   },
+
+  arcade: {
+    id: 'arcade',
+    region: 'arcade',
+    nameKey: 'map_arcade',
+    music: 'arcade',
+    theme: 'arcade',
+    grid: ARCADE_GRID,
+    width: ARCADE_GRID[0].length,
+    height: ARCADE_GRID.length,
+    buildings: [
+      { id: 'arcadeHeal', style: 'arcadeHeal', labelKey: 'healStation', x: 2, y: 17, w: 4, h: 3 },
+      { id: 'screenWall', style: 'screenWall', labelKey: 'screenWallLabel', x: 17, y: 19, w: 4, h: 2 },
+    ],
+    npcs: [
+      { x: 4, y: 20, look: 'nurse', facing: 'down', talk: { kind: 'heal' } },
+      { x: 15, y: 16, look: 'techie', facing: 'down', talk: { kind: 'trainer', id: 'arcade1' } },
+      { x: 2, y: 13, look: 'gamer', facing: 'right', talk: { kind: 'trainer', id: 'arcade2' } },
+      { x: 15, y: 10, look: 'rookie', facing: 'down', talk: { kind: 'trainer', id: 'arcade3' } },
+      { x: 14, y: 5, look: 'warden', facing: 'down', talk: { kind: 'trainer', id: 'arcadeGuardian' } },
+      { x: 7, y: 16, look: 'techie', facing: 'down', talk: { kind: 'say', key: 'arcadeNpcClue' } },
+      { x: 14, y: 20, look: 'child', facing: 'left', talk: { kind: 'say', key: 'arcadeNpcReset' } },
+      { x: 8, y: 20, look: 'villager', facing: 'right', talk: { kind: 'say', key: 'arcadeNpcVibe' } },
+    ],
+    signs: [{ x: 3, y: 21, key: 'signArcade', fastTravel: true }],
+    exits: [
+      { x: 12, y: 24, to: 'harbor', toX: 12, toY: 4, toFacing: 'down' },
+      { x: 12, y: 3, to: 'mountain', toX: 12, toY: 23, toFacing: 'up', requires: 'mountain', lockedKey: 'gateNeedArcadeGuardian' },
+    ],
+    spawn: { x: 12, y: 23, facing: 'up' },
+    encounterTile: '"',
+    secret: { x: 6, y: 4, key: 'arcadeSecret' },
+  },
+
+  mountain: {
+    id: 'mountain',
+    region: 'mountain',
+    nameKey: 'map_mountain',
+    music: 'mountain',
+    theme: 'mountain',
+    grid: MOUNTAIN_GRID,
+    width: MOUNTAIN_GRID[0].length,
+    height: MOUNTAIN_GRID.length,
+    buildings: [
+      { id: 'mountainHeal', style: 'mountainHeal', labelKey: 'healStation', x: 2, y: 19, w: 4, h: 3 },
+      { id: 'teaHouse', style: 'teaHouse', labelKey: 'teaHouseLabel', x: 12, y: 14, w: 4, h: 2 },
+    ],
+    npcs: [
+      { x: 4, y: 22, look: 'nurse', facing: 'down', talk: { kind: 'heal' } },
+      { x: 17, y: 18, look: 'farmer', facing: 'down', talk: { kind: 'trainer', id: 'mountain1' } },
+      { x: 9, y: 13, look: 'hiker', facing: 'down', talk: { kind: 'trainer', id: 'mountain2' } },
+      { x: 14, y: 9, look: 'ranger', facing: 'down', talk: { kind: 'trainer', id: 'mountain3' } },
+      { x: 14, y: 5, look: 'keeper', facing: 'down', talk: { kind: 'trainer', id: 'mountainGuardian' } },
+      { x: 9, y: 19, look: 'farmer', facing: 'down', talk: { kind: 'say', key: 'mountainNpcClue' } },
+      { x: 17, y: 14, look: 'villager', facing: 'down', talk: { kind: 'say', key: 'mountainNpcTea' } },
+      { x: 5, y: 11, look: 'hiker', facing: 'right', talk: { kind: 'say', key: 'mountainNpcFog' } },
+    ],
+    signs: [{ x: 3, y: 22, key: 'signMountain', fastTravel: true }],
+    exits: [{ x: 12, y: 24, to: 'arcade', toX: 12, toY: 4, toFacing: 'down' }],
+    spawn: { x: 12, y: 23, facing: 'up' },
+    encounterTile: '"',
+    secret: { x: 21, y: 4, key: 'mountainSecret' },
+  },
+
+  tower: {
+    id: 'tower',
+    region: 'tower',
+    nameKey: 'map_tower',
+    music: 'tower',
+    theme: 'tower',
+    grid: TOWER_GRID,
+    width: TOWER_GRID[0].length,
+    height: TOWER_GRID.length,
+    buildings: [],
+    // One guard a floor, bottom to top, in the order the server expects.
+    npcs: TOWER_FLOORS.map((id, floor) => ({
+      x: 6,
+      y: 22 - floor * 4,
+      look: (['rookie', 'sailor', 'techie', 'hiker', 'noise'] as const)[floor]!,
+      facing: 'down' as const,
+      talk: { kind: 'trainer' as const, id },
+    })),
+    signs: [],
+    exits: [{ x: 6, y: 24, to: 'town', toX: 11, toY: 6, toFacing: 'down' }],
+    spawn: { x: 6, y: 23, facing: 'up' },
+    encounterTile: '"',
+  },
 }
 
-/** Checks whether `(x, y)` can be stepped on in `map` given current puzzle/tide state. */
-export function isTileWalkable(map: MapDef, x: number, y: number, options: { marketPuzzle?: boolean; harborTide?: number } = {}): boolean {
+/** Checks whether `(x, y)` can be stepped on in `map` given the current puzzle state. */
+export function isTileWalkable(map: MapDef, x: number, y: number, state: Partial<Mechanisms> = {}): boolean {
   const tile = map.grid[y]?.[x]
-  if (tile === undefined) return false
-  if (SOLID.has(tile)) return false
-  if (tile === 'G' && !options.marketPuzzle) return false
-  if (tile === 'X' && ((options.harborTide ?? 0) & 1) === 0) return false
-  if (tile === 'Y' && ((options.harborTide ?? 0) & 2) === 0) return false
-  if (map.npcs.some((npc) => npc.x === x && npc.y === y)) return false
+  if (tile === undefined || SOLID.has(tile)) return false
+  if (!isPassageOpen(tile, state)) return false
+  return !map.npcs.some((npc) => npc.x === x && npc.y === y)
+}
+
+/** False for a gate, channel or vine that is currently closed; true for every other tile. */
+export function isPassageOpen(tile: string, state: Partial<Mechanisms>): boolean {
+  if (tile === 'G') return Boolean(state.marketPuzzle)
+  if (tile === 'X') return ((state.harborTide ?? 0) & 1) !== 0
+  if (tile === 'Y') return ((state.harborTide ?? 0) & 2) !== 0
+  const circuit = 'ijk'.indexOf(tile)
+  if (circuit >= 0) return (arcadePower(state.arcadeSwitches ?? 0) & (1 << circuit)) !== 0
+  const arrangement = 'xyz'.indexOf(tile)
+  if (arrangement >= 0) return (state.mountainVines ?? 0) === arrangement
   return true
 }
 

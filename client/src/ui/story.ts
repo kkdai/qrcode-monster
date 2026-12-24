@@ -159,13 +159,20 @@ export function showMarkCeremony(scene: BaseScene, newlyEarned: RegionId, earned
       scene.time.delayedCall(180, () => {
         if (!scene.scene.isActive()) return
         sound.play('level')
-        burst(scene, x + 34, slotsY + 34, newlyEarned === 'market' ? 'fire' : newlyEarned === 'harbor' ? 'water' : 'heal', 114)
+        burst(scene, x + 34, slotsY + 34, REGIONS[newlyEarned].element ?? 'heal', 114)
       })
     }
   })
 
+  // All four marks together make a whole code: three finder squares and one alignment square.
+  if (earned.length === MARK_REGIONS.length) {
+    scene.time.delayedCall(1100, () => {
+      if (scene.scene.isActive() && !finished) assembleCode(scene, top, created)
+    })
+  }
+
+  let finished = false
   return new Promise((done) => {
-    let finished = false
     const cleanup = () => {
       if (finished) return
       finished = true
@@ -185,6 +192,75 @@ export function showMarkCeremony(scene: BaseScene, newlyEarned: RegionId, earned
       fill: COLORS.gold,
       onPress: cleanup,
     })
+    ok.container.setDepth(113)
+  })
+}
+
+/** Flies the four marks out of their slots into the corners of one complete code. */
+function assembleCode(scene: BaseScene, top: number, created: Array<{ destroy(): void }>) {
+  const size = 148
+  const left = (WIDTH - size) / 2
+  const y = top + 104
+  const cover = scene.add.rectangle(24, top + 96, WIDTH - 48, 172, COLORS.night).setOrigin(0).setDepth(113).setAlpha(0)
+  created.push(cover)
+  scene.tweens.add({ targets: cover, alpha: 1, duration: 250 })
+  const card = scene.add.rectangle(left - 6, y - 6, size + 12, size + 12, 0xffffff).setOrigin(0).setDepth(114).setAlpha(0)
+  const modules = scene.add.graphics().setDepth(115).setAlpha(0)
+  modules.fillStyle(COLORS.ink)
+  for (let row = 0; row < 18; row++) {
+    for (let col = 0; col < 18; col++) {
+      const corner = (row < 7 && (col < 7 || col > 10)) || (row > 10 && col < 7)
+      const align = row > 10 && col > 10
+      if (!corner && !align && (row * 7 + col * 11 + row * col) % 3 === 0) modules.fillRect(left + 2 + col * 8, y + 2 + row * 8, 8, 8)
+    }
+  }
+  created.push(card, modules)
+  scene.tweens.add({ targets: card, alpha: 1, duration: 300 })
+  scene.tweens.add({ targets: modules, alpha: 1, delay: 700, duration: 600, onComplete: () => sound.play('evolve') })
+
+  const corners = [
+    [left + 26, y + 26, 48],
+    [left + size - 26, y + 26, 48],
+    [left + 26, y + size - 26, 48],
+    [left + size - 34, y + size - 34, 28],
+  ] as const
+  MARK_REGIONS.forEach((region, index) => {
+    const [x, targetY, width] = corners[index]!
+    const mark = scene.add.graphics().setDepth(116)
+    const block = (half: number, color: number) => mark.fillStyle(color).fillRect(-half, -half, half * 2, half * 2)
+    block(24, MARK_COLORS[region])
+    block(18, 0xffffff)
+    block(12, COLORS.ink)
+    mark.setPosition(62 + index * 78, top + 148)
+    created.push(mark)
+    scene.tweens.add({ targets: mark, x, y: targetY, scale: width / 48, delay: 150 + index * 140, duration: 520, ease: 'Back.out' })
+  })
+}
+
+/** The last card of the ending: the title the player now carries. */
+export function showTitleCard(scene: BaseScene, title: string): Promise<void> {
+  const close = scene.openModal()
+  const top = Math.max(SAFE.top + 60, Math.round((HEIGHT - 300) / 2))
+  const shade = scene.add.rectangle(0, 0, WIDTH, HEIGHT, 0x0c0820, 0.85).setOrigin(0).setDepth(110).setInteractive()
+  const frame = panel(scene, 16, top, WIDTH - 32, 280, COLORS.night).setDepth(111)
+  const heading = label(scene, WIDTH / 2, top + 30, t('titleCardHeading'), { size: 16, color: 0xffffff, align: 'center', wrap: WIDTH - 64 }).setDepth(112)
+  const name = label(scene, WIDTH / 2, top + 92, title, { size: 24, color: COLORS.gold, align: 'center', stroke: COLORS.ink, wrap: WIDTH - 56 }).setDepth(112)
+  const note = label(scene, WIDTH / 2, top + 150, t('titleCardNote'), { size: 14, color: 0xcfc6ff, align: 'center', wrap: WIDTH - 64 }).setDepth(112)
+  sound.play('evolve')
+  for (const x of [70, WIDTH / 2, WIDTH - 70]) burst(scene, x, top - 4, 'heal', 114)
+
+  return new Promise((done) => {
+    let finished = false
+    const cleanup = () => {
+      if (finished) return
+      finished = true
+      for (const object of [shade, frame, heading, name, note]) object.destroy()
+      ok.destroy()
+      close()
+      done()
+    }
+    scene.onShutdown(cleanup)
+    const ok = button(scene, { id: 'next', x: 90, y: top + 208, w: WIDTH - 180, h: 52, text: t('ok'), fill: COLORS.gold, onPress: cleanup })
     ok.container.setDepth(113)
   })
 }

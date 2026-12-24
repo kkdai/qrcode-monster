@@ -128,11 +128,15 @@ export class Game {
   }
 
   /** Walks the shortest route over the current map, avoiding encounter tiles unless `allowEncounter` is set. */
-  async walkTo(x: number, y: number, options: { allowEncounter?: boolean; marketPuzzle?: boolean; harborTide?: number } = {}) {
+  async walkTo(x: number, y: number) {
     const from = await this.position()
+    // Gates and vines follow whatever the game has saved.
+    const state = await this.page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('qrm.world') ?? '{}'))[0] as Record<string, never> | undefined)
     const map = MAPS[from.map ?? 'town'] ?? MAPS.town
     const open = (cx: number, cy: number) =>
-      isTileWalkable(map, cx, cy, options) && (options.allowEncounter || map.grid[cy]?.[cx] !== map.encounterTile)
+      isTileWalkable(map, cx, cy, state ?? {}) &&
+      map.grid[cy]?.[cx] !== map.encounterTile &&
+      ((cx === x && cy === y) || !map.exits.some((exit) => exit.x === cx && exit.y === cy))
     const steps = [['up', 0, -1], ['down', 0, 1], ['left', -1, 0], ['right', 1, 0]] as const
     const queue: Array<{ x: number; y: number; path: Array<'up' | 'down' | 'left' | 'right'> }> = [{ x: from.x, y: from.y, path: [] }]
     const seen = new Set([`${from.x},${from.y}`])
