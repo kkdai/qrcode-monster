@@ -9,6 +9,7 @@ export async function fight(game: Game, plan: 'capture' | 'attack' | 'run') {
   while ((await game.scene()).includes('battle')) {
     const ids = await game.ids()
     if (ids.length === 1 && ids[0] === 'next') await game.tap('next').catch(() => {})
+    else if (ids.includes('skip')) await game.tap('skip').catch(() => {})
     else if (ids.includes('capsule') && plan === 'capture') await game.tap('capsule').catch(() => {})
     else if (ids.includes('back') && !ids.includes('move-0') && !ids.includes('member-1')) {
       // The bag is open and has nothing this plan can use.

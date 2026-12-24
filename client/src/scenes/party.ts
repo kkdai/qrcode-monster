@@ -8,6 +8,7 @@ import { BOTTOM, BaseScene, EXTRA, HEIGHT, SAFE, WIDTH } from '../ui/base.ts'
 import { choose, confirm, say, toast } from '../ui/dialog.ts'
 import { prompt } from '../ui/input.ts'
 import { elementChip, moveName, rarityColor, statLine } from '../ui/monster-info.ts'
+import { openShareModal } from '../ui/share-modal.ts'
 import { backdrop, fadeIn, goTo, header } from '../ui/screen.ts'
 import { COLORS, bar, button, label, panel, type Button } from '../ui/widgets.ts'
 
@@ -138,9 +139,21 @@ export class PartyScene extends BaseScene {
       made.container.setDepth(52)
       buttons.push(made)
     })
-    const closer = button(this, { id: 'back', x: 100, y: dy + 562, w: 160, h: 56, text: t('back'), sfx: 'cancel', onPress: dismiss })
+    const closer = button(this, { id: 'back', x: 24, y: dy + 562, w: 152, h: 56, text: t('back'), sfx: 'cancel', onPress: dismiss })
     closer.container.setDepth(52)
     buttons.push(closer)
+    const sharer = button(this, {
+      id: 'share',
+      x: 184,
+      y: dy + 562,
+      w: 152,
+      h: 56,
+      text: t('share'),
+      fill: COLORS.gold,
+      onPress: () => void openShareModal(this, player, monster),
+    })
+    sharer.container.setDepth(52)
+    buttons.push(sharer)
   }
 
   private async change(task: () => Promise<void>, open?: string) {

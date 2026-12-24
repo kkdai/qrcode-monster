@@ -7,6 +7,7 @@ import {
   stageOf,
   type BattleResult,
   type Growth,
+  type MonsterSave,
   type PublicPlayer,
   type Rewards,
 } from '@qrm/shared'
@@ -15,10 +16,11 @@ import { monsterTexture } from '../art/monsters.ts'
 import { sound } from '../audio.ts'
 import { errorText, getLanguage, t } from '../i18n.ts'
 import { BOTTOM, EXTRA, HEIGHT, SAFE, WIDTH, type BaseScene } from '../ui/base.ts'
-import { say } from '../ui/dialog.ts'
+import { choose, say } from '../ui/dialog.ts'
 import { burst, qrTexture } from '../ui/fx.ts'
 import { moveName } from '../ui/monster-info.ts'
 import { goTo } from '../ui/screen.ts'
+import { openShareModal } from '../ui/share-modal.ts'
 import { COLORS, button, label, panel, wait } from '../ui/widgets.ts'
 import { LAYOUTS } from './battle-actor.ts'
 
@@ -85,6 +87,27 @@ async function evolution(scene: BaseScene, genome: string, growth: Growth, name:
   for (const object of [shade, sprite, code]) object.destroy()
 }
 
+async function offerShare(scene: BaseScene, player: PublicPlayer, monsters: MonsterSave[], kind: 'caught' | 'evolved') {
+  if (!scene.scene.isActive() || monsters.length === 0) return
+  const displayName = (monster: MonsterSave) => monster.nickname ?? monsterName(monster.genome, monster.level, getLanguage())
+  const picked =
+    monsters.length === 1
+      ? await choose<MonsterSave | null>(scene, t(kind === 'caught' ? 'shareCaughtAsk' : 'shareEvolvedAsk', { name: displayName(monsters[0]!) }), [
+          { id: 'share', text: t('shareCard'), value: monsters[0]!, fill: COLORS.gold },
+          { id: 'skip', text: t('skipContinue'), value: null },
+        ])
+      : await choose<MonsterSave | null>(scene, t('shareEvolvedMultiAsk'), [
+          ...monsters.map((monster, index) => ({
+            id: index === 0 ? 'share' : `share-${index}`,
+            text: t('shareMonsterBtn', { name: displayName(monster) }),
+            value: monster as MonsterSave | null,
+            fill: COLORS.gold,
+          })),
+          { id: 'skip', text: t('skipContinue'), value: null },
+        ])
+  if (picked && scene.scene.isActive()) await openShareModal(scene, player, picked)
+}
+
 export async function showResults(
   scene: BaseScene,
   result: BattleResult,
@@ -94,30 +117,44 @@ export async function showResults(
 ) {
   if (result === 'win') sound.play('level')
   if (result === 'win' || result === 'lose' || result === 'draw') await tell(t(result))
+  if (!scene.scene.isActive()) return
   if (rewards.caught) {
     const caught = player.monsters[rewards.caught]!
     const name = monsterName(caught.genome, caught.level, getLanguage())
     await tell(t('joined', { name, where: t(player.party.includes(caught.id) ? 'party' : 'storage') }))
+    await offerShare(scene, player, [caught], 'caught')
+    if (!scene.scene.isActive()) return
   }
   if (rewards.coins > 0) {
     sound.play('buy')
     if (rewards.firstClear) await tell(t('firstClear'))
     await tell(t('coinsGot', { n: rewards.coins }))
+    if (!scene.scene.isActive()) return
   }
+  const evolved: MonsterSave[] = []
   for (const growth of rewards.growth) {
+    if (!scene.scene.isActive()) return
     const monster = player.monsters[growth.id]
     if (!monster) continue
     const named = (level: number) => monster.nickname ?? monsterName(monster.genome, level, getLanguage())
     const before = named(growth.from)
     await tell(t('expGot', { name: before, n: growth.exp }))
-    if (growth.to === growth.from) continue
+    if (!scene.scene.isActive() || growth.to === growth.from) continue
     sound.play('level')
     burst(scene, 100, LAYOUTS.you.sprite.y - 72, 'heal')
     await levelPanel(scene, before, growth)
     for (const move of growth.learned) await tell(t('learned', { name: before, move: moveName(move) }))
-    if (growth.evolved) await evolution(scene, monster.genome, growth, before, monsterName(monster.genome, growth.to, getLanguage()))
+    if (growth.evolved) {
+      await evolution(scene, monster.genome, growth, before, monsterName(monster.genome, growth.to, getLanguage()))
+      evolved.push(monster)
+    }
+  }
+  if (evolved.length > 0) {
+    await offerShare(scene, player, evolved, 'evolved')
+    if (!scene.scene.isActive()) return
   }
   if (rewards.whiteout !== null) await tell(t('whiteout', { n: rewards.whiteout }))
+  if (!scene.scene.isActive()) return
   if (rewards.quests) {
     for (const kind of rewards.quests.completed) {
       const target = QUEST_DEFS.find((def) => def.kind === kind)!.target
