@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { MARK_REGIONS, QUEST_COUNT, REGIONS, TOWER_FLOORS, TRAIT_LEVEL, dayOf, formatCardName, marksOf, questStatuses, regionOpen, towerFloorIndex, type BattleSource, type RegionId, type TrainerId } from '@qrm/shared'
+import { ELEMENTS, MARK_REGIONS, QUEST_COUNT, REGIONS, TOWER_FLOORS, TRAIT_LEVEL, dayOf, formatCardName, marksOf, questStatuses, regionOpen, towerFloorIndex, type BattleSource, type RegionId, type TrainerId } from '@qrm/shared'
 import { app } from '../app.ts'
 import { MAPS, SPAWN, arcadePower, isPassageOpen, isTileWalkable, operate, type Exit, type MapDef, type MapId, type Npc } from '../art/map.ts'
 import { personTexture, type Facing } from '../art/people.ts'
@@ -234,9 +234,15 @@ export class TownScene extends BaseScene {
     }
 
     // Saves from before traits may already hold grown monsters, which get one explanation.
-    if (!seen('traitsIntro') && Object.values(player.monsters).some((monster) => monster.level >= TRAIT_LEVEL)) {
+    const grown = Object.values(player.monsters).some((monster) => monster.level >= TRAIT_LEVEL)
+    if (!seen('traitsIntro') && grown) {
       markSeen('traitsIntro')
       await this.during(() => say(this, t('traitsIntro', { n: TRAIT_LEVEL })))
+      if (!this.scene.isActive()) return
+    } else if (!seen('gearIntro') && (grown || ELEMENTS.some((element) => player.shards[element] > 0))) {
+      // One piece of news per visit, so old saves are not buried in dialogs.
+      markSeen('gearIntro')
+      await this.during(() => say(this, t('gearIntro')))
       if (!this.scene.isActive()) return
     }
 

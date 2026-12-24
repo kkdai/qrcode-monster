@@ -46,7 +46,7 @@ await scenario(
           'qrm.world',
           JSON.stringify({
             [id!]: {
-              storiesSeen: ['traitsIntro', 'townIntro', 'ending'],
+              storiesSeen: ['traitsIntro', 'gearIntro', 'townIntro', 'ending'],
               marksShown: ['market', 'harbor', 'arcade', 'mountain'],
               visited: ['town'],
             },

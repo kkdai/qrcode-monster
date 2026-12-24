@@ -1,5 +1,5 @@
 import QRCode from 'qrcode'
-import { monsterName, speciesOf, stageOf, type Element, type MonsterSave, type PublicPlayer, type Rarity } from '@qrm/shared'
+import { MAX_LEVEL, monsterName, speciesOf, stageOf, type Element, type MonsterSave, type PublicPlayer, type Rarity } from '@qrm/shared'
 import { getLanguage, t } from './i18n.ts'
 import { drawMonster, toImageData } from './sprites/monster.ts'
 import { SIZE } from './sprites/raster.ts'
@@ -425,8 +425,10 @@ export function renderShareCard(player: PublicPlayer, monster: MonsterSave, orig
   spriteCanvas.height = SIZE
   spriteCanvas.getContext('2d')!.putImageData(imageData, 0, 0)
 
+  const maxed = monster.level >= MAX_LEVEL
   const padX = 72
-  const padTop = 36
+  // Room for the title ribbon above a maxed monster.
+  const padTop = maxed ? 96 : 36
   const padBottom = 46
   const maxW = stageW - padX * 2
   const maxH = stageH - padTop - padBottom
@@ -445,6 +447,17 @@ export function renderShareCard(player: PublicPlayer, monster: MonsterSave, orig
 
   ctx.imageSmoothingEnabled = false
   ctx.drawImage(spriteCanvas, bounds.x, bounds.y, bounds.w, bounds.h, drawX, drawY, drawW, drawH)
+
+  if (maxed) {
+    ctx.strokeStyle = '#f5c542'
+    ctx.lineWidth = 12
+    ctx.strokeRect(stageX - 16, stageY - 16, stageW + 32, stageH + 32)
+    const title = `★ ${t('maxTitle')} ★`
+    const width = measurePill(ctx, title, family, 40)
+    drawPill(ctx, Math.round((SHARE_WIDTH - width) / 2), stageY + 16, title, '#f5c542', '#1b1630', '#1b1630', family, 40)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+  }
 
   // Monster info panel.
   const panelX = 76

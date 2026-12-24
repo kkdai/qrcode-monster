@@ -1,12 +1,13 @@
 import type Phaser from 'phaser'
 import {
+  GEARS,
   MAX_LEVEL,
   TRAITS,
   TRAIT_LEVEL,
   activeTrait,
   expToNext,
+  loadoutOf,
   monsterName,
-  movesOf,
   presetSlotsContaining,
   shardYield,
   speciesOf,
@@ -18,7 +19,10 @@ import {
 import { monsterImage } from '../art/monsters.ts'
 import { getLanguage, t } from '../i18n.ts'
 import { EXTRA, HEIGHT, SAFE, WIDTH, type BaseScene } from './base.ts'
+import { choose } from './dialog.ts'
 import { elementChip, moveName, rarityColor, statLine } from './monster-info.ts'
+import { openMovePicker } from './move-picker.ts'
+import { goTo } from './screen.ts'
 import { openShareModal } from './share-modal.ts'
 import { displayNameOf, formatShards } from './storage-widgets.ts'
 import { COLORS, bar, button, label, panel, type Button } from './widgets.ts'
@@ -35,6 +39,8 @@ export interface MonsterDetailOptions {
   monster: MonsterSave
   actions: MonsterDetailAction[]
   depth?: number
+  /** Redraws the screen with this page open again, after the monster changed. */
+  reopen: (toastMsg?: string) => void
   onClose?: () => void
 }
 
@@ -43,7 +49,7 @@ export interface MonsterDetailOptions {
  * Fits 360x640 and 390x844 across all three languages with traits, lock, and release.
  */
 export function openMonsterDetail(scene: BaseScene, options: MonsterDetailOptions): () => void {
-  const { player, monster, actions, depth = 50, onClose } = options
+  const { player, monster, actions, reopen, depth = 50, onClose } = options
   const { id, genome, level } = monster
   const species = speciesOf(genome)
   const lang = getLanguage()
@@ -90,7 +96,9 @@ export function openMonsterDetail(scene: BaseScene, options: MonsterDetailOption
   add(label(scene, 148, top + 74, `Lv.${level}  HP ${monster.hp}/${max}`, { size: 14, ...(monster.hp === 0 ? { color: COLORS.red } : {}) }))
   add(bar(scene, 150, top + 96, 182, 8, monster.hp / max).g)
   add(bar(scene, 150, top + 110, 182, 5, level >= MAX_LEVEL ? 1 : monster.exp / expToNext(level), 0x58b8f4).g)
-  add(label(scene, 148, top + 118, level >= MAX_LEVEL ? 'MAX' : `EXP ${monster.exp}/${expToNext(level)}`, { size: 14, color: 0x5a5078 }))
+  const maxed = level >= MAX_LEVEL
+  add(label(scene, 148, top + 118, maxed ? `★ ${t('maxTitle')}` : `EXP ${monster.exp}/${expToNext(level)}`, { size: 14, color: maxed ? 0x9a6a00 : 0x5a5078 }))
+  if (maxed) add(scene.add.rectangle(76, top + 73, 120, 124).setStrokeStyle(4, COLORS.gold))
 
   // Shard yield and protection badges (locked / party / preset).
   const yieldInfo = shardYield(monster)
@@ -111,7 +119,7 @@ export function openMonsterDetail(scene: BaseScene, options: MonsterDetailOption
   // Moves (header + 1-2 rows).
   const movesY = statsY + 44
   add(label(scene, 24, movesY, t('moves'), { size: 14, color: 0x5a5078 }))
-  const moves = movesOf(genome, level)
+  const moves = loadoutOf(genome, level, monster.moves)
   moves.forEach((move, i) => {
     add(label(scene, 24 + (i % 2) * 164, movesY + 18 + Math.floor(i / 2) * 20, `・${moveName(move)}`, { size: 14 }))
   })
@@ -136,7 +144,25 @@ export function openMonsterDetail(scene: BaseScene, options: MonsterDetailOption
 
   // Action buttons anchored near the bottom so they stay thumb-reachable and never collide with traits.
   const actionStartY = top + 390
-  actions.forEach((action, i) => {
+  const worn = monster.gear ? GEARS[monster.gear].name[lang] : null
+  const tune: MonsterDetailAction = {
+    id: 'tune',
+    text: worn ? `${t('tuneBtn')}\n[${worn}]` : t('tuneBtn'),
+    fill: 0xd8ecff,
+    run: async () => {
+      const picked = await choose<'gear' | 'moves' | null>(scene, displayNameOf(monster), [
+        { id: 'tune-gear', text: worn ? t('tuneGear', { name: worn }) : t('tuneNoGear'), value: 'gear' },
+        { id: 'tune-moves', text: t('tuneMoves'), value: 'moves' },
+        { id: 'cancel', text: t('cancel'), value: null },
+      ], depth + 60)
+      if (picked === 'gear') goTo(scene, 'gear', { monsterId: id, from: scene.scene.key })
+      if (picked === 'moves' && (await openMovePicker(scene, id, depth + 60))) {
+        dismiss()
+        reopen(t('moveSaved'))
+      }
+    },
+  }
+  ;[...actions, tune].forEach((action, i) => {
     const madeBtn = button(scene, {
       id: action.id,
       x: 24 + (i % 2) * 160,

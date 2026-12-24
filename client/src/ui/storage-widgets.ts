@@ -48,16 +48,17 @@ export function drawCheckBox(g: Phaser.GameObjects.Graphics, x: number, y: numbe
   }
 }
 
-/** Renders the 4-element pixel shard bar with the future gear-crafting note (no fake buttons). */
+/** Renders the 4-element pixel shard bar, with an optional line under it. */
 export function drawShardStrip(
   scene: Phaser.Scene,
   x: number,
   y: number,
   w: number,
   shards: Shards,
+  note?: string,
 ): Array<{ destroy(): void }> {
   const created: Array<{ destroy(): void }> = []
-  const bg = panel(scene, x, y, w, 54, 0x22203a, COLORS.ink)
+  const bg = panel(scene, x, y, w, note ? 54 : 32, 0x22203a, COLORS.ink)
   created.push(bg)
 
   const colW = Math.floor((w - 16) / ELEMENTS.length)
@@ -69,6 +70,6 @@ export function drawShardStrip(
     dots.lineStyle(1, 0xffffff, 0.4).strokeRect(cx, y + 10, 10, 10)
     created.push(label(scene, cx + 14, y + 7, `${t(`element_${element}`)} ${shards[element]}`, { size: 14, color: 0xffffff }))
   })
-  created.push(label(scene, x + w / 2, y + 31, t('shardsFutureNote'), { size: 14, color: 0xd8d0f0, align: 'center' }))
+  if (note) created.push(label(scene, x + w / 2, y + 31, note, { size: 14, color: 0xffe08a, align: 'center' }))
   return created
 }

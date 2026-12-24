@@ -81,7 +81,19 @@ export function familyGenome(element: Element, family: number): Genome {
   return withFamily(DEX_BASE_GENOME, element, family)
 }
 
+/** A battle asks for the same few genomes on every hit. Bounded so a long-running server cannot grow. */
+const speciesCache = new Map<Genome, Species>()
+
 export function speciesOf(genome: Genome): Species {
+  let species = speciesCache.get(genome)
+  if (!species) {
+    if (speciesCache.size >= 4096) speciesCache.clear()
+    speciesCache.set(genome, (species = readSpecies(genome)))
+  }
+  return species
+}
+
+function readSpecies(genome: Genome): Species {
   const element = ELEMENTS[genomeByte(genome, 0) % ELEMENTS.length]!
   const rarity = rarityFor((genomeByte(genome, 1) * 256 + genomeByte(genome, 2)) / 65536)
   const stat = (index: number) => 40 + (genomeByte(genome, index) % 31) + RARITY_INFO[rarity].bonus

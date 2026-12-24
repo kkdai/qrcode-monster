@@ -8,7 +8,8 @@ export function goTo(scene: BaseScene, key: string, data?: object) {
   // A transparent modal swallows input while the screen fades.
   scene.openModal()
   camera.fadeOut(140, 12, 8, 32)
-  camera.once('camerafadeoutcomplete', () => scene.scene.start(key, data))
+  // Without data Phaser hands a scene what it got last time, which would reopen an old popup.
+  camera.once('camerafadeoutcomplete', () => scene.scene.start(key, data ?? {}))
 }
 
 export const fadeIn = (scene: BaseScene) => scene.cameras.main.fadeIn(160, 12, 8, 32)

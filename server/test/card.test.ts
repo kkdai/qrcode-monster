@@ -16,6 +16,8 @@ import {
   cardFallbackCode,
   dayOf,
   isCardId,
+  knownMoves,
+  movesOf,
   statsOf,
   type BackupResponse,
   type BattleView,
@@ -498,5 +500,59 @@ describe('trainer cards and clone challenges', () => {
     const listed = await firestore.listReports()
     expect(listed).toHaveLength(1)
     expect(listed[0]).toMatchObject({ reason: 'spam', targetPlayerId: badNamed.id })
+  })
+
+  it('disables equipped gear and 5th move loadout in both card clone and friend clone battles (kind pvp)', async () => {
+    server = await testServer()
+    const host = await server.createPlayer('Host', 'fire')
+    const challenger = await server.createPlayer('Chl', 'water')
+
+    const waterKnown = knownMoves(STARTERS.water, 35)
+    const fifthWater = waterKnown[4]!
+    const customLoadout = [...waterKnown.slice(0, 3), fifthWater]
+    const fireKnown = knownMoves(STARTERS.fire, 35)
+    // Equip Power Bank (+1 starting energy in PvE) and a 5th-move loadout on a Lv.35 monster.
+    await server.edit(challenger.id, (save) => {
+      const m = save.monsters[save.party[0]!]!
+      m.level = 35
+      m.hp = statsOf(m.genome, 35).hp
+      m.gear = 'powerBank'
+      m.moves = customLoadout
+    })
+    await server.edit(host.id, (save) => {
+      const m = save.monsters[save.party[0]!]!
+      m.level = 35
+      m.hp = statsOf(m.genome, 35).hp
+      m.gear = 'powerBank'
+      m.moves = [...fireKnown.slice(0, 3), fireKnown[4]!]
+    })
+
+    const hostCard = ((await server.call('POST', '/api/card', host.token)).body as MyCardResponse).card.cardId
+    const chlCard = ((await server.call('POST', '/api/card', challenger.token)).body as MyCardResponse).card.cardId
+    await server.call('POST', `/api/cards/${hostCard}/friend`, challenger.token)
+    await server.call('POST', `/api/cards/${chlCard}/friend`, host.token)
+    const friendHandle = ((await server.call('GET', '/api/friends?tab=friend', challenger.token)).body as { friends: Array<{ handle: string }> }).friends[0]!.handle
+
+    const ws = await server.connect(challenger.token)
+    await ws.next('ready')
+
+    const expectedPvpMoves = movesOf(STARTERS.water, PVP_LEVEL)
+    for (const source of [
+      { type: 'card' as const, cardId: hostCard },
+      { type: 'friend' as const, handle: friendHandle },
+    ]) {
+      ws.send({ type: 'battle.start', source })
+      const view: BattleView = (await ws.next('battle.state')).view
+      expect(view.kind).toBe('pvp')
+      expect(view.clone).toBe(true)
+      const active = view.you.party[view.you.active]!
+      expect(active.gear).toBeNull()
+      // Power Bank would grant 3 starting energy if active; PvP stays at default 2.
+      expect(active.energy).toBe(2)
+      expect(active.moves).toEqual(expectedPvpMoves)
+      expect(active.moves).not.toContain(fifthWater)
+      ws.send({ type: 'battle.action', battleId: view.battleId, turn: view.turn, action: { type: 'forfeit' } })
+      await ws.next('battle.end')
+    }
   })
 })

@@ -1,9 +1,10 @@
 /**
- * Everything that bends the standard rules hangs off one set of hooks: guardian field rules, traits,
- * and later equipment. battle.ts only says when an event happens.
+ * Everything that bends the standard rules hangs off one set of hooks: guardian field rules, traits
+ * and gear. battle.ts only says when an event happens.
  */
 import type { BattleState, BattleEvent, Fighter, Side } from './battle.ts'
-import type { Ailment } from './moves.ts'
+import type { GearId } from './gear.ts'
+import type { Ailment, MoveId } from './moves.ts'
 import type { RuleId } from './regions.ts'
 import type { Rng } from './rng.ts'
 import { speciesOf } from './species.ts'
@@ -26,6 +27,8 @@ export interface Turn {
  * holder's. Hooks change the draft directly and never start another event, so they cannot loop.
  */
 export interface Hooks {
+  /** The holder leads its team. Runs while the battle is being built, before any event. */
+  start?(holder: Fighter): void
   /** The holder has just become the active monster. */
   switchIn?(turn: Turn, side: Side): void
   /** The holder left the field, by choice or by fainting. Its replacement is already active. */
@@ -40,6 +43,10 @@ export interface Hooks {
   pierce?(turn: Turn, side: Side): boolean
   /** How many turns an ailment about to land lasts. 0 shrugs it off. */
   ailmentTurns?(turn: Turn, side: Side, kind: Ailment, turns: number): number
+  /** True stops a critical hit on the holder. */
+  blockCrit?(turn: Turn, side: Side): boolean
+  /** The holder has just used a move. */
+  used?(turn: Turn, side: Side, move: MoveId): void
   /** The holder survived a move hit. */
   struck?(turn: Turn, side: Side, effectiveness: number): void
   knockOut?(turn: Turn, side: Side): void
@@ -161,6 +168,114 @@ export const TRAIT_HOOKS: Record<TraitId, Hooks> = {
   },
 }
 
+const opponent = (side: Side): Side => (side === 0 ? 1 : 0)
+
+/** Spends one use of the holder's gear. `target` and `hp` report a monster whose HP it changed. */
+function useGear(turn: Turn, side: Side, holder: Fighter, gear: GearId, change: { target?: Side; hp?: number } = {}) {
+  holder.gearUses += 1
+  turn.events.push({ type: 'gear', side, gear, ...change })
+}
+
+/** Gear numbers, tuned with `npm run sim`. */
+const BUBBLE_DAMAGE = 0.75
+const COUPON_HEAL = 0.08
+const SPIKE_DAMAGE = 0.125
+const BANDAID_BELOW = 0.2
+const ALARM_ROUND = 15
+
+export const GEAR_HOOKS: Record<GearId, Hooks> = {
+  stickyNote: {
+    ailmentTurns(turn, side, _kind, turns) {
+      const fighter = active(turn, side)
+      if (fighter.gearUses > 0) return turns
+      useGear(turn, side, fighter, 'stickyNote')
+      return Math.min(1, turns)
+    },
+  },
+  powerBank: {
+    // Leading only: on every entry it was far too strong.
+    start(holder) {
+      holder.energy = Math.min(MAX_ENERGY, holder.energy + 1)
+      holder.gearUses += 1
+    },
+  },
+  bubbleWrap: {
+    damage(turn, side, amount) {
+      const fighter = active(turn, side)
+      if (fighter.gearUses > 0) return amount
+      useGear(turn, side, fighter, 'bubbleWrap')
+      return Math.max(1, Math.floor(amount * BUBBLE_DAMAGE))
+    },
+  },
+  helmet: {
+    blockCrit(turn, side) {
+      useGear(turn, side, active(turn, side), 'helmet')
+      return true
+    },
+  },
+  coupon: {
+    knockOut(turn, side) {
+      const fighter = active(turn, side)
+      const max = maxHpOf(fighter)
+      const amount = Math.min(max - fighter.hp, Math.floor(max * COUPON_HEAL))
+      if (amount <= 0) return
+      fighter.hp += amount
+      useGear(turn, side, fighter, 'coupon', { target: side, hp: fighter.hp })
+    },
+  },
+  plug: {
+    used(turn, side, move) {
+      const fighter = active(turn, side)
+      if (move !== 'tackle' || fighter.energy >= MAX_ENERGY) return
+      fighter.energy += 1
+      useGear(turn, side, fighter, 'plug')
+    },
+  },
+  spikyCase: {
+    struck(turn, side, effectiveness) {
+      if (effectiveness <= 1) return
+      const holder = active(turn, side)
+      const attacker = active(turn, opponent(side))
+      // Never the last point: a knockout from outside a move would need its own faint handling.
+      const amount = Math.min(attacker.hp - 1, Math.floor(maxHpOf(holder) * SPIKE_DAMAGE))
+      if (amount <= 0) return
+      attacker.hp -= amount
+      useGear(turn, side, holder, 'spikyCase', { target: opponent(side), hp: attacker.hp })
+    },
+  },
+  bandaid: {
+    struck(turn, side) {
+      const fighter = active(turn, side)
+      if (fighter.gearUses > 0 || fighter.energy >= MAX_ENERGY || fighter.hp >= maxHpOf(fighter) * BANDAID_BELOW) return
+      fighter.energy += 1
+      useGear(turn, side, fighter, 'bandaid')
+    },
+  },
+  alarmClock: {
+    roundEnd(turn, side) {
+      const fighter = active(turn, side)
+      if (fighter.gearUses > 0 || turn.state.rounds < ALARM_ROUND || fighter.energy >= MAX_ENERGY) return
+      fighter.energy += 1
+      useGear(turn, side, fighter, 'alarmClock')
+    },
+  },
+  sparkler: {
+    switchOut(turn, side, holder) {
+      if (holder.hp > 0) return
+      const foe = active(turn, opponent(side))
+      if (foe.hp <= 0 || foe.ailment) return
+      const turns = hooksOfFighter(foe).reduce(
+        (left, hooks) => (left > 0 ? (hooks.ailmentTurns?.(turn, opponent(side), 'burn', left) ?? left) : 0),
+        1,
+      )
+      if (turns <= 0) return
+      foe.ailment = { kind: 'burn', turns }
+      useGear(turn, side, holder, 'sparkler')
+      turn.events.push({ type: 'status', side: opponent(side), kind: 'burn' })
+    },
+  },
+}
+
 export interface RuleHooks extends Pick<Hooks, 'switchIn' | 'damage' | 'roundEnd'> {
   /** Rounds between triggers, or null when the rule is not periodic. */
   every: number | null
@@ -236,10 +351,13 @@ export const RULES: Record<RuleId, RuleHooks> = {
 }
 
 export function hooksOfFighter(fighter: Fighter): Hooks[] {
-  return fighter.trait ? [TRAIT_HOOKS[fighter.trait]] : []
+  const hooks: Hooks[] = []
+  if (fighter.trait) hooks.push(TRAIT_HOOKS[fighter.trait])
+  if (fighter.gear) hooks.push(GEAR_HOOKS[fighter.gear])
+  return hooks
 }
 
-/** The field rule first, then the monster's own. */
+/** The field rule first, then the monster's trait, then its gear. */
 export function hooksFor(state: BattleState, fighter: Fighter): Hooks[] {
   return state.rule ? [RULES[state.rule], ...hooksOfFighter(fighter)] : hooksOfFighter(fighter)
 }

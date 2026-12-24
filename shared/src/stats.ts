@@ -1,5 +1,5 @@
 import type { Genome } from './genome.ts'
-import { movesOf, type MoveId } from './moves.ts'
+import { knownMoves, type MoveId } from './moves.ts'
 import { RARITY_INFO, speciesOf, stageOf, type Stats } from './species.ts'
 
 export const MAX_LEVEL = 50
@@ -60,7 +60,7 @@ export function gainExp(monster: Growable, amount: number): Growth {
   if (monster.level >= MAX_LEVEL) monster.exp = 0
   const after = statsOf(monster.genome, monster.level)
   if (monster.hp > 0) monster.hp += after.hp - before.hp
-  const known = movesOf(monster.genome, from)
+  const known = knownMoves(monster.genome, from)
   return {
     exp: gained,
     from,
@@ -68,6 +68,6 @@ export function gainExp(monster: Growable, amount: number): Growth {
     before,
     after,
     evolved: stageOf(monster.level) > stageOf(from),
-    learned: movesOf(monster.genome, monster.level).filter((move) => !known.includes(move)),
+    learned: knownMoves(monster.genome, monster.level).filter((move) => !known.includes(move)),
   }
 }

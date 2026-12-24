@@ -1,6 +1,8 @@
 import {
   DAILY_PVP_REWARDS,
   DEX_MILESTONES,
+  ELEMENTS,
+  GEARS,
   ITEM_PRICES,
   MAX_BATCH_RELEASE,
   MAX_PARTY,
@@ -16,6 +18,9 @@ import {
   emptyPresets,
   emptyShards,
   familyKeyOf,
+  gearOwned,
+  gearShortfall,
+  isLoadout,
   itemUnlocked,
   publicCardState,
   publicFriendsState,
@@ -23,8 +28,10 @@ import {
   shardYield,
   stageOf,
   statsOf,
+  type GearId,
   type ItemId,
   type MonsterSave,
+  type MoveId,
   type PlayerSave,
   type PublicPlayer,
   type QuestReward,
@@ -49,6 +56,7 @@ export function newPlayer(init: {
     coins: 200,
     items: { ...emptyItems(), potion: 3, capsule: 5 },
     shards: emptyShards(),
+    gear: {},
     party: [init.monsterId],
     presets: emptyPresets(),
     monsters: {
@@ -164,6 +172,7 @@ export function releaseMany(player: PlayerSave, ids: readonly string[]): Shards 
     const { element, count } = shardYield(monster)
     gained[element] += count
     player.shards[element] += count
+    if (monster.gear) returnGear(player, monster.gear)
     delete player.monsters[monster.id]
   }
   return gained
@@ -171,6 +180,44 @@ export function releaseMany(player: PlayerSave, ids: readonly string[]): Shards 
 
 export function release(player: PlayerSave, id: string): Shards {
   return releaseMany(player, [id])
+}
+
+function returnGear(player: PlayerSave, gear: GearId) {
+  player.gear[gear] = (player.gear[gear] ?? 0) + 1
+}
+
+/**
+ * `owned` is how many the player had when they asked. A request sent twice finds that count already
+ * passed and costs nothing.
+ */
+export function craft(player: PlayerSave, gear: GearId, owned: number) {
+  const current = gearOwned(player, gear)
+  if (owned < current) return
+  if (owned > current) throw new GameError('bad_request')
+  if (gearShortfall(player.shards, gear)) throw new GameError('not_enough_shards')
+  for (const element of ELEMENTS) player.shards[element] -= GEARS[gear].cost[element] ?? 0
+  returnGear(player, gear)
+}
+
+/** Puts `gear` on a monster, or takes off what it wears when null. The old piece goes back to the bag. */
+export function equip(player: PlayerSave, id: string, gear: GearId | null) {
+  const monster = ownedMonster(player, id)
+  if ((monster.gear ?? null) === gear) return
+  if (gear) {
+    const count = player.gear[gear] ?? 0
+    if (count < 1) throw new GameError('no_gear')
+    if (count === 1) delete player.gear[gear]
+    else player.gear[gear] = count - 1
+  }
+  if (monster.gear) returnGear(player, monster.gear)
+  if (gear) monster.gear = gear
+  else delete monster.gear
+}
+
+export function chooseMoves(player: PlayerSave, id: string, moves: MoveId[]) {
+  const monster = ownedMonster(player, id)
+  if (!isLoadout(monster.genome, monster.level, moves)) throw new GameError('illegal_action')
+  monster.moves = moves
 }
 
 export function savePreset(player: PlayerSave, slot: number, name?: string) {

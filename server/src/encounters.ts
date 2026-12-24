@@ -6,6 +6,7 @@ import {
   RARITIES,
   REGIONS,
   TOWER_FLOORS,
+  TOWN_WILD_EXP,
   TRAINERS,
   applyQuestProgress,
   dayOf,
@@ -53,8 +54,8 @@ function grassGenome(rng: Rng, element: Element | null = null): Genome {
 const storageBlock = (player: PlayerSave) =>
   Object.keys(player.monsters).length >= MAX_MONSTERS ? ('storage_full' as const) : null
 
-function wild(genome: Genome, level: number): TeamInit {
-  return { name: 'wild', ai: true, members: [{ id: 'wild', genome, level }] }
+function wild(genome: Genome, level: number, expScale?: number): TeamInit {
+  return { name: 'wild', ai: true, members: [{ id: 'wild', genome, level }], ...(expScale !== undefined ? { expScale } : {}) }
 }
 
 /** Decides the opponent. Reads the save but never changes it: nothing is written until the battle ends. */
@@ -65,10 +66,11 @@ export function planEncounter(player: PlayerSave, source: Exclude<BattleSource, 
       const region = REGIONS[source.region]
       if (!region.wild) throw new GameError('bad_request')
       const [minLv, maxLv] = region.wild
-      const foe = wild(grassGenome(rng, region.element), randomInt(rng, minLv, maxLv))
+      const expScale = 'wildExp' in region ? region.wildExp : undefined
+      const foe = wild(grassGenome(rng, region.element), randomInt(rng, minLv, maxLv), expScale)
       return { source, kind: 'wild', foe, captureBlock: storageBlock(player), rule: null }
     }
-    const foe = wild(grassGenome(rng), randomInt(rng, 2, 6))
+    const foe = wild(grassGenome(rng), randomInt(rng, 2, 6), TOWN_WILD_EXP)
     return { source, kind: 'wild', foe, captureBlock: storageBlock(player), rule: null }
   }
   if (source.type === 'trainer') {

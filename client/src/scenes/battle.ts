@@ -1,4 +1,4 @@
-import { REGIONS, TRAITS, formatCardName, moveOf, type Action, type BattleEvent, type BattleView, type Element, type RegionId, type RuleId, type Side } from '@qrm/shared'
+import { GEARS, REGIONS, TRAITS, formatCardName, moveOf, type Action, type BattleEvent, type BattleView, type Element, type RegionId, type RuleId, type Side } from '@qrm/shared'
 import { app, type BattleMessage } from '../app.ts'
 import { CLINIC_DOOR } from '../art/map.ts'
 import { sound } from '../audio.ts'
@@ -351,6 +351,16 @@ export class BattleScene extends BaseScene {
         sound.play('blip')
         return this.narrate(t(`traitHit_${event.trait}`, { name }), 700)
       }
+      case 'gear': {
+        this.showTrait(actor, GEARS[event.gear].name[getLanguage()])
+        sound.play('blip')
+        if (event.target !== undefined && event.hp !== undefined) {
+          const changed = this.actor(event.target)
+          burst(this, ...changed.centre, event.target === event.side ? 'heal' : 'none')
+          changed.setHp(event.hp)
+        }
+        return this.narrate(t(`gearHit_${event.gear}`, { name }), 700)
+      }
       case 'burnDamage':
         burst(this, ...actor.centre, 'fire')
         sound.play('hit')
@@ -380,7 +390,7 @@ export class BattleScene extends BaseScene {
     }
   }
 
-  /** A name strip beside the monster whose trait just fired. */
+  /** A name strip beside the monster whose trait or gear just fired. */
   private showTrait(actor: Actor, name: string) {
     // Both sit in the free column right of centre: under the foe's platform, and above your own card.
     const y = actor === this.you ? LAYOUTS.you.hud.y - 32 : LAYOUTS.foe.sprite.y + 12

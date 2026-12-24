@@ -1,4 +1,6 @@
 import {
+  FIFTH_MOVE_LEVEL,
+  MAX_LEVEL,
   QUEST_ALL_CAPSULES,
   QUEST_ALL_COINS,
   QUEST_COINS,
@@ -24,6 +26,7 @@ import { choose, say } from '../ui/dialog.ts'
 import { burst, qrTexture } from '../ui/fx.ts'
 import { moveName } from '../ui/monster-info.ts'
 import { goTo } from '../ui/screen.ts'
+import { openMovePicker } from '../ui/move-picker.ts'
 import { openShareModal } from '../ui/share-modal.ts'
 import { COLORS, button, label, panel, wait } from '../ui/widgets.ts'
 import { LAYOUTS } from './battle-actor.ts'
@@ -109,6 +112,20 @@ async function awakening(scene: BaseScene, genome: string, level: number, name: 
   for (const object of [shade, ring, sprite]) object.destroy()
 }
 
+async function mastery(scene: BaseScene, genome: string, name: string) {
+  const y = HEIGHT / 2 - 80
+  const shade = scene.add.rectangle(0, 0, WIDTH, HEIGHT, 0x100a28, 0.92).setOrigin(0).setDepth(80)
+  const frame = scene.add.rectangle(WIDTH / 2, y, 248, 248).setStrokeStyle(8, COLORS.gold).setDepth(81)
+  const sprite = scene.add.image(WIDTH / 2, y, monsterTexture(scene, genome, stageOf(MAX_LEVEL))).setScale(5).setDepth(82)
+  const title = label(scene, WIDTH / 2, y + 144, t('maxTitle'), { size: 24, color: COLORS.gold, align: 'center' }).setDepth(82)
+  sound.play('evolve')
+  scene.tweens.add({ targets: frame, scale: 1.08, yoyo: true, repeat: -1, duration: 500 })
+  burst(scene, WIDTH / 2, y, 'none', 83)
+  scene.cameras.main.flash(400)
+  await say(scene, t('maxedMsg', { name }), 85)
+  for (const object of [shade, frame, sprite, title]) object.destroy()
+}
+
 async function offerShare(scene: BaseScene, player: PublicPlayer, monsters: MonsterSave[], kind: 'caught' | 'evolved') {
   if (!scene.scene.isActive() || monsters.length === 0) return
   const displayName = (monster: MonsterSave) => monster.nickname ?? monsterName(monster.genome, monster.level, getLanguage())
@@ -177,6 +194,14 @@ export async function showResults(
         if (!progress.storiesSeen.includes('traitsIntro')) progress.storiesSeen.push('traitsIntro')
       })
     }
+    if (growth.from < FIFTH_MOVE_LEVEL && growth.to >= FIFTH_MOVE_LEVEL) {
+      const now = await choose(scene, t('fifthAsk', { name: named(growth.to) }), [
+        { id: 'fifth-now', text: t('fifthNow'), value: true, fill: COLORS.gold },
+        { id: 'skip', text: t('fifthLater'), value: false },
+      ])
+      if (now && scene.scene.isActive()) await openMovePicker(scene, monster.id)
+    }
+    if (growth.from < MAX_LEVEL && growth.to >= MAX_LEVEL && scene.scene.isActive()) await mastery(scene, monster.genome, named(growth.to))
   }
   if (evolved.length > 0) {
     await offerShare(scene, player, evolved, 'evolved')

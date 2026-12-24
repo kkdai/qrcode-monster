@@ -1,5 +1,7 @@
 import {
+  GEARS,
   ITEM_PRICES,
+  LOADOUT_SIZE,
   MAX_BATCH_RELEASE,
   MOVES,
   PRESET_COUNT,
@@ -16,6 +18,7 @@ import {
   type ClientMessage,
   type CreatePlayerRequest,
   type FriendStatus,
+  type GearId,
   type ItemId,
   type MoveId,
   type RegionId,
@@ -64,6 +67,23 @@ export function parseCreatePlayer(body: unknown): CreatePlayerRequest {
 export function parsePurchase(body: unknown): { item: ItemId; qty: number } {
   const { item, qty } = fields(body)
   return { item: keyOf(ITEM_PRICES, item), qty: integer(qty, 1, 99) }
+}
+
+export function parseCraft(body: unknown): { gear: GearId; owned: number } {
+  const { gear, owned } = fields(body)
+  return { gear: keyOf(GEARS, gear), owned: integer(owned, 0, 1_000_000) }
+}
+
+/** Null takes the gear off. */
+export function parseEquip(body: unknown): GearId | null {
+  const { gear } = fields(body)
+  return gear === null ? null : keyOf(GEARS, gear)
+}
+
+export function parseMoves(body: unknown): MoveId[] {
+  const { moves } = fields(body)
+  if (!Array.isArray(moves) || moves.length !== LOADOUT_SIZE) throw new GameError('bad_request')
+  return moves.map((move) => keyOf(MOVES, move) as MoveId)
 }
 
 export function parseParty(body: unknown): string[] {

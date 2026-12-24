@@ -183,11 +183,10 @@ describe('traits in battle', () => {
     const full = (harm(plain) as { amount: number }).amount
     expect((harm(state) as { amount: number }).amount).toBe(Math.ceil(full / 2))
 
-    const sick = battle([member('a', water, 'noiseGuard')], [member('b', wood)])
     const rng = createRng(5)
     let caster = randomGenome(rng)
     while (!legalMoves(caster).includes('burn')) caster = randomGenome(rng)
-    sick.teams[1].members[0]!.genome = caster
+    const sick = battle([member('a', water, 'noiseGuard')], [member('b', caster)])
     lead(sick, 1).energy = MAX_ENERGY
     // Two turns instead of three, one of which has just passed.
     expect(lead(resolve(sick, [tackle, move('burn')], lucky).state, 0).ailment).toEqual({ kind: 'burn', turns: 1 })
