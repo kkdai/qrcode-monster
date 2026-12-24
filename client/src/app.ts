@@ -23,7 +23,7 @@ const TOKEN_KEY = 'qrm.token'
 const LANGUAGE_KEY = 'qrm.lang'
 const PENDING_RESTORE_KEY = 'qrm.pendingRestore'
 
-export type Notice = 'battleLost' | 'saveFailed' | 'missedWin' | 'missedLose' | 'missedDraw'
+export type Notice = 'battleLost' | 'towerReset' | 'saveFailed' | 'missedWin' | 'missedLose' | 'missedDraw'
 const INVITE_KEY = 'qrm.invite'
 const MISSED = { win: 'missedWin', lose: 'missedLose', draw: 'missedDraw' } as const
 

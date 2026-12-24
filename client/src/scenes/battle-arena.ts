@@ -9,9 +9,15 @@ const SKIES: Record<BattleKind, [string, string, string, string]> = {
   pvp: ['#4a3a8a', '#a888d8', '#6a5a9a', '#54467e'],
 }
 
+const MOUNTAIN_SKY: [string, string, string, string] = ['#88b8c8', '#e8f4ec', '#5a8a4a', '#47703c']
+const NIGHT_SKIES: Record<'arcade' | 'tower', [string, string, string, string]> = {
+  arcade: ['#141834', '#4a3c8c', '#3a4258', '#2a3044'],
+  tower: ['#100820', '#5a2a60', '#3c3050', '#2a2038'],
+}
+
 /** Sky, hills and two platforms, painted at half resolution and themed by region when applicable. */
 export function arena(scene: BaseScene, kind: BattleKind, region: RegionId | null = null) {
-  const theme = kind === 'pvp' ? 'pvp' : region === 'market' ? 'market' : region === 'harbor' ? 'harbor' : kind
+  const theme = kind === 'pvp' ? 'pvp' : (region ?? kind)
   // Painted around the two sprites, so the ground follows them on taller screens.
   const h = Math.ceil(HEIGHT / 2)
   const [foe, you] = [LAYOUTS.foe.sprite.y / 2, LAYOUTS.you.sprite.y / 2]
@@ -69,15 +75,28 @@ export function arena(scene: BaseScene, kind: BattleKind, region: RegionId | nul
       return
     }
 
-    const [top, low, ground, shade] = SKIES[kind]
+    const night = theme === 'arcade' || theme === 'tower'
+    const [top, low, ground, shade] = theme === 'mountain' ? MOUNTAIN_SKY : night ? NIGHT_SKIES[theme] : SKIES[kind]
     const sky = ctx.createLinearGradient(0, 0, 0, horizon + 6)
     sky.addColorStop(0, top)
     sky.addColorStop(1, low)
     ctx.fillStyle = sky
     ctx.fillRect(0, 0, 180, horizon + 6)
-    for (const [x, y, r] of [[28, 30, 10], [40, 32, 8], [130, 18, 8], [140, 20, 11]] as const) blob(ctx, 'rgba(255,255,255,0.8)', x, y + (horizon - 104) / 2, r, r * 0.55)
+    if (!night) for (const [x, y, r] of [[28, 30, 10], [40, 32, 8], [130, 18, 8], [140, 20, 11]] as const) blob(ctx, 'rgba(255,255,255,0.8)', x, y + (horizon - 104) / 2, r, r * 0.55)
     blob(ctx, shade, 30, horizon + 8, 70, 26)
     blob(ctx, shade, 160, horizon + 10, 80, 32)
+    if (theme === 'arcade') {
+      for (let x = 6, i = 0; x < 170; x += 24, i++) {
+        rect(ctx, '#20243a', x, horizon - 26 - (i % 3) * 6, 18, 40)
+        rect(ctx, ['#48d8ff', '#ff78b8', '#ffd448'][i % 3]!, x + 3, horizon - 22 - (i % 3) * 6, 12, 7)
+      }
+    } else if (theme === 'mountain') {
+      for (let x = 4; x < 176; x += 13) rect(ctx, '#3a6a3a', x, horizon - 22 - (x % 5) * 3, 3, 30)
+      rect(ctx, 'rgba(255,255,255,0.35)', 0, horizon - 8, 180, 6)
+    } else if (theme === 'tower') {
+      rect(ctx, '#20162c', 78, 0, 24, horizon)
+      for (let y = 6; y < horizon; y += 12) rect(ctx, '#ff5ac8', 82, y, 16, 2)
+    }
     rect(ctx, ground, 0, horizon, 180, h - horizon)
     for (let y = horizon + 4; y < h; y += 9) {
       for (let x = (y * 7) % 23; x < 180; x += 23) rect(ctx, shade, x, y, 3, 1)

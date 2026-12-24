@@ -5,7 +5,7 @@ type Wave = OscillatorType
 type Song = { tempo: number; lead: string; bass: string }
 
 // One character pair per step: note name and octave, or ".." for a rest.
-const SONGS: Record<'town' | 'battle' | 'market' | 'harbor', Song> = {
+const SONGS: Record<'town' | 'battle' | 'market' | 'harbor' | 'arcade' | 'mountain' | 'tower', Song> = {
   town: {
     tempo: 104,
     lead: 'e5..g5..a5g5e5..d5..c5..d5e5g4......f5..a5..c6a5g5..e5..d5..c5d5e5......e5..g5..a5g5e5..d5..c5..a4c5d5......c5..e5..g5e5d5..b4..d5..c5......',
@@ -20,6 +20,21 @@ const SONGS: Record<'town' | 'battle' | 'market' | 'harbor', Song> = {
     tempo: 92,
     lead: 'g4..c5..e5..g5..f5..e5..d5......a4..d5..f5..a5..g5..f5..e5......g4..c5..e5..a5..g5..e5..d5..c5..d5..e5..d5..b4..c5..........',
     bass: 'c3....g3..c3....g3..f2....c3..g2....d3..a2....e3..d3....a3..g2....d3..c3....g3..f2....c3..c3....g3..g2....d3..c3....g3....',
+  },
+  arcade: {
+    tempo: 138,
+    lead: 'e5e5..b5..a5g5..e5..g5a5..b5..d6b5..a5..e5e5..b5..a5g5..a5..b5d6e6..d6b5a5g5......c5c5..g5..f5e5..c5..e5f5..g5..b5g5..f5..',
+    bass: 'e3e3b2..e3e3b2..g2g2d3..a2a2e3..e3e3b2..e3e3b2..g2g2d3..b2b2f3..c3c3g3..c3c3g3..d3d3a3..d3d3a3..e3e3b2..e3e3b2..b2b2f3..',
+  },
+  mountain: {
+    tempo: 84,
+    lead: 'a4....c5..d5..e5........g5..e5..d5..c5..d5....e5..a4............c5....d5..e5..g5..a5....g5..e5..d5....c5..d5..e5....a4......',
+    bass: 'a2......e3......a2......e3......f2......c3......g2......d3......a2......e3......f2......c3......g2......d3......a2......e3..',
+  },
+  tower: {
+    tempo: 112,
+    lead: 'a4..a4c5e5....d5..c5..b4..a4..b4..c5e5..f5..e5......d5..d5..f5a5....g5..f5..e5..d5..e5..c5b4..g4..a4......',
+    bass: 'a2..a2..a2..a2..f2..f2..g2..g2..a2..a2..a2..a2..d3..d3..e3..e3..d3..d3..d3..d3..c3..c3..b2..b2..e3..e3..a2..a2..',
   },
   battle: {
     tempo: 152,

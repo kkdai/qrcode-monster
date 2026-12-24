@@ -1,4 +1,4 @@
-/** Multi-map regions flow: Town -> Night Market (4-sign puzzle, trainer, guardian, mark ceremony, reload, fast travel) -> Old Harbor (both tide levers, construction notice, guardian, mark ceremony, cliffhanger). */
+/** Multi-map regions flow: Town -> Night Market (4-sign puzzle, trainer, guardian, mark ceremony, reload, fast travel) -> Old Harbor (both tide levers, closed arcade gate, guardian, mark ceremony, cliffhanger). */
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -64,7 +64,7 @@ await scenario(async ({ dataDir, open, step }) => {
   step('solved Night Market 4-sign puzzle (including wrong-order reset)')
 
   // 3. Challenge a Night Market trainer (market1 at 10,6) and win.
-  await game.walkTo(10, 7, { marketPuzzle: true })
+  await game.walkTo(10, 7)
   await game.step('up')
   await game.tap('a')
   await game.tap('yes')
@@ -76,7 +76,7 @@ await scenario(async ({ dataDir, open, step }) => {
   step('defeated a Night Market trainer')
 
   // 4. Talk to & defeat Market Guardian (20,8) -> post-guardian story + Finder Mark ceremony (1/4).
-  await game.walkTo(20, 9, { marketPuzzle: true })
+  await game.walkTo(20, 9)
   await game.step('up')
   await game.tap('a')
   await game.sees(/滋滋/)
@@ -97,7 +97,7 @@ await scenario(async ({ dataDir, open, step }) => {
   step('reloaded and stayed in Night Market')
 
   // 6. Fast travel via Night Market sign -> Town, then Town Sign -> Night Market (and verify arcade/mountain are NOT listed).
-  await game.walkTo(3, 11, { marketPuzzle: true })
+  await game.walkTo(3, 11)
   await game.step('up')
   await game.tap('a')
   await game.waitFor('travel-town')
@@ -120,7 +120,7 @@ await scenario(async ({ dataDir, open, step }) => {
   step('fast travel between Town and Night Market works without unbuilt regions')
 
   // 7. Walk east from Night Market into Old Harbor!
-  await game.walkTo(22, 12, { marketPuzzle: true })
+  await game.walkTo(22, 12)
   await game.step('right')
   await game.until('entered harbor', async () => (await game.position()).map === 'harbor')
   await game.waitFor('skip')
@@ -129,31 +129,30 @@ await scenario(async ({ dataDir, open, step }) => {
   await game.waitFor('scan')
 
   // 8. Pull Tide Lever A (6,10) to open west sandbar (tide = 1), cross to middle pier.
-  await game.walkTo(6, 11, { harborTide: 0 })
+  await game.walkTo(6, 11)
   await game.step('up')
   await game.tap('a')
   await game.sees(/沙洲/)
   await game.advance('a')
 
-  // Check Electric Arcade construction barricade at (12,3).
-  await game.walkTo(12, 4, { harborTide: 1 })
+  // The way to Electric Arcade stays shut at (12,3).
+  await game.walkTo(12, 4)
   await game.step('up')
-  await game.tap('a')
-  await game.sees(/施工中/)
+  await game.sees(/海生清醒/)
   await game.advance('a')
 
   // Pull Tide Lever B (14,9) to raise east pontoon (tide = 3), screenshot bridges & lighthouse.
-  await game.walkTo(14, 10, { harborTide: 1 })
+  await game.walkTo(14, 10)
   await game.step('up')
   await game.tap('a')
   await game.sees(/浮橋/)
   await game.advance('a')
-  await game.walkTo(15, 11, { harborTide: 3 })
+  await game.walkTo(15, 11)
   await game.shot('regions-07-harbor-tide-open')
-  step('crossed both Old Harbor tide gate states and saw Electric Arcade construction notice')
+  step('crossed both Old Harbor tide gate states and saw the closed way to Electric Arcade')
 
   // 9. Cross to Lighthouse Island, defeat Harbor Guardian (20,10), watch Harbor battle + Mark ceremony (2/4) + cliffhanger!
-  await game.walkTo(20, 11, { harborTide: 3 })
+  await game.walkTo(20, 11)
   await game.step('up')
   await game.tap('a')
   await game.sees(/海霧/)

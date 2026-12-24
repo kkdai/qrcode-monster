@@ -162,3 +162,9 @@ details p { margin: 8px 0 0; }
   html { scroll-behavior: auto; }
   .button { transition: none; }
 }
+
+.gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.gallery figure { margin: 0; text-align: center; }
+.gallery img { display: block; width: 100%; height: auto; border: 4px solid var(--ink); border-radius: 8px; }
+#adventure ~ .features ul, #updates ~ .panel ul { margin: 0; padding-left: 1.2em; }
+#updates ~ .panel { margin-bottom: 16px; }

@@ -1,7 +1,8 @@
 import type Phaser from 'phaser'
 import { createRng } from '@qrm/shared'
-import type { Building, MapDef } from './map.ts'
+import { isPassageOpen, type Building, type MapDef, type Mechanisms } from './map.ts'
 import { blob, canvasTexture, rect, stamp } from './pixel.ts'
+import { ARCADE_PAINTERS, MOUNTAIN_PAINTERS, knotSprite, screenBlock, sparkSprite, switchSprite, towerDoor } from './tiles-north.ts'
 
 /** Map tiles are 16 art pixels, shown at twice that size. */
 export const TILE = 16
@@ -211,10 +212,6 @@ const HARBOR_PAINTERS: Record<string, (ctx: CanvasRenderingContext2D) => void> =
     harborQuay(ctx, 73)
     rect(ctx, 'rgba(30, 130, 110, 0.35)', 0, 0, TILE, TILE)
     blob(ctx, '#266b64', 8, 10, 6, 4)
-  },
-  construction: (ctx) => {
-    harborQuay(ctx, 79)
-    barrierSprite(ctx)
   },
 }
 
@@ -510,6 +507,7 @@ export function buildMapAssets(scene: Phaser.Scene, map: MapDef): MapAssets {
     for (const [name, painter] of Object.entries(TOWN_PAINTERS)) reg(`tile:${name}`, TILE, TILE, painter)
     reg('tuft', TILE, TILE, tuft)
     reg('tree', 32, 42, tree)
+    reg('towerDoor', 20, 22, towerDoor)
   } else if (map.theme === 'market') {
     for (const [name, painter] of Object.entries(MARKET_PAINTERS)) reg(`tile:${name}`, TILE, TILE, painter)
     reg('steam', TILE, TILE, steamOverlay)
@@ -517,6 +515,18 @@ export function buildMapAssets(scene: Phaser.Scene, map: MapDef): MapAssets {
       reg(`neon:${i}:0`, TILE, NEON_HEIGHT, (ctx) => neonSignSprite(ctx, i, false))
       reg(`neon:${i}:1`, TILE, NEON_HEIGHT, (ctx) => neonSignSprite(ctx, i, true))
     }
+  } else if (map.theme === 'arcade') {
+    for (const [name, painter] of Object.entries(ARCADE_PAINTERS)) reg(`tile:${name}`, TILE, TILE, painter)
+    reg('spark', TILE, TILE, sparkSprite)
+    for (let i = 0; i < 3; i++) {
+      for (const on of [0, 1]) reg(`switch:${i}:${on}`, TILE, 24, (ctx) => switchSprite(ctx, i, on === 1))
+    }
+  } else if (map.theme === 'tower') {
+    for (const [name, painter] of Object.entries(ARCADE_PAINTERS)) reg(`tile:${name}`, TILE, TILE, painter)
+  } else if (map.theme === 'mountain') {
+    for (const [name, painter] of Object.entries(MOUNTAIN_PAINTERS)) reg(`tile:${name}`, TILE, TILE, painter)
+    reg('tuft', TILE, TILE, tuft)
+    for (let i = 0; i < 3; i++) reg(`knot:${i}`, TILE, 23, (ctx) => knotSprite(ctx, i))
   } else if (map.theme === 'harbor') {
     for (const [name, painter] of Object.entries(HARBOR_PAINTERS)) reg(`tile:${name}`, TILE, TILE, painter)
     reg('kelp', TILE, TILE, kelpOverlay)
@@ -534,6 +544,16 @@ export function buildMapAssets(scene: Phaser.Scene, map: MapDef): MapAssets {
     } else if (building.style === 'harborHeal') {
       const style: HouseStyle = { roof: '#2f72b4', roofLight: '#5a9ee0', wall: '#f4f6fa', emblem: 'cross' }
       reg(name, building.w * TILE, building.h * TILE + 3, (ctx) => house(ctx, building.w, building.h, style))
+    } else if (building.style === 'arcadeHeal' || building.style === 'mountainHeal' || building.style === 'teaHouse') {
+      const style: HouseStyle =
+        building.style === 'arcadeHeal'
+          ? { roof: '#5a48b8', roofLight: '#8a78e0', wall: '#e8e4f8', emblem: 'cross' }
+          : building.style === 'mountainHeal'
+            ? { roof: '#b85848', roofLight: '#e08070', wall: '#f4ecd8', emblem: 'cross' }
+            : { roof: '#2f6a48', roofLight: '#58a070', wall: '#e8d8a8', emblem: 'none' }
+      reg(name, building.w * TILE, building.h * TILE + 3, (ctx) => house(ctx, building.w, building.h, style))
+    } else if (building.style === 'screenWall') {
+      reg(name, building.w * TILE, building.h * TILE + 3, (ctx) => screenBlock(ctx, building.w, building.h))
     } else if (building.style === 'containerRed') {
       reg(name, building.w * TILE, building.h * TILE + 3, (ctx) => containerArt(ctx, building.w, building.h, '#d64848', '#9e2e30', '#f07468'))
     } else if (building.style === 'containerBlue') {
@@ -573,7 +593,7 @@ export function paintGround(
   map: MapDef,
   name: 'ground' | 'ground2',
   frame: 0 | 1,
-  options: { marketPuzzle?: boolean; harborTide?: number } = {},
+  options: Partial<Mechanisms> = {},
 ) {
   const full = assets.key(name)
   if (scene.textures.exists(full)) scene.textures.remove(full)
@@ -610,7 +630,7 @@ function tileKind(
   x: number,
   y: number,
   frame: 0 | 1,
-  options: { marketPuzzle?: boolean; harborTide?: number },
+  options: Partial<Mechanisms>,
 ): string {
   if (theme === 'town') {
     if (tile === '=') return 'path'
@@ -627,10 +647,35 @@ function tileKind(
     if (tile === '=') return 'plank'
     if (tile === 'S') return 'sign'
     if (tile === '"') return 'seaweed'
-    if (tile === 'C') return 'construction'
     if (tile === 'X') return ((options.harborTide ?? 0) & 1) === 1 ? 'sandbar' : sea
     if (tile === 'Y') return ((options.harborTide ?? 0) & 2) === 2 ? 'pontoon' : sea
     return (x * 5 + y * 7) % 4 ? 'quay' : 'quay2'
+  }
+  if (theme === 'arcade' || theme === 'tower') {
+    if (tile === '=') return 'path'
+    if (tile === 'W') return 'wall'
+    if (tile === 'V') return frame === 0 ? 'screen' : 'screen2'
+    if (tile === 'm') return 'cabinet'
+    if (tile === 'S') return 'sign'
+    if (tile === '"') return 'encounter'
+    if (tile === 'K') return 'secret'
+    if (tile === 'R') return 'reset'
+    if (tile === 'M') return 'breaker'
+    const circuit = 'ijk'.indexOf(tile)
+    if (circuit >= 0) return `shutter${circuit}:${isPassageOpen(tile, options) ? 1 : 0}`
+    return (x * 5 + y * 3) % 4 ? 'floor' : 'floor2'
+  }
+  if (theme === 'mountain') {
+    if (tile === '=') return 'path'
+    if (tile === 'W' || tile === '#') return 'bamboo'
+    if (tile === '~') return frame === 0 ? 'fall' : 'fall2'
+    if (tile === 'e') return 'tea'
+    if (tile === 'S') return 'sign'
+    if (tile === '"') return 'encounter'
+    if (tile === 'K') return 'secret'
+    const arrangement = 'xyz'.indexOf(tile)
+    if (arrangement >= 0) return `vine${arrangement}:${isPassageOpen(tile, options) ? 1 : 0}`
+    return (x * 7 + y * 3) % 5 ? 'floor' : 'floor2'
   }
   // market
   if (tile === '=') return 'path'
