@@ -68,6 +68,17 @@ export function parseNickname(body: unknown): string | null {
   return nickname === '' ? null : displayName(nickname)
 }
 
+const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/
+const CARD_PATTERN = /^([0-9a-f]{32})\.([A-Za-z0-9_-]{43})$/
+
+export function parseRestore(body: unknown): { id: string; code: string; secret: string } {
+  const { card, secret } = fields(body)
+  if (typeof secret !== 'string' || !SECRET_PATTERN.test(secret)) throw new GameError('bad_request')
+  const match = typeof card === 'string' ? CARD_PATTERN.exec(card) : null
+  if (!match) throw new GameError('backup_invalid')
+  return { id: match[1]!, code: match[2]!, secret }
+}
+
 function parseAction(value: unknown): Action {
   const action = fields(value)
   switch (action.type) {

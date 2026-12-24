@@ -10,6 +10,7 @@ import { errorText, t, trainerName } from '../i18n.ts'
 import { ApiError } from '../net.ts'
 import { BOTTOM, BaseScene, HEIGHT, SAFE, WIDTH, type Pad } from '../ui/base.ts'
 import { choose, confirm, say, toast } from '../ui/dialog.ts'
+import { finishRestoredUi } from '../ui/restore.ts'
 import { fadeIn, goTo, muteButton } from '../ui/screen.ts'
 import { COLORS, button, drawPanel, label, panel } from '../ui/widgets.ts'
 import { encounterTransition } from '../ui/fx.ts'
@@ -91,7 +92,10 @@ export class TownScene extends BaseScene {
       window.removeEventListener('keyup', onUp)
       window.removeEventListener('blur', release)
     })
-    if (app.notice) {
+    if (app.justRestored) {
+      app.justRestored = false
+      void this.during(() => finishRestoredUi(this))
+    } else if (app.notice) {
       const notice = app.notice
       app.notice = null
       void this.during(() => say(this, t(notice)))
@@ -210,9 +214,17 @@ export class TownScene extends BaseScene {
     const g = this.add.graphics()
     g.fillStyle(0x0c1410, 0.35).fillRect(0, BOTTOM - 156, WIDTH, HEIGHT - BOTTOM + 156)
     const top = SAFE.top + 8
-    panel(this, 6, top, 124, 48)
-    label(this, 16, top + 6, app.player?.name ?? '', { size: 14 })
-    label(this, 16, top + 26, t('coins', { n: app.player?.coins ?? 0 }), { size: 12, color: 0x8a6400 })
+    const menu = button(this, { id: 'menu', x: 6, y: top, w: 124, h: 48, onPress: () => goTo(this, 'menu') })
+    menu.container.add([
+      label(this, 10, 6, app.player?.name ?? '', { size: 14 }),
+      label(this, 10, 26, t('coins', { n: app.player?.coins ?? 0 }), { size: 12, color: 0x8a6400 }),
+    ])
+    if (app.player && !app.player.hasBackup && Object.keys(app.player.monsters).length >= 3) {
+      const dot = this.add.graphics()
+      dot.fillStyle(COLORS.ink).fillCircle(116, 10, 6)
+      dot.fillStyle(COLORS.accent).fillCircle(116, 10, 4)
+      menu.container.add(dot)
+    }
     button(this, { id: 'party', x: 138, y: top, w: 80, h: 48, size: 14, text: t('party'), onPress: () => goTo(this, 'party') })
     button(this, { id: 'dex', x: 222, y: top, w: 76, h: 48, size: 14, text: t('dex'), onPress: () => goTo(this, 'dex') })
     muteButton(this, 304, top)

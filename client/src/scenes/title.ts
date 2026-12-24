@@ -4,7 +4,11 @@ import { monsterImage, shadowTexture } from '../art/monsters.ts'
 import { sound } from '../audio.ts'
 import { getLanguage, t } from '../i18n.ts'
 import { BOTTOM, BaseScene, EXTRA, SAFE, WIDTH } from '../ui/base.ts'
-import { backdrop, fadeIn, goTo, muteButton } from '../ui/screen.ts'
+import { choose, say } from '../ui/dialog.ts'
+import { finishRestoredUi, runRestoreFlow } from '../ui/restore.ts'
+import { backdrop, fadeIn, goTo, loading, muteButton } from '../ui/screen.ts'
+import { errorText } from '../i18n.ts'
+import { ApiError } from '../net.ts'
 import { COLORS, button, label } from '../ui/widgets.ts'
 
 const NAMES: Record<Language, string> = { 'zh-TW': '中文', en: 'English', ja: '日本語' }
@@ -39,23 +43,50 @@ export class TitleScene extends BaseScene {
       this.tweens.add({ targets: monster, scaleY: 1.94, scaleX: 2.05, yoyo: true, repeat: -1, duration: 700 + index * 130 })
     })
 
-    button(this, {
-      id: 'start',
-      x: 80,
-      y: BOTTOM - 210,
-      w: 200,
-      h: 60,
-      size: 20,
-      fill: COLORS.accent,
-      color: 0xffffff,
-      text: t(this.signedIn ? 'continue' : 'start'),
-      onPress: () => goTo(this, this.signedIn ? 'town' : 'intro'),
-    })
+    if (this.signedIn) {
+      button(this, {
+        id: 'start',
+        x: 80,
+        y: BOTTOM - 210,
+        w: 200,
+        h: 60,
+        size: 20,
+        fill: COLORS.accent,
+        color: 0xffffff,
+        text: t('continue'),
+        onPress: () => goTo(this, 'town'),
+      })
+    } else {
+      button(this, {
+        id: 'start',
+        x: 60,
+        y: BOTTOM - 224,
+        w: 240,
+        h: 56,
+        size: 20,
+        fill: COLORS.accent,
+        color: 0xffffff,
+        text: t('start'),
+        onPress: () => goTo(this, 'intro'),
+      })
+      button(this, {
+        id: 'restore',
+        x: 60,
+        y: BOTTOM - 156,
+        w: 240,
+        h: 48,
+        size: 14,
+        fill: COLORS.panel,
+        text: t('restoreProgress'),
+        onPress: () => goTo(this, 'scan', { mode: 'restore' }),
+      })
+    }
+    const langY = this.signedIn ? BOTTOM - 118 : BOTTOM - 96
     LANGUAGES.forEach((language, index) => {
       button(this, {
         id: `lang-${language}`,
         x: 27 + index * 106,
-        y: BOTTOM - 118,
+        y: langY,
         w: 94,
         h: 48,
         size: 14,
@@ -68,6 +99,48 @@ export class TitleScene extends BaseScene {
       })
     })
     muteButton(this, WIDTH - 56, SAFE.top + 8)
+    void this.handleStartupBackup()
+  }
+
+  private async handleStartupBackup() {
+    if (app.pendingRestoreFailed) {
+      app.pendingRestoreFailed = false
+      await say(this, t('e_backup_invalid'))
+      if (!this.scene.isActive()) return
+    }
+    if (this.signedIn && app.hasPendingRestore()) {
+      const resume = await choose(this, t('pendingRestoreAsk'), [
+        { id: 'yes', text: t('pendingRestoreContinue'), value: true, fill: COLORS.gold },
+        { id: 'cancel', text: t('no'), value: false },
+      ])
+      if (!this.scene.isActive()) return
+      if (!resume) {
+        app.discardPendingRestore()
+      } else {
+        const close = this.openModal()
+        const stop = loading(this, t('restoring'))
+        try {
+          const pending = await app.finishPendingRestore()
+          stop()
+          close()
+          if (pending === 'restored') {
+            sound.play('heal')
+            await finishRestoredUi(this)
+            return
+          }
+          if (pending === 'invalid') await say(this, t('e_backup_invalid'))
+        } catch (error) {
+          stop()
+          close()
+          await say(this, errorText(error instanceof ApiError ? error.code : 'network'))
+        }
+        if (!this.scene.isActive()) return
+      }
+    }
+    const incoming = app.takeIncomingBackup()
+    if (!incoming) return
+    if (incoming.kind === 'broken') await say(this, t('backupBroken'))
+    else await runRestoreFlow(this, incoming.card)
   }
 
   /** The three corner squares of a QR code, framing the logo. */

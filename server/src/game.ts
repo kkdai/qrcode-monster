@@ -56,8 +56,8 @@ export function newPlayer(init: {
   }
 }
 
-export function publicPlayer({ tokenHash: _secret, ...player }: PlayerSave): PublicPlayer {
-  return player
+export function publicPlayer({ tokenHash: _secret, backupHash, ...player }: PlayerSave): PublicPlayer {
+  return { ...player, hasBackup: Boolean(backupHash) }
 }
 
 export function ownedMonster(player: PlayerSave, id: string): MonsterSave {

@@ -42,7 +42,11 @@ export function attachWebSocket(server: Server, config: Config, store: Store, hu
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message))
     }
     const fail = (code: ErrorCode) => send({ type: 'error', code })
-    const connection: Connection = { send, close: () => ws.close(4000, 'replaced') }
+    const connection: Connection = {
+      send,
+      close: () => ws.close(4000, 'replaced'),
+      open: () => ws.readyState === ws.OPEN,
+    }
     const authTimer = setTimeout(() => ws.close(4001, 'unauthorized'), config.authMs)
     let playerId: string | null = null
     let queue = Promise.resolve()
@@ -54,8 +58,8 @@ export function attachWebSocket(server: Server, config: Config, store: Store, hu
         const player = await authenticate(store, message.token)
         if (ws.readyState !== ws.OPEN) return
         clearTimeout(authTimer)
-        playerId = player.id
-        return hub.attach(playerId, connection)
+        if (await hub.attach(player.id, connection, player.tokenHash)) playerId = player.id
+        return
       }
       if (!playerId) throw new GameError('unauthorized')
       return hub.handle(playerId, message)
