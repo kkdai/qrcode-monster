@@ -15,9 +15,11 @@ import {
 } from '@qrm/shared'
 import type { Config } from './config.ts'
 import { sameHash } from './auth.ts'
+import { cloneTeamFor, isBlockedBetween, settleCardAttack, settleCardDefense } from './cards.ts'
 import { planEncounter, resultFor, settleEncounter, type Encounter } from './encounters.ts'
 import { GameError } from './errors.ts'
 import { markSeen, partyOf, publicPlayer, settlePvp } from './game.ts'
+import { createLimiter } from './limit.ts'
 import { BattleRoom } from './rooms.ts'
 import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
@@ -66,6 +68,7 @@ export class Hub {
   /** PvP results that ended while their player was disconnected, delivered on the next connect. */
   private readonly missed = new Map<string, BattleEnd>()
   private readonly rng: () => Rng
+  private readonly cardChallenges: (key: string) => boolean
 
   constructor(config: Config, store: Store, stats: Stats = noopStats) {
     this.config = config
@@ -73,6 +76,7 @@ export class Hub {
     this.stats = stats
     const seeds = config.seed === null ? null : createRng(config.seed)
     this.rng = () => createRng(seeds ? seeds() * 2 ** 32 : cryptoInt(2 ** 32))
+    this.cardChallenges = createLimiter(config.cardChallengePerHour, 3_600_000, config.now)
   }
 
   inBattle(playerId: string) {
@@ -254,6 +258,7 @@ export class Hub {
   }
 
   private async startEncounter(playerId: string, source: BattleSource) {
+    if (source.type === 'card') return this.startCardBattle(playerId, source.cardId)
     if (this.inBattle(playerId) || this.waiting.some((entry) => entry.playerId === playerId)) throw new GameError('busy')
     this.starting.add(playerId)
     try {
@@ -296,11 +301,34 @@ export class Hub {
     }
   }
 
+  private async startCardBattle(playerId: string, cardId: string) {
+    if (this.inBattle(playerId) || this.waiting.some((entry) => entry.playerId === playerId)) throw new GameError('busy')
+    if (!this.cardChallenges(playerId)) throw new GameError('rate_limited')
+    this.starting.add(playerId)
+    try {
+      const ownerId = await this.store.getCardOwner(cardId)
+      if (!ownerId) throw new GameError('card_unavailable')
+      if (ownerId === playerId) throw new GameError('self_challenge')
+      const [attacker, defender] = await Promise.all([this.snapshot(playerId), this.store.get(ownerId)])
+      if (!defender || defender.card.id !== cardId || defender.card.paused || isBlockedBetween(attacker, defender)) {
+        throw new GameError('card_unavailable')
+      }
+      const state = createBattle({
+        kind: 'pvp',
+        teams: [teamFor(attacker, true), cloneTeamFor(defender, cardId)],
+      })
+      this.open([playerId, null], state, this.rng(), (final) => this.settleCardBattle(playerId, ownerId, final), true)
+    } finally {
+      this.starting.delete(playerId)
+    }
+  }
+
   private open(
     players: [string, string | null],
     state: BattleState,
     rng: Rng,
     settle: (state: BattleState) => Promise<void>,
+    clone = false,
   ) {
     const pvp = players[1] !== null
     const seated = players.filter((id) => id !== null)
@@ -311,6 +339,7 @@ export class Hub {
       rng,
       turnMs: pvp ? this.config.pvpTurnMs : null,
       disconnectMs: pvp ? this.config.pvpDisconnectMs : this.config.pveDisconnectMs,
+      ...(clone ? { clone: true } : {}),
       send: (playerId, message) => this.send(playerId, message),
       settle,
       closed: () => {
@@ -369,6 +398,33 @@ export class Hub {
       }),
     )
     this.stats.record({ battles: 1, pvpMatches: 1 }, now)
+  }
+
+  private async settleCardBattle(attackerId: string, defenderId: string, state: BattleState) {
+    const now = this.config.now()
+    const outcome = resultFor(state, 0) as 'win' | 'lose' | 'draw'
+    const held = outcome === 'lose'
+    const superHits = state.teams[0].superHits
+
+    const { coins, quests, player, activity } = await this.store.update(attackerId, (draft) => {
+      const settled = settleCardAttack(draft, defenderId, outcome, superHits, now)
+      return { ...settled, activity: markSeen(draft, now), player: publicPlayer(draft) }
+    })
+
+    // Defender's save is updated in its own transaction, touching ONLY defense log & coins.
+    try {
+      await this.store.update(defenderId, (draft) => {
+        settleCardDefense(draft, attackerId, held, now)
+      })
+    } catch (error) {
+      console.error('failed to record card defense', defenderId, error)
+    }
+
+    this.stats.recordActivity(activity, now)
+    this.stats.record({ battles: 1, ...(quests?.allDone ? { questsAllDone: 1 } : {}) }, now)
+    this.release(attackerId)
+    const rewards = { coins, whiteout: null, growth: [], caught: null, firstClear: false, quests }
+    this.send(attackerId, { type: 'battle.end', result: outcome, rewards, player })
   }
 
   /** Frees the player before they hear the battle ended, so their next request is not rejected. */

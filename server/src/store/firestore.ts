@@ -1,11 +1,12 @@
 import { FieldValue, Firestore } from '@google-cloud/firestore'
-import { upgradeSave, type PlayerSave } from '@qrm/shared'
+import { isCardId, upgradeSave, type PlayerSave } from '@qrm/shared'
 import { GameError } from '../errors.ts'
 import {
   STAT_FIELDS,
   isPlayerId,
   isStatsDay,
   normalizeStats,
+  type CardReport,
   type DailyStats,
   type StatsDelta,
   type Store,
@@ -68,5 +69,27 @@ export class FirestoreStore implements Store {
     }
     if (Object.keys(patch).length === 0) return
     await this.db.collection('stats').doc(day).set(patch, { merge: true })
+  }
+
+  async putCard(cardId: string, playerId: string): Promise<void> {
+    if (!isCardId(cardId) || !isPlayerId(playerId)) throw new GameError('bad_request')
+    await this.db.collection('cards').doc(cardId).set({ playerId })
+  }
+
+  async getCardOwner(cardId: string): Promise<string | null> {
+    if (!isCardId(cardId)) return null
+    const snapshot = await this.db.collection('cards').doc(cardId).get()
+    const data = snapshot.data() as { playerId?: unknown } | undefined
+    return typeof data?.playerId === 'string' && isPlayerId(data.playerId) ? data.playerId : null
+  }
+
+  async deleteCard(cardId: string): Promise<void> {
+    if (!isCardId(cardId)) return
+    await this.db.collection('cards').doc(cardId).delete()
+  }
+
+  async addReport(report: CardReport): Promise<void> {
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(report.id)) throw new GameError('bad_request')
+    await this.db.collection('reports').doc(report.id).create(report)
   }
 }

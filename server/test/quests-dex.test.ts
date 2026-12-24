@@ -230,6 +230,10 @@ describe('daily quests on server', () => {
         }),
       addStats: (day, delta) => baseStore.addStats(day, delta),
       getStats: (day) => baseStore.getStats(day),
+      putCard: (cardId, playerId) => baseStore.putCard(cardId, playerId),
+      getCardOwner: (cardId) => baseStore.getCardOwner(cardId),
+      deleteCard: (cardId) => baseStore.deleteCard(cardId),
+      addReport: (report) => baseStore.addReport(report),
     }
     let clock = Date.UTC(2026, 4, 1, 4, 0, 0)
     const srv = await startServer(

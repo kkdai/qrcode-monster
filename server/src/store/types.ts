@@ -1,4 +1,4 @@
-import type { PlayerSave } from '@qrm/shared'
+import type { PlayerSave, ReportReason } from '@qrm/shared'
 
 export const STAT_FIELDS = [
   'newPlayers',
@@ -41,6 +41,15 @@ export function normalizeStats(raw: Partial<Record<string, unknown>>): DailyStat
   return result
 }
 
+export interface CardReport {
+  id: string
+  cardId: string
+  targetPlayerId: string
+  reporterId: string
+  reason: ReportReason
+  createdAt: number
+}
+
 export interface Store {
   create(player: PlayerSave): Promise<void>
   get(id: string): Promise<PlayerSave | null>
@@ -53,6 +62,14 @@ export interface Store {
   addStats(day: string, delta: StatsDelta): Promise<void>
   /** Reads one day's anonymous summary, or null when nothing was recorded. */
   getStats(day: string): Promise<DailyStats | null>
+  /** Maps a public random cardId to its owner playerId in a separate collection. */
+  putCard(cardId: string, playerId: string): Promise<void>
+  /** Resolves a public cardId to its owner playerId, or null if absent. */
+  getCardOwner(cardId: string): Promise<string | null>
+  /** Removes a retired cardId mapping. */
+  deleteCard(cardId: string): Promise<void>
+  /** Persists a structured abuse report with minimal required fields. */
+  addReport(report: CardReport): Promise<void>
 }
 
 export const isPlayerId = (id: string) => /^[0-9a-f]{32}$/.test(id)

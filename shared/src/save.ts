@@ -1,3 +1,10 @@
+import {
+  MAX_BLOCKED_PLAYERS,
+  emptyCardSave,
+  isCardId,
+  type PlayerCardSave,
+  type PublicCardState,
+} from './card.ts'
 import type { Localized } from './family.ts'
 import type { Genome } from './genome.ts'
 import { QUEST_COUNT, type QuestsSave } from './quests.ts'
@@ -80,11 +87,15 @@ export interface PlayerSave {
   trainersBeaten: string[]
   /** Signal Tower floors cleared in the current gauntlet run (0 to 4). */
   towerFloor: number
+  card: PlayerCardSave
   pvp: { wins: number; losses: number }
   createdAt: number
 }
 
-export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash' | 'lastSeenDay'> & { hasBackup: boolean }
+export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash' | 'lastSeenDay' | 'card'> & {
+  hasBackup: boolean
+  card: PublicCardState
+}
 
 /** Records a family and its highest stage reached so far. */
 export function recordFamily(player: Pick<PlayerSave, 'families'>, genome: Genome, stage: Stage) {
@@ -200,6 +211,63 @@ export function upgradeSave(raw: unknown): PlayerSave {
     }
   }
 
+  const normalizePairMap = (rawMap: unknown): Record<string, number> => {
+    const out: Record<string, number> = {}
+    if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out
+    for (const [key, value] of Object.entries(rawMap as Record<string, unknown>)) {
+      if (/^[0-9a-f]{32}$/.test(key)) {
+        const count = nonNegInt(value)
+        if (count > 0) out[key] = count
+      }
+    }
+    return out
+  }
+
+  const rawCard =
+    copy.card && typeof copy.card === 'object' && !Array.isArray(copy.card)
+      ? (copy.card as unknown as Record<string, unknown>)
+      : {}
+  const rawDef =
+    rawCard.defense && typeof rawCard.defense === 'object' && !Array.isArray(rawCard.defense)
+      ? (rawCard.defense as Record<string, unknown>)
+      : {}
+  const rawAtk =
+    rawCard.attack && typeof rawCard.attack === 'object' && !Array.isArray(rawCard.attack)
+      ? (rawCard.attack as Record<string, unknown>)
+      : {}
+  const blockedSeen = new Set<string>()
+  const blocked: string[] = []
+  if (Array.isArray(rawCard.blocked)) {
+    for (const item of rawCard.blocked) {
+      if (typeof item === 'string' && /^[0-9a-f]{32}$/.test(item) && !blockedSeen.has(item)) {
+        blockedSeen.add(item)
+        blocked.push(item)
+        if (blocked.length >= MAX_BLOCKED_PLAYERS) break
+      }
+    }
+  }
+  const card: PlayerCardSave = {
+    ...emptyCardSave(),
+    id: isCardId(rawCard.id) ? rawCard.id : null,
+    paused: rawCard.paused === true,
+    blocked,
+    defense: {
+      day: typeof rawDef.day === 'string' ? rawDef.day : '',
+      challenges: nonNegInt(rawDef.challenges),
+      holds: nonNegInt(rawDef.holds),
+      coins: nonNegInt(rawDef.coins),
+      byAttacker: normalizePairMap(rawDef.byAttacker),
+      unseenChallenges: nonNegInt(rawDef.unseenChallenges),
+      unseenHolds: nonNegInt(rawDef.unseenHolds),
+      unseenCoins: nonNegInt(rawDef.unseenCoins),
+    },
+    attack: {
+      day: typeof rawAtk.day === 'string' ? rawAtk.day : '',
+      rewards: nonNegInt(rawAtk.rewards),
+      byDefender: normalizePairMap(rawAtk.byDefender),
+    },
+  }
+
   return {
     ...(copy as PlayerSave),
     items,
@@ -210,6 +278,7 @@ export function upgradeSave(raw: unknown): PlayerSave {
     quests,
     lastSeenDay,
     towerFloor,
+    card,
   }
 }
 

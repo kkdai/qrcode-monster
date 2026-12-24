@@ -188,6 +188,15 @@ export class TownScene extends BaseScene {
     const player = app.player
     if (!player) return
 
+    const def = player.card.defense
+    if (def.day === dayOf(Date.now()) && def.unseenChallenges > 0) {
+      await this.during(async () => {
+        await say(this, t('cardDefenseNotice', { c: def.unseenChallenges, h: def.unseenHolds, coins: def.unseenCoins }))
+        await app.ackCardDefense().catch(() => {})
+      })
+      if (!this.scene.isActive()) return
+    }
+
     const seen = (id: string) => this.worldProgress.storiesSeen.includes(id)
     const markSeen = (id: string) => {
       this.worldProgress = updateWorld(player.id, (progress) => {

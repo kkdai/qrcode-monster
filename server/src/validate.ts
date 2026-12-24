@@ -4,8 +4,10 @@ import {
   MOVES,
   PRESET_COUNT,
   REGIONS,
+  REPORT_REASONS,
   STARTERS,
   TRAINERS,
+  isCardId,
   isGenome,
   type Action,
   type BattleSource,
@@ -14,6 +16,7 @@ import {
   type ItemId,
   type MoveId,
   type RegionId,
+  type ReportReason,
   type StarterId,
   type TrainerId,
 } from '@qrm/shared'
@@ -106,6 +109,20 @@ export function parsePresetSave(body: unknown): { name?: string } {
   return { name: name === '' ? '' : displayName(name) }
 }
 
+export function parseCardPause(body: unknown): boolean {
+  const { paused } = fields(body)
+  if (typeof paused !== 'boolean') throw new GameError('bad_request')
+  return paused
+}
+
+/** Fixed-reason report only: rejects unknown reasons or any free-text extra fields. */
+export function parseCardReport(body: unknown): ReportReason {
+  const record = fields(body)
+  if (Object.keys(record).length !== 1 || typeof record.reason !== 'string') throw new GameError('bad_request')
+  if (!(REPORT_REASONS as readonly string[]).includes(record.reason)) throw new GameError('bad_request')
+  return record.reason as ReportReason
+}
+
 const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/
 const CARD_PATTERN = /^([0-9a-f]{32})\.([A-Za-z0-9_-]{43})$/
 
@@ -145,6 +162,11 @@ function parseSource(value: unknown): BattleSource {
   }
   if (source.type === 'trainer') return { type: 'trainer', id: keyOf(TRAINERS, source.id) as TrainerId }
   if (source.type === 'scan' && isGenome(source.genome)) return { type: 'scan', genome: source.genome }
+  if (source.type === 'card') {
+    if (typeof source.cardId !== 'string') throw new GameError('bad_request')
+    if (!isCardId(source.cardId)) throw new GameError('card_unavailable')
+    return { type: 'card', cardId: source.cardId }
+  }
   throw new GameError('bad_request')
 }
 

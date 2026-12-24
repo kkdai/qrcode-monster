@@ -16,6 +16,9 @@ export interface Config {
   pingMs: number
   createPerHour: number
   restorePerHour: number
+  cardLookupPerMinute: number
+  cardChallengePerHour: number
+  cardReportPerHour: number
   requestsPerMinute: number
   wsMessagesPerSecond: number
   wsConnectionsPerIp: number
@@ -47,6 +50,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     pingMs: number('PING_MS', 15_000),
     createPerHour: number('CREATE_PER_HOUR', 20),
     restorePerHour: number('RESTORE_PER_HOUR', 30),
+    cardLookupPerMinute: number('CARD_LOOKUP_PER_MINUTE', 30),
+    cardChallengePerHour: number('CARD_CHALLENGE_PER_HOUR', 60),
+    cardReportPerHour: number('CARD_REPORT_PER_HOUR', 10),
     requestsPerMinute: number('REQUESTS_PER_MINUTE', 300),
     wsMessagesPerSecond: number('WS_MESSAGES_PER_SECOND', 20),
     wsConnectionsPerIp: number('WS_CONNECTIONS_PER_IP', 50),

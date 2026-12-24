@@ -29,6 +29,8 @@ export interface RoomOptions {
   /** null means turns never time out. */
   turnMs: number | null
   disconnectMs: number
+  /** True for AI-controlled trainer card clone battles. */
+  clone?: boolean
   send(playerId: string, message: ServerMessage): void
   /** Persists the outcome. Called at most once. */
   settle(state: BattleState): Promise<void>
@@ -191,6 +193,7 @@ export class BattleRoom {
     return {
       battleId: this.id,
       kind: this.state.kind,
+      ...(this.options.clone ? { clone: true } : {}),
       side,
       turn: this.state.turn,
       phase: this.state.phase.type,

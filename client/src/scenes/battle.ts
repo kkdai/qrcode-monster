@@ -4,6 +4,7 @@ import { CLINIC_DOOR } from '../art/map.ts'
 import { sound } from '../audio.ts'
 import { errorText, getLanguage, t, trainerName } from '../i18n.ts'
 import { BaseScene, SAFE } from '../ui/base.ts'
+import { showCloneResults } from '../ui/card-results.ts'
 import { say, toast } from '../ui/dialog.ts'
 import { burst, impact, popNumber, qrTexture } from '../ui/fx.ts'
 import { moveName } from '../ui/monster-info.ts'
@@ -143,6 +144,7 @@ export class BattleScene extends BaseScene {
         if (this.view) this.hideMenu()
         this.stopLoading?.()
         this.pvp?.stop()
+        if (this.view?.clone) return showCloneResults(this, message.result, message.rewards)
         if (kind === 'pvp') return showMatchResults(this, message.result, message.rewards, message.player)
         await showResults(this, message.result, message.rewards, message.player, (text) => this.tell(text))
         if (run !== this.run || !this.scene.isActive()) return
@@ -237,7 +239,7 @@ export class BattleScene extends BaseScene {
   }
 
   private waitingText() {
-    return t(this.view!.kind === 'pvp' ? 'waitingFoe' : 'waiting')
+    return t(this.view!.kind === 'pvp' && !this.view!.clone ? 'waitingFoe' : 'waiting')
   }
 
   private choose(action: Action) {

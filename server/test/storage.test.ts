@@ -117,6 +117,10 @@ describe('lock, shards, batch release, and party presets', () => {
       get: (id) => inner.get(id),
       addStats: (day, delta) => inner.addStats(day, delta),
       getStats: (day) => inner.getStats(day),
+      putCard: (cardId, playerId) => inner.putCard(cardId, playerId),
+      getCardOwner: (cardId) => inner.getCardOwner(cardId),
+      deleteCard: (cardId) => inner.deleteCard(cardId),
+      addReport: (report) => inner.addReport(report),
       update(id, change) {
         return inner.update(id, (draft) => {
           if (retryOnce) {

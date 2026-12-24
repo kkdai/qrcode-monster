@@ -1,4 +1,5 @@
 import type { Action, BattleEvent, BattleKind, Fighter, Side } from './battle.ts'
+import type { PublicCard } from './card.ts'
 import type { Genome } from './genome.ts'
 import type { Ailment, Buff } from './moves.ts'
 import type { QuestReward } from './quests.ts'
@@ -42,11 +43,18 @@ export interface ReleaseResponse extends PlayerResponse {
 export interface ApplyPresetResponse extends PlayerResponse {
   missing: number
 }
+export interface CardResponse {
+  card: PublicCard
+}
+export interface MyCardResponse extends PlayerResponse {
+  card: PublicCard
+}
 
 export type BattleSource =
   | { type: 'scan'; genome: Genome }
   | { type: 'grass'; region?: RegionId }
   | { type: 'trainer'; id: TrainerId }
+  | { type: 'card'; cardId: string }
 
 export type ClientMessage =
   | { type: 'auth'; token: string }
@@ -72,6 +80,8 @@ export interface FoeView {
 export interface BattleView {
   battleId: string
   kind: BattleKind
+  /** True for AI-controlled trainer card clone battles (PvP rules, no turn timer/rematch). */
+  clone?: boolean
   /** Which side of the event stream is you. */
   side: Side
   turn: number
@@ -141,6 +151,8 @@ export type ErrorCode =
   | 'in_party'
   | 'in_preset'
   | 'preset_empty'
+  | 'card_unavailable'
+  | 'self_challenge'
   | 'backup_invalid'
   | 'region_locked'
   | 'floor_locked'

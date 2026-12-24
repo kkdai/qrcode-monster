@@ -59,12 +59,24 @@ export class MenuScene extends BaseScene {
     })
 
     // Item list starts below the summary card, leaving room underneath for future entries.
+    button(this, {
+      id: 'trainer-card',
+      x: 24,
+      y: top + 190 + extra,
+      w: WIDTH - 48,
+      h: 54,
+      size: 16,
+      fill: COLORS.gold,
+      text: t('trainerCard'),
+      onPress: () => goTo(this, 'my-card'),
+    })
+
     const backupButton = button(this, {
       id: 'backup',
       x: 24,
-      y: top + 194 + extra,
+      y: top + 256 + extra,
       w: WIDTH - 48,
-      h: 56,
+      h: 54,
       size: 16,
       text: t('backupCard'),
       onPress: () => goTo(this, 'backup'),

@@ -4,10 +4,12 @@ import { sound } from './audio.ts'
 import { BackupScene } from './scenes/backup.ts'
 import { BattleScene } from './scenes/battle.ts'
 import { BootScene } from './scenes/boot.ts'
+import { CardViewScene } from './scenes/card-view.ts'
 import { DexScene } from './scenes/dex.ts'
 import { IntroScene } from './scenes/intro.ts'
 import { LobbyScene } from './scenes/lobby.ts'
 import { MenuScene } from './scenes/menu.ts'
+import { MyCardScene } from './scenes/my-card.ts'
 import { OverlayScene } from './scenes/overlay.ts'
 import { PartyScene } from './scenes/party.ts'
 import { PresetsScene } from './scenes/presets.ts'
@@ -32,7 +34,7 @@ app.game = new Phaser.Game({
   backgroundColor: '#14121f',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   input: { keyboard: false },
-  scene: [BootScene, TitleScene, IntroScene, TownScene, MenuScene, BackupScene, ScanScene, BattleScene, PartyScene, PresetsScene, StorageScene, DexScene, QuestsScene, ShopScene, LobbyScene, OverlayScene],
+  scene: [BootScene, TitleScene, IntroScene, TownScene, MenuScene, MyCardScene, CardViewScene, BackupScene, ScanScene, BattleScene, PartyScene, PresetsScene, StorageScene, DexScene, QuestsScene, ShopScene, LobbyScene, OverlayScene],
 })
 
 app.onBattleFound = () => {

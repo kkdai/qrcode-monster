@@ -5,15 +5,18 @@ import express, { type ErrorRequestHandler, type Request } from 'express'
 import type {
   ApplyPresetResponse,
   BackupResponse,
+  CardResponse,
   CreatePlayerResponse,
   DexClaimResponse,
   ErrorCode,
+  MyCardResponse,
   PlayerResponse,
   PlayerSave,
   ReleaseResponse,
   RestoreResponse,
 } from '@qrm/shared'
 import { authenticate, hashSecret, issueBackup, issueCredentials, sameHash } from './auth.ts'
+import { ackDefense, blockPlayer, ensureCard, fileCardReport, lookupCard, rotateCard, setCardPaused } from './cards.ts'
 import type { Config } from './config.ts'
 import { GameError } from './errors.ts'
 import {
@@ -38,6 +41,8 @@ import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
 import {
   parseBatchRelease,
+  parseCardPause,
+  parseCardReport,
   parseCreatePlayer,
   parseLock,
   parseNickname,
@@ -104,6 +109,8 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
   const requests = createLimiter(config.requestsPerMinute, 60_000, config.now)
   const creations = createLimiter(config.createPerHour, 3_600_000, config.now)
   const restores = createLimiter(config.restorePerHour, 3_600_000, config.now)
+  const cardLookups = createLimiter(config.cardLookupPerMinute, 60_000, config.now)
+  const cardReports = createLimiter(config.cardReportPerHour, 3_600_000, config.now)
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (!requests(req.ip ?? '')) throw new GameError('rate_limited')
@@ -253,6 +260,57 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
       return { player: publicPlayer(draft), reward }
     })
     res.json(body)
+  })
+
+  // Trainer cards & clone challenge metadata (never exposes playerId or save data of others).
+  app.post('/api/card', async (req, res) => {
+    const { id } = await signedIn(req)
+    res.json((await ensureCard(store, id)) satisfies MyCardResponse)
+  })
+  app.post('/api/card/rotate', async (req, res) => {
+    const { id } = await signedIn(req)
+    res.json((await rotateCard(store, id)) satisfies MyCardResponse)
+  })
+  app.post('/api/card/pause', async (req, res) => {
+    const { id } = await signedIn(req)
+    const paused = parseCardPause(req.body)
+    const player = await store.update(id, (draft) => {
+      setCardPaused(draft, paused)
+      return publicPlayer(draft)
+    })
+    res.json({ player } satisfies PlayerResponse)
+  })
+  app.post('/api/card/defense/ack', async (req, res) => {
+    const { id } = await signedIn(req)
+    const player = await store.update(id, (draft) => {
+      ackDefense(draft)
+      return publicPlayer(draft)
+    })
+    res.json({ player } satisfies PlayerResponse)
+  })
+  app.get('/api/cards/:cardId', async (req, res) => {
+    const viewer = await signedIn(req)
+    if (!cardLookups(viewer.id)) throw new GameError('rate_limited')
+    const { card } = await lookupCard(store, viewer, req.params.cardId)
+    res.json({ card } satisfies CardResponse)
+  })
+  app.post('/api/cards/:cardId/report', async (req, res) => {
+    const reporter = await signedIn(req)
+    if (!cardReports(reporter.id)) throw new GameError('rate_limited')
+    const reason = parseCardReport(req.body)
+    await fileCardReport(store, reporter, req.params.cardId, reason, config.now())
+    res.json({ ok: true })
+  })
+  app.post('/api/cards/:cardId/block', async (req, res) => {
+    const viewer = await signedIn(req)
+    if (!cardLookups(viewer.id)) throw new GameError('rate_limited')
+    const { owner } = await lookupCard(store, viewer, req.params.cardId)
+    if (owner.id === viewer.id) throw new GameError('card_unavailable')
+    const player = await store.update(viewer.id, (draft) => {
+      blockPlayer(draft, owner.id)
+      return publicPlayer(draft)
+    })
+    res.json({ player } satisfies PlayerResponse)
   })
   app.use('/api', () => {
     throw new GameError('not_found')

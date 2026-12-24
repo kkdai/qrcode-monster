@@ -5,25 +5,31 @@ import {
   type ApplyPresetResponse,
   type BackupResponse,
   type BattleSource,
+  type CardResponse,
   type CreatePlayerResponse,
   type DexClaimResponse,
   type ErrorCode,
   type Language,
+  type MyCardResponse,
   type PlayerResponse,
+  type PublicCard,
   type PublicPlayer,
   type RegionId,
   type ReleaseResponse,
+  type ReportReason,
   type RestoreResponse,
   type ServerMessage,
   type StarterId,
 } from '@qrm/shared'
 import { isBackupCard, isBackupSecret, parseBackupHash, randomSecret } from './backup.ts'
+import { parseCardHash } from './card.ts'
 import { setLanguage } from './i18n.ts'
 import { ApiError, Link, api, type LinkState } from './net.ts'
 
 const TOKEN_KEY = 'qrm.token'
 const LANGUAGE_KEY = 'qrm.lang'
 const PENDING_RESTORE_KEY = 'qrm.pendingRestore'
+const CARD_KEY = 'qrm.incomingCard'
 
 export type Notice = 'battleLost' | 'towerReset' | 'saveFailed' | 'missedWin' | 'missedLose' | 'missedDraw'
 const INVITE_KEY = 'qrm.invite'
@@ -93,6 +99,8 @@ class App {
   invite: string | null = sessionStorage.getItem(INVITE_KEY)
   /** Backup card read from `#backup=...` on load; kept only in memory and stripped from the URL. */
   incomingBackup: { kind: 'valid'; card: string } | { kind: 'broken' } | null = null
+  /** Public trainer card read from `#card=...` on load; survives intro for new players. */
+  incomingCard: { kind: 'valid'; cardId: string } | { kind: 'broken' } | null = null
   /** Set when startup recovery finishes an interrupted restore, so the town prompts for a new card. */
   justRestored = false
   /** Set when a pending restore fails with `backup_invalid` on startup. */
@@ -109,6 +117,28 @@ class App {
       this.incomingBackup = backup
       url.hash = ''
       dirty = true
+    } else {
+      const card = parseCardHash(url.hash)
+      if (card) {
+        this.incomingCard = card
+        sessionStorage.setItem(CARD_KEY, JSON.stringify(card))
+        url.hash = ''
+        dirty = true
+      } else {
+        const storedCard = sessionStorage.getItem(CARD_KEY)
+        if (storedCard) {
+          try {
+            const parsed = JSON.parse(storedCard) as { kind?: unknown; cardId?: unknown }
+            if (parsed.kind === 'valid' && typeof parsed.cardId === 'string') {
+              this.incomingCard = { kind: 'valid', cardId: parsed.cardId }
+            } else if (parsed.kind === 'broken') {
+              this.incomingCard = { kind: 'broken' }
+            }
+          } catch {
+            sessionStorage.removeItem(CARD_KEY)
+          }
+        }
+      }
     }
     const room = url.searchParams.get('room')?.trim().toUpperCase()
     if (room !== undefined) {
@@ -127,6 +157,17 @@ class App {
     const backup = this.incomingBackup
     this.incomingBackup = null
     return backup
+  }
+
+  hasIncomingCard(): boolean {
+    return this.incomingCard !== null
+  }
+
+  takeIncomingCard() {
+    const card = this.incomingCard
+    this.incomingCard = null
+    sessionStorage.removeItem(CARD_KEY)
+    return card
   }
 
   hasPendingRestore(): boolean {
@@ -266,6 +307,38 @@ class App {
     const response = await api<ApplyPresetResponse>('POST', `/api/presets/${slot}/apply`, this.token, {})
     this.player = response.player
     return response
+  }
+
+  async ensureMyCard(): Promise<PublicCard> {
+    const response = await api<MyCardResponse>('POST', '/api/card', this.token, {})
+    this.player = response.player
+    return response.card
+  }
+
+  async rotateMyCard(): Promise<PublicCard> {
+    const response = await api<MyCardResponse>('POST', '/api/card/rotate', this.token, {})
+    this.player = response.player
+    return response.card
+  }
+
+  async setCardPaused(paused: boolean): Promise<void> {
+    await this.post('/api/card/pause', { paused })
+  }
+
+  async ackCardDefense(): Promise<void> {
+    await this.post('/api/card/defense/ack', {})
+  }
+
+  async getCard(cardId: string): Promise<PublicCard> {
+    return (await api<CardResponse>('GET', `/api/cards/${cardId}`, this.token)).card
+  }
+
+  async reportCard(cardId: string, reason: ReportReason): Promise<void> {
+    await api<{ ok: boolean }>('POST', `/api/cards/${cardId}/report`, this.token, { reason })
+  }
+
+  async blockCard(cardId: string): Promise<void> {
+    await this.post(`/api/cards/${cardId}/block`, {})
   }
 
   private connect() {

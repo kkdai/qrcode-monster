@@ -58,7 +58,7 @@ function wild(genome: Genome, level: number): TeamInit {
 }
 
 /** Decides the opponent. Reads the save but never changes it: nothing is written until the battle ends. */
-export function planEncounter(player: PlayerSave, source: BattleSource, now: number, rng: Rng): Encounter {
+export function planEncounter(player: PlayerSave, source: Exclude<BattleSource, { type: 'card' }>, now: number, rng: Rng): Encounter {
   if (source.type === 'grass') {
     if (source.region !== undefined) {
       if (!regionOpen(player, source.region)) throw new GameError('region_locked')
