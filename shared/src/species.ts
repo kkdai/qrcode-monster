@@ -4,6 +4,9 @@ import { FAMILY_NAMES, type Language, type StageNames } from './names.ts'
 
 export const ELEMENTS = ['fire', 'water', 'electric', 'wood'] as const
 export type Element = (typeof ELEMENTS)[number]
+export type FamilyKey = `${Element}-${number}`
+export const FAMILIES_PER_ELEMENT = 16
+export const TOTAL_FAMILIES = ELEMENTS.length * FAMILIES_PER_ELEMENT
 
 export const RARITIES = ['common', 'rare', 'epic', 'legendary'] as const
 export type Rarity = (typeof RARITIES)[number]
@@ -63,6 +66,19 @@ export function withFamily(genome: Genome, element: Element, family: number): Ge
   const hex = () => bytes.map((byte) => byte.toString(16).padStart(2, '0')).join('')
   if (familyIndex(hex()) !== family) bytes[30]! ^= GENERATION_BIT
   return hex()
+}
+
+/** Stable identifier for a monster's family, e.g. `fire-0`..`fire-15`. */
+export function familyKeyOf(genome: Genome): FamilyKey {
+  const element = ELEMENTS[genomeByte(genome, 0) % ELEMENTS.length]!
+  return `${element}-${familyIndex(genome)}`
+}
+
+const DEX_BASE_GENOME: Genome = '0000000f0f0f0f000000000000000002' + '00'.repeat(16)
+
+/** Canonical representative genome for a family so every player sees the same dex sprite. */
+export function familyGenome(element: Element, family: number): Genome {
+  return withFamily(DEX_BASE_GENOME, element, family)
 }
 
 export function speciesOf(genome: Genome): Species {

@@ -266,13 +266,15 @@ export class Hub {
     })
     await Promise.all(
       ids.map(async (playerId, index) => {
-        const result = resultFor(state, index === 0 ? 0 : 1) as 'win' | 'lose' | 'draw'
-        const { coins, player } = await this.store.update(playerId, (draft) => ({
-          coins: settlePvp(draft, result, this.config.now()),
-          player: publicPlayer(draft),
-        }))
+        const side: 0 | 1 = index === 0 ? 0 : 1
+        const result = resultFor(state, side) as 'win' | 'lose' | 'draw'
+        const superHits = state.teams[side].superHits
+        const { coins, quests, player } = await this.store.update(playerId, (draft) => {
+          const settled = settlePvp(draft, result, superHits, this.config.now())
+          return { ...settled, player: publicPlayer(draft) }
+        })
         this.release(playerId)
-        const rewards = { coins, whiteout: null, growth: [], caught: null, firstClear: false }
+        const rewards = { coins, whiteout: null, growth: [], caught: null, firstClear: false, quests }
         const end: BattleEnd = { type: 'battle.end', result, rewards, player }
         if (this.connections.has(playerId)) this.send(playerId, end)
         else this.missed.set(playerId, end)

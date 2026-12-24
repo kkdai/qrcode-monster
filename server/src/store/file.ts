@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { PlayerSave } from '@qrm/shared'
+import { upgradeSave, type PlayerSave } from '@qrm/shared'
 import { GameError } from '../errors.ts'
 import { isPlayerId, type Store } from './types.ts'
 
@@ -32,7 +32,7 @@ export class FileStore implements Store {
   async get(id: string): Promise<PlayerSave | null> {
     if (!isPlayerId(id)) return null
     try {
-      return JSON.parse(await readFile(this.path(id), 'utf8')) as PlayerSave
+      return upgradeSave(JSON.parse(await readFile(this.path(id), 'utf8')))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
       throw error

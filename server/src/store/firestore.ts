@@ -1,5 +1,5 @@
 import { Firestore } from '@google-cloud/firestore'
-import type { PlayerSave } from '@qrm/shared'
+import { upgradeSave, type PlayerSave } from '@qrm/shared'
 import { GameError } from '../errors.ts'
 import { isPlayerId, type Store } from './types.ts'
 
@@ -26,14 +26,16 @@ export class FirestoreStore implements Store {
   async get(id: string): Promise<PlayerSave | null> {
     if (!isPlayerId(id)) return null
     const snapshot = await this.ref(id).get()
-    return (snapshot.data() as PlayerSave | undefined) ?? null
+    const data = snapshot.data()
+    return data ? upgradeSave(data) : null
   }
 
   async update<T>(id: string, change: (draft: PlayerSave) => T): Promise<T> {
     const ref = this.ref(id)
     return this.db.runTransaction(async (transaction) => {
-      const draft = (await transaction.get(ref)).data() as PlayerSave | undefined
-      if (!draft) throw new GameError('not_found')
+      const raw = (await transaction.get(ref)).data()
+      if (!raw) throw new GameError('not_found')
+      const draft = upgradeSave(raw)
       const result = change(draft)
       transaction.set(ref, draft)
       return result

@@ -5,11 +5,14 @@ import {
   MAX_PARTY,
   RARITIES,
   TRAINERS,
+  applyQuestProgress,
   dayOf,
   gainExp,
   randomGenome,
   randomInt,
+  recordFamily,
   speciesOf,
+  stageOf,
   type BattleResult,
   type BattleSource,
   type BattleState,
@@ -82,11 +85,12 @@ export function settleEncounter(
   now: number,
   caughtId: string,
 ): Rewards {
-  const rewards: Rewards = { coins: 0, whiteout: null, growth: [], caught: null, firstClear: false }
+  const rewards: Rewards = { coins: 0, whiteout: null, growth: [], caught: null, firstClear: false, quests: null }
   const result = resultFor(state, 0)
   const team = state.teams[0]
   player.items = { ...team.items }
 
+  let levelsGained = 0
   team.members.forEach((fighter, index) => {
     const monster = player.monsters[fighter.id]
     if (!monster) return
@@ -94,6 +98,8 @@ export function settleEncounter(
     const earned = team.earned[index]!
     if (earned === 0) return
     const growth = gainExp(monster, earned)
+    if (growth.to > growth.from) levelsGained += growth.to - growth.from
+    recordFamily(player, monster.genome, stageOf(monster.level))
     if (growth.exp > 0) rewards.growth.push({ id: monster.id, ...growth })
   })
 
@@ -121,13 +127,18 @@ export function settleEncounter(
       caughtAt: now,
     }
     if (player.party.length < MAX_PARTY) player.party.push(caughtId)
+    recordFamily(player, foe.genome, stageOf(foe.level))
     rewards.caught = caughtId
   }
 
+  let isNewScan = false
   if (source.type === 'scan') {
     const daily = today(player, now)
-    const known = player.scans[source.genome]
-    if (!known) daily.scans += 1
+    const known = Object.hasOwn(player.scans, source.genome) ? player.scans[source.genome] : undefined
+    if (!known) {
+      daily.scans += 1
+      isNewScan = true
+    }
     player.scans[source.genome] = { caught: result === 'caught' || (known?.caught ?? false), lastDay: daily.day }
   }
 
@@ -136,5 +147,20 @@ export function settleEncounter(
     player.coins -= rewards.whiteout
     heal(player)
   }
+
+  // Max-level winners also satisfy the level-up quest so Lv.50 teams are never stuck.
+  const maxLevelWin = result === 'win' && team.members.some((fighter) => fighter.level >= MAX_LEVEL)
+  rewards.quests = applyQuestProgress(
+    player,
+    {
+      ...(isNewScan ? { scan: 1 } : {}),
+      ...(result === 'caught' ? { catch: 1 } : {}),
+      ...(result === 'win' ? { win: 1 } : {}),
+      ...(result === 'win' && source.type === 'trainer' ? { trainer: 1 } : {}),
+      ...(levelsGained > 0 || maxLevelWin ? { levelUp: Math.max(1, levelsGained) } : {}),
+      ...(team.superHits > 0 ? { superHit: team.superHits } : {}),
+    },
+    dayOf(now),
+  )
   return rewards
 }

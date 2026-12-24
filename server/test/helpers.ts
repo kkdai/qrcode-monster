@@ -55,6 +55,7 @@ export async function testServer(overrides: Partial<Config> = {}) {
     connect,
     edit,
     store,
+    dataDir,
     base,
     async stop() {
       for (const client of clients) client.close()

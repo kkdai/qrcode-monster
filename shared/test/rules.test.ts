@@ -1,26 +1,40 @@
 import { describe, expect, it } from 'vitest'
 import {
   ELEMENTS,
+  FAMILIES_PER_ELEMENT,
   FAMILY_NAMES,
   GENOME_PREFIX,
   LANGUAGES,
   MAX_LEVEL,
+  QUEST_ALL_CAPSULES,
+  QUEST_ALL_COINS,
+  QUEST_COINS,
+  QUEST_COUNT,
   STARTERS,
+  abandon,
+  applyQuestProgress,
   createBattle,
   createRng,
+  dailyQuests,
+  dexTitleOf,
   expReward,
   expToNext,
+  familyGenome,
+  familyKeyOf,
   gainExp,
   legalActions,
   monsterName,
   movesOf,
+  questStatuses,
   randomGenome,
   resolve,
   speciesOf,
-  withFamily,
   statsOf,
+  upgradeSave,
+  withFamily,
   type Action,
   type BattleState,
+  type PlayerSave,
 } from '../src/index.ts'
 
 const tackle: Action = { type: 'move', move: 'tackle' }
@@ -49,10 +63,29 @@ describe('genome', () => {
   it('keeps the family of starters and published QR codes as new families arrive', async () => {
     const names = (genome: string) => monsterName(genome, 1, 'zh-TW')
     expect(Object.values(STARTERS).map(names)).toEqual(['火苗仔', '水珠寶', '嫩芽仔'])
+    expect(Object.values(STARTERS).map(familyKeyOf)).toEqual(['fire-0', 'water-0', 'wood-0'])
     const hash = async (text: string) =>
       Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(GENOME_PREFIX + text))).toString('hex')
     const inGame = await Promise.all([1, 2, 3].map((i) => hash(`https://example.com/qr-code-monster/${i}`)))
     expect(inGame.map(names)).toEqual(['藤小蛇', '火苗仔', '靜電球'])
+    expect(inGame.map((g) => [familyKeyOf(g), speciesOf(g).element, speciesOf(g).rarity])).toEqual([
+      ['wood-2', 'wood', 'epic'],
+      ['fire-0', 'fire', 'common'],
+      ['electric-0', 'electric', 'common'],
+    ])
+  })
+
+  it('produces stable family keys and canonical representative genomes for all 64 families', () => {
+    const keys = new Set<string>()
+    for (const element of ELEMENTS) {
+      for (let i = 0; i < FAMILIES_PER_ELEMENT; i++) {
+        const g = familyGenome(element, i)
+        expect(familyKeyOf(g)).toBe(`${element}-${i}`)
+        expect(speciesOf(g).element).toBe(element)
+        keys.add(familyKeyOf(g))
+      }
+    }
+    expect(keys.size).toBe(64)
   })
 
   it('meets every family about equally often, and moves a genome to any of them', () => {
@@ -181,5 +214,129 @@ describe('battle', () => {
     state.teams[0].members[0]!.genome = STARTERS.fire
     const after = resolve(state, [{ type: 'potion' }, tackle], steady).state
     expect(after.phase).toEqual({ type: 'over', winner: 1, reason: 'turns' })
+  })
+
+  it('counts super-effective hits on each team and keeps them through run and disconnect', () => {
+    const state = createBattle({
+      kind: 'wild',
+      teams: [
+        { name: 'me', members: [{ id: 'a', genome: STARTERS.fire, level: 15 }] },
+        { name: 'wild', ai: true, members: [{ id: 'w', genome: STARTERS.wood, level: 20 }] },
+      ],
+    })
+    const hit1 = resolve(state, [{ type: 'move', move: 'flameStrike' }, tackle], steady).state
+    expect(hit1.teams[0].superHits).toBe(1)
+    expect(hit1.teams[1].superHits).toBe(0)
+    // Neutral tackle does not increment superHits.
+    const hit2 = resolve(hit1, [tackle, tackle], steady).state
+    expect(hit2.teams[0].superHits).toBe(1)
+    // Running or abandoning preserves the count.
+    const ran = resolve(hit2, [{ type: 'run' }, tackle], steady).state
+    expect(ran.teams[0].superHits).toBe(1)
+    expect(abandon(hit2, 0).teams[0].superHits).toBe(1)
+  })
+})
+
+describe('upgradeSave', () => {
+  it('fills missing fields, backfills families from monsters and caught scans, and is idempotent', () => {
+    const fire1 = familyGenome('fire', 1)
+    const water2 = familyGenome('water', 2)
+    const wood3 = familyGenome('wood', 3)
+    const electric4 = familyGenome('electric', 4)
+    const legacy = {
+      id: 'a'.repeat(32),
+      tokenHash: 'hash',
+      name: 'Mei',
+      coins: 350,
+      items: { potion: 2, capsule: 4 },
+      party: ['m1'],
+      monsters: {
+        m1: { id: 'm1', genome: fire1, level: 15, exp: 0, hp: 50, caughtAt: 1 },
+        m2: { id: 'm2', genome: water2, level: 30, exp: 0, hp: 90, caughtAt: 2 },
+      },
+      scans: {
+        [fire1]: { caught: true, lastDay: '2026-01-01' },
+        [wood3]: { caught: true, lastDay: '2026-01-01' },
+        [electric4]: { caught: false, lastDay: '2026-01-01' },
+      },
+      daily: { day: '2026-01-01', scans: 3, pvp: 1 },
+      trainersBeaten: ['rookie'],
+      pvp: { wins: 2, losses: 1 },
+      createdAt: 1,
+    }
+    const snapshot = structuredClone(legacy)
+    const once = upgradeSave(legacy)
+    expect(legacy).toEqual(snapshot)
+    expect(once.families).toEqual({ 'fire-1': 2, 'water-2': 3, 'wood-3': 1 })
+    expect(once.dexClaimed).toBe(0)
+    expect(once.quests).toEqual({ day: '2026-01-01', progress: [0, 0, 0] })
+    expect(once.coins).toBe(350)
+    expect(upgradeSave(once)).toEqual(once)
+
+    // Preserves a previously reached higher stage even after the monster is released.
+    const released: PlayerSave = { ...once, monsters: { m1: once.monsters.m1! } }
+    expect(upgradeSave(released).families['water-2']).toBe(3)
+  })
+
+  it('derives dex titles from collected family counts', () => {
+    expect(dexTitleOf(7)).toBeNull()
+    expect(dexTitleOf(8)?.['zh-TW']).toBe('見習收藏家')
+    expect(dexTitleOf(16)?.['zh-TW']).toBe('街角觀察員')
+    expect(dexTitleOf(32)?.['zh-TW']).toBe('城市圖鑑師')
+    expect(dexTitleOf(48)?.['zh-TW']).toBe('定位大師')
+    expect(dexTitleOf(64)?.['zh-TW']).toBe('全碼博士')
+  })
+})
+
+describe('daily quests', () => {
+  it('picks three distinct quests deterministically for a player and day', () => {
+    const a = dailyQuests('player-1', '2026-05-01')
+    const b = dailyQuests('player-1', '2026-05-01')
+    expect(a).toEqual(b)
+    expect(a).toHaveLength(QUEST_COUNT)
+    expect(new Set(a.map((q) => q.kind)).size).toBe(QUEST_COUNT)
+
+    const otherDays = new Set(Array.from({ length: 15 }, (_, d) => dailyQuests('player-1', `2026-05-${String(d + 1).padStart(2, '0')}`).map((q) => q.kind).join(',')))
+    expect(otherDays.size).toBeGreaterThan(3)
+  })
+
+  it('tracks progress, resets on a new day, and pays each reward only once', () => {
+    const day = '2026-05-01'
+    const defs = dailyQuests('p1', day)
+    const draft = { id: 'p1', coins: 100, items: { capsule: 5 }, quests: { day, progress: [0, 0, 0] } }
+
+    // Complete the first quest alone.
+    const r1 = applyQuestProgress(draft, { [defs[0]!.kind]: defs[0]!.target }, day)
+    expect(r1).toEqual({ completed: [defs[0]!.kind], allDone: false, coins: QUEST_COINS, capsules: 0 })
+    expect(draft.coins).toBe(100 + QUEST_COINS)
+
+    // Repeating the same quest pays nothing.
+    expect(applyQuestProgress(draft, { [defs[0]!.kind]: defs[0]!.target }, day)).toBeNull()
+    expect(draft.coins).toBe(100 + QUEST_COINS)
+
+    // Complete the remaining two in a single battle: pays both + all-clear bonus.
+    const r2 = applyQuestProgress(
+      draft,
+      { [defs[1]!.kind]: defs[1]!.target, [defs[2]!.kind]: defs[2]!.target },
+      day,
+    )
+    expect(r2).toEqual({
+      completed: [defs[1]!.kind, defs[2]!.kind],
+      allDone: true,
+      coins: QUEST_COINS * 2 + QUEST_ALL_COINS,
+      capsules: QUEST_ALL_CAPSULES,
+    })
+    expect(draft.coins).toBe(100 + QUEST_COINS * 3 + QUEST_ALL_COINS)
+    expect(draft.items.capsule).toBe(5 + QUEST_ALL_CAPSULES)
+
+    // Further actions on the same day pay nothing.
+    expect(applyQuestProgress(draft, { [defs[1]!.kind]: 10, [defs[2]!.kind]: 10 }, day)).toBeNull()
+
+    // On a new day, questStatuses shows 0 progress and applyQuestProgress resets cleanly.
+    const nextDay = '2026-05-02'
+    expect(questStatuses(draft, nextDay).every((q) => q.progress === 0 && !q.done)).toBe(true)
+    const nextDefs = dailyQuests('p1', nextDay)
+    const r3 = applyQuestProgress(draft, { [nextDefs[0]!.kind]: nextDefs[0]!.target }, nextDay)
+    expect(r3).toEqual({ completed: [nextDefs[0]!.kind], allDone: false, coins: QUEST_COINS, capsules: 0 })
   })
 })
