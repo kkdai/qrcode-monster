@@ -215,7 +215,8 @@ export async function play({ open, step, dataDir, work }: Scenario, view: Viewpo
         await game.shot('27-evolved')
         seen.add('evolution')
       }
-    } else await page.waitForTimeout(150)
+    } else if (ids.includes('skip')) await game.tap('skip').catch(() => {})
+    else await page.waitForTimeout(150)
   }
   assert.ok(seen.has('level') && seen.has('evolution'), 'level-up panel and evolution shown')
   assert.equal((await save(game)).monsters[me.party[0]].level >= 10, true)

@@ -107,11 +107,11 @@ export class BattleScene extends BaseScene {
     while (run === this.run) {
       const message = await app.battle.next()
       if (run !== this.run) return
-      await this.handle(message)
+      await this.handle(message, run)
     }
   }
 
-  private async handle(message: BattleMessage) {
+  private async handle(message: BattleMessage, run: number) {
     switch (message.type) {
       case 'battle.state':
         this.pvp?.sync(message.view, message.at)
@@ -136,6 +136,7 @@ export class BattleScene extends BaseScene {
         this.pvp?.stop()
         if (kind === 'pvp') return showMatchResults(this, message.result, message.rewards, message.player)
         await showResults(this, message.result, message.rewards, message.player, (text) => this.tell(text))
+        if (run !== this.run || !this.scene.isActive()) return
         // A lost party wakes up at the clinic.
         if (message.rewards.whiteout !== null) localStorage.removeItem('qrm.position')
         return goTo(this, 'town')
