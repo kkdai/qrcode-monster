@@ -9,6 +9,7 @@ import { GameError } from './errors.ts'
 import { buy, claimDexMilestones, heal, newPlayer, publicPlayer, release, rename, setParty } from './game.ts'
 import type { Hub } from './hub.ts'
 import { createLimiter } from './limit.ts'
+import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
 import { parseCreatePlayer, parseNickname, parseParty, parsePurchase, parseRestore } from './validate.ts'
 
@@ -54,7 +55,7 @@ function serveClient(clientDir: string) {
   })
 }
 
-export function createHttp(config: Config, store: Store, hub: Hub) {
+export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats = noopStats) {
   const app = express()
   app.disable('x-powered-by')
   if (config.trustProxy) app.set('trust proxy', 1)
@@ -94,8 +95,10 @@ export function createHttp(config: Config, store: Store, hub: Hub) {
     const { name, starter } = parseCreatePlayer(req.body)
     if (!creations(req.ip ?? '')) throw new GameError('rate_limited')
     const { id, token, tokenHash } = issueCredentials()
-    const player = newPlayer({ id, tokenHash, name, starter, monsterId: randomUUID(), now: config.now() })
+    const now = config.now()
+    const player = newPlayer({ id, tokenHash, name, starter, monsterId: randomUUID(), now })
     await store.create(player)
+    stats.record({ newPlayers: 1 }, now)
     const body: CreatePlayerResponse = { token, player: publicPlayer(player) }
     res.status(201).json(body)
   })
@@ -110,6 +113,7 @@ export function createHttp(config: Config, store: Store, hub: Hub) {
       draft.backupHash = backupHash
       return publicPlayer(draft)
     })
+    stats.record({ backups: 1 }, config.now())
     res.json({ card, player } satisfies BackupResponse)
   })
   app.post('/api/restore', async (req, res) => {
@@ -117,25 +121,26 @@ export function createHttp(config: Config, store: Store, hub: Hub) {
     const { id, code, secret } = parseRestore(req.body)
     const codeHash = hashSecret(code)
     const secretHash = hashSecret(secret)
-    let restored: RestoreResponse
+    let result: { response: RestoreResponse; rotated: boolean }
     try {
-      restored = await store.update(id, (draft) => {
+      result = await store.update(id, (draft) => {
         if (sameHash(draft.tokenHash, secretHash)) {
-          return { token: `${id}.${secret}`, player: publicPlayer(draft) }
+          return { response: { token: `${id}.${secret}`, player: publicPlayer(draft) }, rotated: false }
         }
         if (!draft.backupHash || !sameHash(draft.backupHash, codeHash)) {
           throw new GameError('backup_invalid')
         }
         draft.tokenHash = secretHash
         delete draft.backupHash
-        return { token: `${id}.${secret}`, player: publicPlayer(draft) }
+        return { response: { token: `${id}.${secret}`, player: publicPlayer(draft) }, rotated: true }
       })
     } catch (error) {
       if (error instanceof GameError && error.code === 'not_found') throw new GameError('backup_invalid')
       throw error
     }
+    if (result.rotated) stats.record({ restores: 1 }, config.now())
     hub.kick(id, secretHash)
-    res.json(restored)
+    res.json(result.response)
   })
   app.post('/api/heal', async (req, res) => {
     res.json(await townAction(req, heal))

@@ -19,6 +19,7 @@ export interface Config {
   requestsPerMinute: number
   wsMessagesPerSecond: number
   wsConnectionsPerIp: number
+  statsFlushMs: number
   /** Fixes every random roll. For tests only. */
   seed: number | null
   now: () => number
@@ -49,6 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     requestsPerMinute: number('REQUESTS_PER_MINUTE', 300),
     wsMessagesPerSecond: number('WS_MESSAGES_PER_SECOND', 20),
     wsConnectionsPerIp: number('WS_CONNECTIONS_PER_IP', 50),
+    statsFlushMs: number('STATS_FLUSH_MS', 60_000),
     seed: env.RNG_SEED ? number('RNG_SEED', 0) : null,
     now: Date.now,
   }

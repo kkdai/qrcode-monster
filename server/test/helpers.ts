@@ -34,7 +34,7 @@ export async function testServer(overrides: Partial<Config> = {}, wrapStore?: (s
     return { status: response.status, body: (await response.json()) as any }
   }
 
-  async function createPlayer(name = 'Ash', starter: StarterId = 'fire') {
+  async function createPlayer(name = 'Mei', starter: StarterId = 'fire') {
     const { body } = await call('POST', '/api/players', undefined, { name, starter })
     const { token, player } = body as CreatePlayerResponse
     return { token, id: player.id, player }
@@ -57,6 +57,7 @@ export async function testServer(overrides: Partial<Config> = {}, wrapStore?: (s
     connect,
     edit,
     store,
+    stats: server.stats,
     dataDir,
     base,
     async stop() {

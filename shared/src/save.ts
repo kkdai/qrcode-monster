@@ -53,12 +53,14 @@ export interface PlayerSave {
   dexClaimed: number
   quests: QuestsSave
   daily: { day: string; scans: number; pvp: number }
+  /** Last Asia/Taipei calendar day with recorded activity. Internal only. */
+  lastSeenDay: string
   trainersBeaten: string[]
   pvp: { wins: number; losses: number }
   createdAt: number
 }
 
-export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash'> & { hasBackup: boolean }
+export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash' | 'lastSeenDay'> & { hasBackup: boolean }
 
 /** Records a family and its highest stage reached so far. */
 export function recordFamily(player: Pick<PlayerSave, 'families'>, genome: Genome, stage: Stage) {
@@ -117,11 +119,14 @@ export function upgradeSave(raw: unknown): PlayerSave {
     }),
   }
 
+  const lastSeenDay = typeof copy.lastSeenDay === 'string' ? copy.lastSeenDay : ''
+
   return {
     ...(copy as PlayerSave),
     families,
     dexClaimed,
     quests,
+    lastSeenDay,
   }
 }
 

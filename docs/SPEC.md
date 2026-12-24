@@ -78,6 +78,7 @@ interface PlayerSave {
   dexClaimed: number                      // 已領取的家族圖鑑里程碑數
   quests: { day: string; progress: number[] }
   daily: { day: string; scans: number; pvp: number }   // pvp：今日已發獎勵場數
+  lastSeenDay: string                     // 內部欄位，記錄最後活動台北日期，不回傳客戶端
   trainersBeaten: string[]
   pvp: { wins: number; losses: number }
   createdAt: number
@@ -156,6 +157,7 @@ interface PlayerSave {
 - **每日委託**：每天依玩家 ID 與台北日期決定 3 個不重複委託（掃描新 QR 2 次、收服 1 隻、贏 3 場、打贏訓練家 1 場、升級 1 次／滿級勝場亦算、剋制屬性招式命中 5 次）。進度於戰鬥結算（含 PvP 勝場與剋制命中）同一次 `store.update` 更新，台北午夜重置。完成每項自動給 60 金幣，三項全完成再給 150 金幣與 2 封印框，結果放進 `Rewards`。
 - **家族圖鑑**：記錄收服過的 64 個家族與最高進化階段（`families`）；里程碑為 8／16／32／48／64 個家族，依序給予 200+2／400+4／800+6／1200+8／2000+10（金幣+封印框）與稱號（由收集數推導，不存檔），透過 `POST /api/dex/claim` 一次領取。
 - **存檔升級**：FileStore 與 FirestoreStore 讀取存檔時皆經由純函式 `upgradeSave` 補齊舊存檔缺少的欄位。
+- **匿名每日統計**：伺服器以台北日期累加純數字彙總（`newPlayers`、`activePlayers`、`returnedNextDay`、`battles`、`scans`、`catches`、`questsAllDone`、`pvpMatches`、`backups`、`restores`，不含任何識別資料），每 60 秒（及超過間隔後的活動與關機時）批次寫入 Store（FileStore 存 `stats/{day}.json`、Firestore 用 `FieldValue.increment` 寫 `stats/{day}`）。不開公開 API，透過 `npm run stats` 查看最近 14 天表格與隔日回訪率。
 
 ### 經濟
 

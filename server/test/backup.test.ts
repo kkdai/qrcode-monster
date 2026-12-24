@@ -152,6 +152,8 @@ describe('backup and restore', () => {
     const wrap = (inner: Store): Store => ({
       create: (p) => inner.create(p),
       update: (id, change) => inner.update(id, change),
+      addStats: (day, delta) => inner.addStats(day, delta),
+      getStats: (day) => inner.getStats(day),
       async get(id) {
         const result = await inner.get(id)
         if (pauseNextGet) {

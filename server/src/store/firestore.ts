@@ -1,7 +1,15 @@
-import { Firestore } from '@google-cloud/firestore'
+import { FieldValue, Firestore } from '@google-cloud/firestore'
 import { upgradeSave, type PlayerSave } from '@qrm/shared'
 import { GameError } from '../errors.ts'
-import { isPlayerId, type Store } from './types.ts'
+import {
+  STAT_FIELDS,
+  isPlayerId,
+  isStatsDay,
+  normalizeStats,
+  type DailyStats,
+  type StatsDelta,
+  type Store,
+} from './types.ts'
 
 export class FirestoreStore implements Store {
   private readonly db: Firestore
@@ -40,5 +48,25 @@ export class FirestoreStore implements Store {
       transaction.set(ref, draft)
       return result
     })
+  }
+
+  async getStats(day: string): Promise<DailyStats | null> {
+    if (!isStatsDay(day)) return null
+    const snapshot = await this.db.collection('stats').doc(day).get()
+    const data = snapshot.data()
+    return data ? normalizeStats(data as Record<string, unknown>) : null
+  }
+
+  async addStats(day: string, delta: StatsDelta): Promise<void> {
+    if (!isStatsDay(day)) throw new GameError('bad_request')
+    const patch: Record<string, FieldValue> = {}
+    for (const field of STAT_FIELDS) {
+      const value = delta[field]
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+        patch[field] = FieldValue.increment(Math.floor(value))
+      }
+    }
+    if (Object.keys(patch).length === 0) return
+    await this.db.collection('stats').doc(day).set(patch, { merge: true })
   }
 }
