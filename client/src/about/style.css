@@ -121,6 +121,11 @@ ol, ul { padding: 0; margin: 0 0 12px; list-style: none; }
 .cycle ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
 .cycle .chip { font-size: 24px; margin-inline: 8px; }
 
+.features { display: grid; gap: 14px; }
+.features h3 { font-size: 20px; margin-bottom: 8px; }
+.features p { font-size: 16px; line-height: 1.65; }
+.features p:last-child { margin-bottom: 0; }
+
 .usage li { margin-bottom: 8px; }
 .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .cards > li:only-child:not(.card) { grid-column: 1 / -1; }
@@ -146,6 +151,8 @@ details p { margin: 8px 0 0; }
   .steps img { width: min(100%, 260px); }
   .steps h3 { font-size: 24px; text-align: center; }
   .steps p { font-size: 18px; line-height: 1.75; }
+  .features { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .features h3 { font-size: 22px; }
   .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
   .card { padding: 12px; }
   .card .sprite { width: 96px; height: 96px; }
