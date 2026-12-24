@@ -11,7 +11,7 @@ afterEach(() => server.stop())
 const GENOME = 'ab'.repeat(32)
 
 async function playing(starter: StarterId = 'fire', prepare?: Parameters<typeof server.edit>[1]) {
-  const me = await server.createPlayer('Ash', starter)
+  const me = await server.createPlayer('Mei', starter)
   if (prepare) await server.edit(me.id, prepare)
   const client = await server.connect(me.token)
   await client.next('ready')

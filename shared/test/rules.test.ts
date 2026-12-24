@@ -270,6 +270,7 @@ describe('upgradeSave', () => {
     expect(once.families).toEqual({ 'fire-1': 2, 'water-2': 3, 'wood-3': 1 })
     expect(once.dexClaimed).toBe(0)
     expect(once.quests).toEqual({ day: '2026-01-01', progress: [0, 0, 0] })
+    expect(once.lastSeenDay).toBe('')
     expect(once.coins).toBe(350)
     expect(upgradeSave(once)).toEqual(once)
 
