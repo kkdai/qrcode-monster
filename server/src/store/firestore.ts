@@ -1,11 +1,15 @@
 import { FieldValue, Firestore } from '@google-cloud/firestore'
-import { isCardId, upgradeSave, type PlayerSave } from '@qrm/shared'
+import { isCardId, upgradeSave, type PlayerSave, type RaidDamageEntry, type RaidWeekRecord } from '@qrm/shared'
 import { GameError } from '../errors.ts'
 import {
   STAT_FIELDS,
+  emptyRaidRecord,
   isPlayerId,
   isStatsDay,
+  mergeRaidEntries,
+  normalizeRaidRecord,
   normalizeStats,
+  serializeRaidRecord,
   type CardReport,
   type DailyStats,
   type StatsDelta,
@@ -96,5 +100,24 @@ export class FirestoreStore implements Store {
   async listReports(): Promise<CardReport[]> {
     const snapshot = await this.db.collection('reports').get()
     return snapshot.docs.map((doc) => doc.data() as CardReport)
+  }
+
+  async getRaid(weekId: string): Promise<RaidWeekRecord | null> {
+    if (!isStatsDay(weekId)) return null
+    const snapshot = await this.db.collection('raids').doc(weekId).get()
+    const data = snapshot.data()
+    return data ? normalizeRaidRecord(weekId, data as Record<string, unknown>, 0) : null
+  }
+
+  async applyRaidBatch(weekId: string, maxHp: number, entries: readonly RaidDamageEntry[], now: number): Promise<RaidWeekRecord> {
+    if (!isStatsDay(weekId)) throw new GameError('bad_request')
+    const ref = this.db.collection('raids').doc(weekId)
+    return this.db.runTransaction(async (transaction) => {
+      const raw = (await transaction.get(ref)).data()
+      const record = raw ? normalizeRaidRecord(weekId, raw as Record<string, unknown>, maxHp) : emptyRaidRecord(weekId, maxHp)
+      mergeRaidEntries(record, entries, now)
+      transaction.set(ref, serializeRaidRecord(record))
+      return structuredClone(record)
+    })
   }
 }

@@ -61,8 +61,9 @@ export class BattleMenu {
 
   private forfeitPage(back: () => void) {
     this.clear()
-    this.prompt(t('forfeitAsk'))
-    this.add(button(this.scene, { id: 'yes', x: 8, y: SLOTS[0][1], w: 344, h: 58, text: t('forfeitYes'), fill: COLORS.red, color: 0xffffff, onPress: () => this.send({ type: 'forfeit' }) }))
+    const isRaid = this.view?.kind === 'raid'
+    this.prompt(t(isRaid ? 'raidRetreatAsk' : 'forfeitAsk'))
+    this.add(button(this.scene, { id: 'yes', x: 8, y: SLOTS[0][1], w: 344, h: 58, text: t(isRaid ? 'raidRetreatYes' : 'forfeitYes'), fill: COLORS.red, color: 0xffffff, onPress: () => this.send({ type: 'forfeit' }) }))
     this.add(button(this.scene, { id: 'back', x: 8, y: SLOTS[2][1], w: 344, h: 58, text: t('back'), sfx: 'cancel', onPress: back }))
   }
 
@@ -95,13 +96,14 @@ export class BattleMenu {
       { id: 'bag', text: t('bag'), fill: 0xd8f0c8, enabled: true, go: () => this.show(view, 'bag') },
       { id: 'run', text: t('run'), fill: 0xe8e0f4, enabled: can('run'), go: () => this.send({ type: 'run' }) },
     ]
-    if (view.kind === 'pvp') {
-      entries.splice(2, 2, { id: 'forfeit', text: t('forfeit'), fill: 0xe8e0f4, enabled: can('forfeit'), go: () => this.show(view, 'forfeit') })
+    const noBag = view.kind === 'pvp' || view.kind === 'raid'
+    if (noBag) {
+      entries.splice(2, 2, { id: 'forfeit', text: t(view.kind === 'raid' ? 'raidRetreat' : 'forfeit'), fill: 0xe8e0f4, enabled: can('forfeit'), go: () => this.show(view, 'forfeit') })
     } else if (view.kind === 'trainer' && can('forfeit')) {
       entries[3] = { id: 'forfeit', text: t('forfeit'), fill: 0xe8e0f4, enabled: true, go: () => this.show(view, 'forfeit') }
     }
     entries.forEach((entry, i) => {
-      this.add(button(this.scene, { id: entry.id, x: SLOTS[i]![0], y: SLOTS[i]![1], w: view.kind === 'pvp' && i === 2 ? 344 : 168, h: 58, size: 18, text: entry.text, fill: entry.fill, enabled: entry.enabled, onPress: entry.go }))
+      this.add(button(this.scene, { id: entry.id, x: SLOTS[i]![0], y: SLOTS[i]![1], w: noBag && i === 2 ? 344 : 168, h: 58, size: 18, text: entry.text, fill: entry.fill, enabled: entry.enabled, onPress: entry.go }))
     })
   }
 

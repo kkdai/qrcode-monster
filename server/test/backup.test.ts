@@ -159,6 +159,8 @@ describe('backup and restore', () => {
       deleteCard: (cardId) => inner.deleteCard(cardId),
       addReport: (report) => inner.addReport(report),
       listReports: () => inner.listReports(),
+      getRaid: (w) => inner.getRaid(w),
+      applyRaidBatch: (w, m, e, n) => inner.applyRaidBatch(w, m, e, n),
       async get(id) {
         const result = await inner.get(id)
         if (pauseNextGet) {

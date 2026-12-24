@@ -1,11 +1,15 @@
 import { randomInt as cryptoInt, randomUUID } from 'node:crypto'
 import {
   PVP_LEVEL,
+  RAID_DAILY_ATTEMPTS,
+  RAID_ROUNDS,
   cardFallbackCode,
   createBattle,
   createRng,
   dayOf,
   isPublicNameAllowed,
+  weekIdOf,
+  weekNumberOf,
   type Action,
   type BattleSource,
   type BattleState,
@@ -24,6 +28,7 @@ import { GameError } from './errors.ts'
 import { resolveMutualFriend } from './friends.ts'
 import { markSeen, partyOf, publicPlayer, settlePvp } from './game.ts'
 import { createLimiter } from './limit.ts'
+import { RaidCoordinator, raidBossTeam, raidPlayerTeam, settlePlayerRaid } from './raid.ts'
 import { BattleRoom } from './rooms.ts'
 import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
@@ -71,6 +76,7 @@ export class Hub {
   private readonly config: Config
   private readonly store: Store
   private readonly stats: Stats
+  private readonly raid: RaidCoordinator
   private readonly connections = new Map<string, { connection: Connection; tokenHash: string }>()
   /** Bumped on every kick so an attach that read the save earlier re-checks before taking the slot. */
   private readonly generations = new Map<string, number>()
@@ -87,10 +93,11 @@ export class Hub {
   private readonly friendInvites: (key: string) => boolean
   private readonly invites = new Map<string, PendingInvite>()
 
-  constructor(config: Config, store: Store, stats: Stats = noopStats) {
+  constructor(config: Config, store: Store, stats: Stats = noopStats, raid?: RaidCoordinator) {
     this.config = config
     this.store = store
     this.stats = stats
+    this.raid = raid ?? new RaidCoordinator({ store, flushMs: 0, now: config.now })
     const seeds = config.seed === null ? null : createRng(config.seed)
     this.rng = () => createRng(seeds ? seeds() * 2 ** 32 : cryptoInt(2 ** 32))
     this.cardChallenges = createLimiter(config.cardChallengePerHour, 3_600_000, config.now)
@@ -157,6 +164,7 @@ export class Hub {
 
     const previous = this.connections.get(playerId)
     this.connections.set(playerId, { connection, tokenHash })
+    void this.raid.replayFromSave(player).catch(() => {})
     this.stopWaiting(playerId)
     previous?.connection.close()
     const room = this.rooms.get(playerId)
@@ -404,6 +412,7 @@ export class Hub {
   private async startEncounter(playerId: string, source: BattleSource) {
     if (source.type === 'card') return this.startCardBattle(playerId, source.cardId)
     if (source.type === 'friend') return this.startFriendCloneBattle(playerId, source.handle)
+    if (source.type === 'raid') return this.startRaidBattle(playerId)
     if (this.inBattle(playerId) || this.waiting.some((entry) => entry.playerId === playerId)) throw new GameError('busy')
     this.starting.add(playerId)
     try {
@@ -494,17 +503,48 @@ export class Hub {
     }
   }
 
+  private async startRaidBattle(playerId: string) {
+    if (this.inBattle(playerId) || this.waiting.some((entry) => entry.playerId === playerId)) throw new GameError('busy')
+    this.starting.add(playerId)
+    try {
+      const now = this.config.now()
+      const weekId = weekIdOf(now)
+      const weekNumber = weekNumberOf(now)
+      const [player, weekRec] = await Promise.all([this.snapshot(playerId), this.raid.ensureWeek(weekId)])
+      const live = this.raid.effectiveSummary(weekId, weekRec)
+      if (live.defeated) throw new GameError('raid_defeated')
+      const attemptsToday = player.raid.day === dayOf(now) ? player.raid.attempts : 0
+      if (attemptsToday >= RAID_DAILY_ATTEMPTS) throw new GameError('raid_limit')
+
+      const playerTeam = raidPlayerTeam(player)
+      const maxLevel = Math.max(...playerTeam.members.map((m) => m.level))
+      const startBossHp = live.hp
+      const bossTeam = raidBossTeam(weekNumber, maxLevel, startBossHp, live.maxHp)
+      const state = createBattle({
+        kind: 'raid',
+        teams: [playerTeam, bossTeam],
+        maxRounds: RAID_ROUNDS,
+      })
+      const battleId = randomUUID()
+      this.open([playerId, null], state, this.rng(), (final) => this.settleRaidBattle(playerId, weekId, startBossHp, battleId, final), {
+        battleId,
+      })
+    } finally {
+      this.starting.delete(playerId)
+    }
+  }
+
   private open(
     players: [string, string | null],
     state: BattleState,
     rng: Rng,
     settle: (state: BattleState) => Promise<void>,
-    extra: { clone?: boolean; foeFallbackCode?: string } = {},
+    extra: { clone?: boolean; foeFallbackCode?: string; battleId?: string } = {},
   ) {
     const pvp = players[1] !== null
     const seated = players.filter((id) => id !== null)
     const room = new BattleRoom({
-      id: randomUUID(),
+      id: extra.battleId ?? randomUUID(),
       state,
       players,
       rng,
@@ -604,6 +644,51 @@ export class Hub {
     const rewards = { coins, whiteout: null, growth: [], caught: null, firstClear: false, quests }
     if (this.connections.has(attackerId)) {
       this.send(attackerId, { type: 'battle.end', result: outcome, rewards, player })
+    }
+  }
+
+  private async settleRaidBattle(playerId: string, weekId: string, startBossHp: number, battleId: string, state: BattleState) {
+    const now = this.config.now()
+    const endBossHp = state.teams[1].members[0]?.hp ?? startBossHp
+    const damage = Math.max(0, startBossHp - endBossHp)
+    const superHits = state.teams[0].superHits
+    const dealtFinishingBlow = endBossHp === 0
+
+    // Player save is the single source of truth: persist cumulative weekly damage FIRST (guarded by battleId).
+    // If the save write fails, the aggregator is never updated so shared damage never increases.
+    const { quests, weeklyDamage, player, activity } = await this.store.update(playerId, (draft) => {
+      const settled = settlePlayerRaid(draft, weekId, battleId, damage, dealtFinishingBlow, superHits, now)
+      return {
+        ...settled,
+        activity: markSeen(draft, now),
+        player: publicPlayer(draft),
+      }
+    })
+
+    const live = await this.raid.recordDamage(weekId, { playerId, damage: weeklyDamage })
+
+    this.stats.recordActivity(activity, now)
+    this.stats.record({ battles: 1, ...(quests?.allDone ? { questsAllDone: 1 } : {}) }, now)
+    this.release(playerId)
+    const result = live.defeated ? 'win' : resultFor(state, 0)
+    const rewards = {
+      coins: 0,
+      whiteout: null,
+      growth: [],
+      caught: null,
+      firstClear: false,
+      quests,
+      raid: {
+        weekId,
+        damage,
+        totalDamage: live.totalDamage,
+        hp: live.hp,
+        maxHp: live.maxHp,
+        defeated: live.defeated,
+      },
+    }
+    if (this.connections.has(playerId)) {
+      this.send(playerId, { type: 'battle.end', result, rewards, player })
     }
   }
 

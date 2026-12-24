@@ -15,6 +15,12 @@ import {
   type PublicFriendsState,
 } from './friends.ts'
 import type { Localized } from './family.ts'
+import {
+  emptyRaidSave,
+  type PlayerRaidSave,
+  type PublicRaidState,
+  type RaidTitleId,
+} from './raid.ts'
 import { GEAR_IDS, type GearId } from './gear.ts'
 import { isGenome, type Genome } from './genome.ts'
 import { isLoadout, type MoveId } from './moves.ts'
@@ -105,14 +111,16 @@ export interface PlayerSave {
   towerFloor: number
   card: PlayerCardSave
   friends: PlayerFriendsSave
+  raid: PlayerRaidSave
   pvp: { wins: number; losses: number }
   createdAt: number
 }
 
-export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash' | 'lastSeenDay' | 'card' | 'friends'> & {
+export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash' | 'lastSeenDay' | 'card' | 'friends' | 'raid'> & {
   hasBackup: boolean
   card: PublicCardState
   friends: PublicFriendsState
+  raid: PublicRaidState
 }
 
 /** Records a family and its highest stage reached so far. */
@@ -335,6 +343,39 @@ export function upgradeSave(raw: unknown): PlayerSave {
     list: friendList,
   }
 
+  const rawRaid =
+    copy.raid && typeof copy.raid === 'object' && !Array.isArray(copy.raid)
+      ? (copy.raid as unknown as Record<string, unknown>)
+      : {}
+  const lastTitle: RaidTitleId | null =
+    rawRaid.lastTitle === 'ally' || rawRaid.lastTitle === 'striker' || rawRaid.lastTitle === 'vanguard'
+      ? rawRaid.lastTitle
+      : null
+  const lastBattleId =
+    typeof rawRaid.lastBattleId === 'string' && rawRaid.lastBattleId.length <= 64 ? rawRaid.lastBattleId : ''
+  const rawUnclaimed =
+    rawRaid.unclaimed && typeof rawRaid.unclaimed === 'object' && !Array.isArray(rawRaid.unclaimed)
+      ? (rawRaid.unclaimed as Record<string, unknown>)
+      : null
+  const unclaimed =
+    rawUnclaimed &&
+    typeof rawUnclaimed.weekId === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(rawUnclaimed.weekId) &&
+    nonNegInt(rawUnclaimed.damage) > 0
+      ? { weekId: rawUnclaimed.weekId, damage: nonNegInt(rawUnclaimed.damage) }
+      : null
+  const raid: PlayerRaidSave = {
+    ...emptyRaidSave(),
+    weekId: typeof rawRaid.weekId === 'string' ? rawRaid.weekId : '',
+    damage: nonNegInt(rawRaid.damage),
+    day: typeof rawRaid.day === 'string' ? rawRaid.day : '',
+    attempts: nonNegInt(rawRaid.attempts),
+    lastBattleId,
+    claimedWeekId: typeof rawRaid.claimedWeekId === 'string' ? rawRaid.claimedWeekId : '',
+    lastTitle,
+    unclaimed,
+  }
+
   return {
     ...(copy as PlayerSave),
     items,
@@ -348,6 +389,7 @@ export function upgradeSave(raw: unknown): PlayerSave {
     towerFloor,
     card,
     friends,
+    raid,
   }
 }
 

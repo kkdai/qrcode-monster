@@ -60,11 +60,23 @@ export class MenuScene extends BaseScene {
 
     // Item list starts below the summary card, leaving room underneath for future entries.
     button(this, {
+      id: 'raid',
+      x: 24,
+      y: top + 184 + extra,
+      w: WIDTH - 48,
+      h: 48,
+      size: 16,
+      fill: 0xe6d4ff,
+      text: t('raidTitle'),
+      onPress: () => goTo(this, 'raid'),
+    })
+
+    button(this, {
       id: 'trainer-card',
       x: 24,
-      y: top + 186 + extra,
+      y: top + 238 + extra,
       w: WIDTH - 48,
-      h: 50,
+      h: 48,
       size: 16,
       fill: COLORS.gold,
       text: t('trainerCard'),
@@ -74,9 +86,9 @@ export class MenuScene extends BaseScene {
     button(this, {
       id: 'friends',
       x: 24,
-      y: top + 244 + extra,
+      y: top + 292 + extra,
       w: WIDTH - 48,
-      h: 50,
+      h: 48,
       size: 16,
       fill: 0xdcf0ff,
       text: t('friendsMenuBtn', { n: player.friends.count }),
@@ -86,9 +98,9 @@ export class MenuScene extends BaseScene {
     const backupButton = button(this, {
       id: 'backup',
       x: 24,
-      y: top + 302 + extra,
+      y: top + 346 + extra,
       w: WIDTH - 48,
-      h: 50,
+      h: 48,
       size: 16,
       text: t('backupCard'),
       onPress: () => goTo(this, 'backup'),

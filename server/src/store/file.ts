@@ -1,14 +1,18 @@
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { isCardId, upgradeSave, type PlayerSave } from '@qrm/shared'
+import { isCardId, upgradeSave, type PlayerSave, type RaidDamageEntry, type RaidWeekRecord } from '@qrm/shared'
 import { GameError } from '../errors.ts'
 import {
   STAT_FIELDS,
+  emptyRaidRecord,
   emptyStats,
   isPlayerId,
   isStatsDay,
+  mergeRaidEntries,
+  normalizeRaidRecord,
   normalizeStats,
+  serializeRaidRecord,
   type CardReport,
   type DailyStats,
   type StatsDelta,
@@ -48,6 +52,15 @@ export class FileStore implements Store {
 
   private reportsDir() {
     return join(this.dir, 'reports')
+  }
+
+  private raidsDir() {
+    return join(this.dir, 'raids')
+  }
+
+  private raidPath(weekId: string) {
+    if (!isStatsDay(weekId)) throw new GameError('bad_request')
+    return join(this.raidsDir(), `${weekId}.json`)
   }
 
   private enqueue<T>(key: string, run: () => Promise<T>): Promise<T> {
@@ -177,5 +190,29 @@ export class FileStore implements Store {
       }
     }
     return reports
+  }
+
+  async getRaid(weekId: string): Promise<RaidWeekRecord | null> {
+    if (!isStatsDay(weekId)) return null
+    try {
+      const raw = JSON.parse(await readFile(this.raidPath(weekId), 'utf8')) as Record<string, unknown>
+      return normalizeRaidRecord(weekId, raw, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    }
+  }
+
+  applyRaidBatch(weekId: string, maxHp: number, entries: readonly RaidDamageEntry[], now: number): Promise<RaidWeekRecord> {
+    const file = this.raidPath(weekId)
+    return this.enqueue(`raid:${weekId}`, async () => {
+      const current = (await this.getRaid(weekId)) ?? emptyRaidRecord(weekId, maxHp)
+      mergeRaidEntries(current, entries, now)
+      await mkdir(this.raidsDir(), { recursive: true })
+      const temp = `${file}.${randomUUID()}.tmp`
+      await writeFile(temp, JSON.stringify(serializeRaidRecord(current)))
+      await rename(temp, file)
+      return structuredClone(current)
+    })
   }
 }

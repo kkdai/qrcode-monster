@@ -18,6 +18,9 @@ import {
   type PlayerResponse,
   type PublicCard,
   type PublicPlayer,
+  type PublicRaidStatus,
+  type RaidClaimResponse,
+  type RaidResponse,
   type RegionId,
   type ReleaseResponse,
   type ReportReason,
@@ -370,6 +373,16 @@ class App {
 
   async setAcceptInvites(acceptInvites: boolean): Promise<void> {
     await this.post('/api/friends/settings', { acceptInvites })
+  }
+
+  async getRaid(): Promise<PublicRaidStatus> {
+    return (await api<RaidResponse>('GET', '/api/raid', this.token)).raid
+  }
+
+  async claimRaid(): Promise<RaidClaimResponse> {
+    const response = await api<RaidClaimResponse>('POST', '/api/raid/claim', this.token, {})
+    this.player = response.player
+    return response
   }
 
   inviteFriend(handle: string): boolean {

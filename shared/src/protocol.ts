@@ -4,8 +4,10 @@ import type { EmoteId, FriendStatus, PublicFriend } from './friends.ts'
 import type { Genome } from './genome.ts'
 import type { Ailment, Buff } from './moves.ts'
 import type { QuestReward } from './quests.ts'
+import type { PublicRaidStatus, RaidTitleId } from './raid.ts'
 import type { RegionId, RuleId, TrainerId } from './regions.ts'
 import type { ItemId, PublicPlayer, StarterId } from './save.ts'
+import type { Element } from './species.ts'
 import type { Shards } from './storage.ts'
 import type { Growth } from './stats.ts'
 
@@ -63,6 +65,20 @@ export interface FriendsResponse {
 export interface FriendScanResponse extends PlayerResponse {
   status: 'pending' | 'friend' | 'full'
 }
+export interface RaidResponse {
+  raid: PublicRaidStatus
+}
+export interface RaidClaimResponse extends PlayerResponse {
+  claimed: boolean
+  reward: {
+    weekId: string
+    defeated: boolean
+    element: Element
+    coins: number
+    shards: number
+    title: RaidTitleId
+  } | null
+}
 
 export type BattleSource =
   | { type: 'scan'; genome: Genome }
@@ -70,6 +86,7 @@ export type BattleSource =
   | { type: 'trainer'; id: TrainerId }
   | { type: 'card'; cardId: string }
   | { type: 'friend'; handle: string }
+  | { type: 'raid' }
 
 export type ClientMessage =
   | { type: 'auth'; token: string }
@@ -104,6 +121,9 @@ export interface BattleView {
   /** Which side of the event stream is you. */
   side: Side
   turn: number
+  /** Current round number and optional round cap (set in weekly raid battles). */
+  round?: number
+  maxRounds?: number
   phase: 'choose' | 'replace' | 'over'
   you: { name: string; active: number; party: Array<Fighter & { maxHp: number }>; items: Record<ItemId, number> }
   foe: { name: string; fallbackCode?: string; active: FoeView; size: number; standing: number }
@@ -133,6 +153,14 @@ export interface Rewards {
   caught: string | null
   firstClear: boolean
   quests: QuestReward | null
+  raid?: {
+    weekId: string
+    damage: number
+    totalDamage: number
+    hp: number
+    maxHp: number
+    defeated: boolean
+  }
 }
 
 export type ServerMessage =
@@ -180,6 +208,9 @@ export type ErrorCode =
   | 'invite_unavailable'
   | 'invite_no_reply'
   | 'invite_expired'
+  | 'raid_limit'
+  | 'raid_defeated'
+  | 'raid_nothing_to_claim'
   | 'backup_invalid'
   | 'region_locked'
   | 'floor_locked'

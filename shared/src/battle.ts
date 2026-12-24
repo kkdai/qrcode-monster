@@ -2,6 +2,7 @@ import { EFFECT_TURNS, MAX_ENERGY, START_ENERGY, RULES, hooksFor, hooksOfFighter
 import { GEARS, type GearId } from './gear.ts'
 import type { Genome } from './genome.ts'
 import { effectiveness, loadoutOf, moveOf, movesOf, type Ailment, type Buff, type MoveId } from './moves.ts'
+import { raidDamageScale } from './raid.ts'
 import type { RuleId } from './regions.ts'
 import type { Rng } from './rng.ts'
 import { emptyItems, type ItemId } from './save.ts'
@@ -14,7 +15,7 @@ export const POTION_RATIO = 0.4
 export const POTION_BIG_RATIO = 0.8
 export const CAPSULE_PLUS_MULTIPLIER = 1.5
 
-export type BattleKind = 'wild' | 'trainer' | 'pvp'
+export type BattleKind = 'wild' | 'trainer' | 'pvp' | 'raid'
 export type Side = 0 | 1
 
 export type Action =
@@ -34,6 +35,8 @@ export interface Fighter {
   level: number
   nickname?: string
   hp: number
+  /** Optional shared HP ceiling (used only by weekly raid titans; omitted in normal battles). */
+  maxHp?: number
   energy: number
   ailment: { kind: Ailment; turns: number } | null
   buff: { kind: Buff; turns: number } | null
@@ -84,6 +87,8 @@ export interface BattleState {
   /** Increments after every resolution, so a resent action never applies twice. */
   turn: number
   rounds: number
+  /** Optional round limit override (used by weekly raid battles). */
+  maxRounds?: number
   phase: Phase
   teams: [Team, Team]
 }
@@ -113,6 +118,8 @@ export interface FighterInit {
   nickname?: string
   /** Defaults to full. */
   hp?: number
+  /** Optional shared HP ceiling override for weekly raid titans. */
+  maxHp?: number
   /** Overrides what genome and level give. Only the balance simulation and tests use it. */
   trait?: TraitId | null
   gear?: GearId
@@ -136,6 +143,7 @@ function createTeam(init: TeamInit, pvp: boolean): Team {
     level: member.level,
     ...(member.nickname ? { nickname: member.nickname } : {}),
     hp: member.hp ?? statsOf(member.genome, member.level).hp,
+    ...(member.maxHp !== undefined ? { maxHp: member.maxHp } : {}),
     energy: START_ENERGY,
     ailment: null,
     buff: null,
@@ -169,6 +177,7 @@ export function createBattle(init: {
   teams: [TeamInit, TeamInit]
   captureBlock?: BattleState['captureBlock']
   rule?: RuleId | null
+  maxRounds?: number
 }): BattleState {
   return {
     kind: init.kind,
@@ -176,6 +185,7 @@ export function createBattle(init: {
     rule: init.rule ?? null,
     turn: 1,
     rounds: 0,
+    ...(init.maxRounds !== undefined ? { maxRounds: init.maxRounds } : {}),
     phase: { type: 'choose' },
     teams: [createTeam(init.teams[0], init.kind === 'pvp'), createTeam(init.teams[1], init.kind === 'pvp')],
   }
@@ -201,7 +211,7 @@ export function legalActions(state: BattleState, side: Side): Action[] {
     .filter((move) => moveOf(move).cost <= fighter.energy)
     .map((move) => ({ type: 'move', move }))
   actions.push(...switches)
-  if (state.kind === 'pvp') return [...actions, { type: 'forfeit' }]
+  if (state.kind === 'pvp' || state.kind === 'raid') return [...actions, { type: 'forfeit' }]
   const maxHp = statsOf(fighter.genome, fighter.level).hp
   if (team.items.potion > 0 && fighter.hp < maxHp) actions.push({ type: 'potion' })
   if (team.items.potionBig > 0 && fighter.hp < maxHp) actions.push({ type: 'potionBig' })
@@ -283,7 +293,7 @@ function switchTo(turn: Turn, side: Side, index: number) {
 }
 
 function awardExp(state: BattleState, fallen: Fighter) {
-  if (state.kind === 'pvp') return
+  if (state.kind === 'pvp' || state.kind === 'raid') return
   const team = state.teams[0]
   const scale = state.teams[1].expScale ?? 1
   const full = Math.floor(expReward(fallen.genome, fallen.level, state.kind === 'trainer') * scale)
@@ -307,6 +317,7 @@ function hurt({ state, events }: Turn, side: Side, amount: number) {
 
 function heal({ state, events }: Turn, side: Side, ratio: number, source: 'potion' | 'move' | 'regen') {
   const fighter = activeOf(state.teams[side])
+  if (fighter.maxHp !== undefined) return
   const max = statsOf(fighter.genome, fighter.level).hp
   const amount = Math.min(max - fighter.hp, Math.max(1, Math.floor(max * ratio)))
   fighter.hp += amount
@@ -324,7 +335,8 @@ export function damageOf(attacker: Fighter, defender: Fighter, moveId: MoveId, c
     (move.element === element ? 1.2 : 1) *
     (crit ? 1.5 : 1) *
     roll
-  return Math.max(1, Math.floor(base * multiplier))
+  const raw = defender.maxHp !== undefined ? base * multiplier * raidDamageScale(attacker.level) : base * multiplier
+  return Math.max(1, Math.floor(raw))
 }
 
 function useMove(turn: Turn, side: Side, moveId: MoveId) {
@@ -483,7 +495,7 @@ function settlePhase(turn: Turn) {
   const { state } = turn
   const down = ([0, 1] as const).filter((side) => state.teams[side].members.every((member) => member.hp <= 0))
   if (down.length > 0) return finish(state, down.length === 2 ? null : other(down[0]!), 'faint')
-  if (state.rounds >= MAX_ROUNDS) {
+  if (state.rounds >= (state.maxRounds ?? MAX_ROUNDS)) {
     const [a, b] = [hpShare(state.teams[0]), hpShare(state.teams[1])]
     return finish(state, a === b ? null : a > b ? 0 : 1, 'turns')
   }

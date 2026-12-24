@@ -106,7 +106,7 @@ export class BattleRoom {
     const side = this.sideOf(playerId)
     if (side === null || this.ended || this.away.has(side)) return
     const expire = () => {
-      if (this.options.players[1] === null && !this.options.clone) {
+      if (this.options.players[1] === null && !this.options.clone && this.state.kind !== 'raid') {
         // An abandoned PvE battle is void: the save stays as it was before it.
         this.dispose()
         this.options.closed()
@@ -204,8 +204,10 @@ export class BattleRoom {
   private view(side: Side): BattleView {
     const you = this.state.teams[side]
     const foe = this.state.teams[side === 0 ? 1 : 0]
-    const withMax = (fighter: Fighter) => ({ ...fighter, maxHp: statsOf(fighter.genome, fighter.level).hp })
-    const { genome, level, nickname, hp, ailment, buff } = activeOf(foe)
+    const withMax = (fighter: Fighter) => ({ ...fighter, maxHp: fighter.maxHp ?? statsOf(fighter.genome, fighter.level).hp })
+    const foeActive = activeOf(foe)
+    const { genome, level, nickname, hp, ailment, buff } = foeActive
+    const foeMaxHp = foeActive.maxHp ?? statsOf(genome, level).hp
     const gone = this.away.get(side === 0 ? 1 : 0)
     return {
       battleId: this.id,
@@ -213,12 +215,13 @@ export class BattleRoom {
       ...(this.options.clone ? { clone: true } : {}),
       side,
       turn: this.state.turn,
+      ...(this.state.maxRounds !== undefined ? { round: this.state.rounds, maxRounds: this.state.maxRounds } : {}),
       phase: this.state.phase.type,
       you: { name: you.name, active: you.active, party: you.members.map(withMax), items: you.items },
       foe: {
         name: foe.name,
         ...(side === 0 && this.options.foeFallbackCode ? { fallbackCode: this.options.foeFallbackCode } : {}),
-        active: { genome, level, ...(nickname ? { nickname } : {}), hp, maxHp: statsOf(genome, level).hp, ailment: ailment?.kind ?? null, buff: buff?.kind ?? null },
+        active: { genome, level, ...(nickname ? { nickname } : {}), hp, maxHp: foeMaxHp, ailment: ailment?.kind ?? null, buff: buff?.kind ?? null },
         size: foe.members.length,
         standing: foe.members.filter((member) => member.hp > 0).length,
       },

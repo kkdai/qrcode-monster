@@ -234,6 +234,7 @@ function parseSource(value: unknown): BattleSource {
     if (!isFriendHandle(source.handle)) throw new GameError('friend_not_found')
     return { type: 'friend', handle: source.handle }
   }
+  if (source.type === 'raid') return { type: 'raid' }
   throw new GameError('bad_request')
 }
 

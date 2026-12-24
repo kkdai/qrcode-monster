@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { ELEMENTS, MARK_REGIONS, QUEST_COUNT, REGIONS, TOWER_FLOORS, TRAIT_LEVEL, dayOf, formatCardName, marksOf, questStatuses, regionOpen, towerFloorIndex, type BattleSource, type RegionId, type TrainerId } from '@qrm/shared'
+import { ELEMENTS, MARK_REGIONS, QUEST_COUNT, RAID_TITLES, REGIONS, TOWER_FLOORS, TRAIT_LEVEL, dayOf, formatCardName, marksOf, questStatuses, regionOpen, towerFloorIndex, type BattleSource, type RegionId, type TrainerId } from '@qrm/shared'
 import { app } from '../app.ts'
 import { MAPS, SPAWN, arcadePower, isPassageOpen, isTileWalkable, operate, type Exit, type MapDef, type MapId, type Npc } from '../art/map.ts'
 import { personTexture, type Facing } from '../art/people.ts'
@@ -224,6 +224,30 @@ export class TownScene extends BaseScene {
         await app.ackCardDefense(seen).catch(() => {})
       })
       if (!this.scene.isActive()) return
+    }
+
+    // Claim finished/defeated weekly raid reward once on next login (only for participants; never guilts non-participants).
+    const raid = player.raid
+    const mayHaveRaidReward =
+      raid.unclaimed !== null || (raid.weekId !== '' && raid.damage > 0 && raid.claimedWeekId !== raid.weekId)
+    if (mayHaveRaidReward) {
+      const claimed = await app.claimRaid().catch(() => null)
+      if (!this.scene.isActive()) return
+      if (claimed?.claimed && claimed.reward) {
+        const r = claimed.reward
+        await this.during(() =>
+          say(
+            this,
+            t(r.defeated ? 'raidClaimedDefeat' : 'raidClaimedParticipate', {
+              title: RAID_TITLES[r.title][getLanguage()],
+              coins: r.coins,
+              shards: r.shards,
+              el: t(`element_${r.element}`),
+            }),
+          ),
+        )
+        if (!this.scene.isActive()) return
+      }
     }
 
     const seen = (id: string) => this.worldProgress.storiesSeen.includes(id)

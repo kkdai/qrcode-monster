@@ -235,6 +235,8 @@ describe('daily quests on server', () => {
       deleteCard: (cardId) => baseStore.deleteCard(cardId),
       addReport: (report) => baseStore.addReport(report),
       listReports: () => baseStore.listReports(),
+      getRaid: (w) => baseStore.getRaid(w),
+      applyRaidBatch: (w, m, e, n) => baseStore.applyRaidBatch(w, m, e, n),
     }
     let clock = Date.UTC(2026, 4, 1, 4, 0, 0)
     const srv = await startServer(

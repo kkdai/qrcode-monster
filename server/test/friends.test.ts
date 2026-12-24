@@ -138,6 +138,8 @@ describe('friends, live invites, and battle emotes', () => {
       deleteCard: (c) => inner.deleteCard(c),
       addReport: (r) => inner.addReport(r),
       listReports: () => inner.listReports(),
+      getRaid: (w) => inner.getRaid(w),
+      applyRaidBatch: (w, m, e, n) => inner.applyRaidBatch(w, m, e, n),
     })
 
     server = await testServer({ friendListPerMinute: 4, cardLookupPerMinute: 100 }, wrap)

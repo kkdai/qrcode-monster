@@ -246,6 +246,8 @@ describe('trainer cards and clone challenges', () => {
       deleteCard: (c) => inner.deleteCard(c),
       addReport: (r) => inner.addReport(r),
       listReports: () => inner.listReports(),
+      getRaid: (w) => inner.getRaid(w),
+      applyRaidBatch: (w, m, e, n) => inner.applyRaidBatch(w, m, e, n),
       update(id, change) {
         return inner.update(id, (draft) => {
           if (retryOnce) {
@@ -362,6 +364,8 @@ describe('trainer cards and clone challenges', () => {
       getCardOwner: (c) => inner.getCardOwner(c),
       addReport: (r) => inner.addReport(r),
       listReports: () => inner.listReports(),
+      getRaid: (w) => inner.getRaid(w),
+      applyRaidBatch: (w, m, e, n) => inner.applyRaidBatch(w, m, e, n),
       deleteCard(c) {
         if (failDelete) return Promise.reject(new Error('simulated deleteCard failure'))
         return inner.deleteCard(c)

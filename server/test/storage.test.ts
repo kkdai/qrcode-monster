@@ -122,6 +122,8 @@ describe('lock, shards, batch release, and party presets', () => {
       deleteCard: (cardId) => inner.deleteCard(cardId),
       addReport: (report) => inner.addReport(report),
       listReports: () => inner.listReports(),
+      getRaid: (w) => inner.getRaid(w),
+      applyRaidBatch: (w, m, e, n) => inner.applyRaidBatch(w, m, e, n),
       update(id, change) {
         return inner.update(id, (draft) => {
           if (retryOnce) {

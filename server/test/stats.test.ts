@@ -214,6 +214,8 @@ describe('anonymous daily stats', () => {
       deleteCard: (cardId) => fileStore.deleteCard(cardId),
       addReport: (report) => fileStore.addReport(report),
       listReports: () => fileStore.listReports(),
+      getRaid: (w) => fileStore.getRaid(w),
+      applyRaidBatch: (w, m, e, n) => fileStore.applyRaidBatch(w, m, e, n),
       async addStats(day, delta) {
         if (failNext) {
           failNext = false
@@ -272,6 +274,8 @@ describe('anonymous daily stats', () => {
       deleteCard: (cardId) => baseStore.deleteCard(cardId),
       addReport: (report) => baseStore.addReport(report),
       listReports: () => baseStore.listReports(),
+      getRaid: (w) => baseStore.getRaid(w),
+      applyRaidBatch: (w, m, e, n) => baseStore.applyRaidBatch(w, m, e, n),
     }
     const clock = Date.UTC(2026, 4, 1, 4, 0, 0)
     const srv = await startServer(
@@ -355,6 +359,8 @@ describe('anonymous daily stats', () => {
       deleteCard: (cardId) => inner.deleteCard(cardId),
       addReport: (report) => inner.addReport(report),
       listReports: () => inner.listReports(),
+      getRaid: (w) => inner.getRaid(w),
+      applyRaidBatch: (w, m, e, n) => inner.applyRaidBatch(w, m, e, n),
       async update(id, change) {
         if (failUpdates) throw new Error('firestore unavailable')
         return inner.update(id, change)
@@ -385,6 +391,8 @@ describe('anonymous daily stats', () => {
       deleteCard: (cardId) => inner.deleteCard(cardId),
       addReport: (report) => inner.addReport(report),
       listReports: () => inner.listReports(),
+      getRaid: (w) => inner.getRaid(w),
+      applyRaidBatch: (w, m, e, n) => inner.applyRaidBatch(w, m, e, n),
       async update(id, change) {
         if (pauseFirstUpdate) {
           pauseFirstUpdate = false

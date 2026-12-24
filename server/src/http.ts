@@ -14,6 +14,8 @@ import type {
   MyCardResponse,
   PlayerResponse,
   PlayerSave,
+  RaidClaimResponse,
+  RaidResponse,
   ReleaseResponse,
   RestoreResponse,
 } from '@qrm/shared'
@@ -43,6 +45,7 @@ import {
 } from './game.ts'
 import type { Hub } from './hub.ts'
 import { createLimiter } from './limit.ts'
+import { RaidCoordinator } from './raid.ts'
 import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
 import {
@@ -109,7 +112,8 @@ function serveClient(clientDir: string) {
   })
 }
 
-export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats = noopStats) {
+export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats = noopStats, raid?: RaidCoordinator) {
+  const raidCoordinator = raid ?? new RaidCoordinator({ store, flushMs: 0, now: config.now })
   const app = express()
   app.disable('x-powered-by')
   if (config.trustProxy) app.set('trust proxy', 1)
@@ -370,6 +374,14 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
     const handle = parseFriendHandle(req.params.handle)
     const player = await removeFriend(store, id, handle)
     res.json({ player } satisfies PlayerResponse)
+  })
+  app.get('/api/raid', async (req, res) => {
+    const viewer = await signedIn(req)
+    res.json({ raid: await raidCoordinator.statusFor(viewer, config.now()) } satisfies RaidResponse)
+  })
+  app.post('/api/raid/claim', async (req, res) => {
+    const { id } = await signedIn(req)
+    res.json((await raidCoordinator.claimReward(id, config.now())) satisfies RaidClaimResponse)
   })
   app.use('/api', () => {
     throw new GameError('not_found')
