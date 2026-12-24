@@ -1,4 +1,4 @@
-import { FAMILY_NAMES, ELEMENTS, createRng, randomGenome, speciesOf, withFamily, type Genome, type Stage } from '@qrm/shared'
+import { FAMILIES_PER_ELEMENT, FAMILY_NAMES, ELEMENTS, THIRD_GENERATION, createRng, randomGenome, speciesOf, withFamily, type Genome, type Stage } from '@qrm/shared'
 import { SIZE } from './raster.ts'
 import { drawMonster, toImageData } from './monster.ts'
 
@@ -32,7 +32,8 @@ if (byFamily) {
     const heading = document.createElement('h2')
     heading.textContent = element
     root.append(heading)
-    FAMILY_NAMES[element].forEach((_, family) => {
+    const count = FAMILIES_PER_ELEMENT + THIRD_GENERATION[element].length
+    Array.from({ length: count }, (_, family) => {
       if (family < Number(params.get('from') ?? 0)) return
       const members = [1, 2].map((n) => withFamily(randomGenome(createRng(family * 31 + n + ELEMENTS.indexOf(element) * 997)), element, family))
       for (const genome of members.slice(0, Number(params.get('each') ?? 2))) root.append(card(genome))

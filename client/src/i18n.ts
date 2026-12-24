@@ -480,6 +480,8 @@ const TEXT = {
   dexEmpty: ['還沒有遇見任何 QR 怪獸。去掃描看看！', 'No QR monsters yet. Go scan one!', 'まだ QR モンスターに会っていません。'],
   dexTabFamily: ['家族', 'Families', 'ファミリー'],
   dexTabQr: ['QR 紀錄', 'QR Log', 'QR 記録'],
+  dexTabEvent: ['活動圖鑑 {n}/{total}', 'Event {n}/{total}', 'イベント {n}/{total}'],
+  dexEventOnly: ['活動限定', 'Event only', '限定'],
   dexNextMilestone: ['下個里程碑：{n} 個家族', 'Next milestone: {n} families', '次の目標：{n} 種族'],
   dexAllComplete: ['已收集全部家族！', 'All families collected!', '全ファミリー達成！'],
   dexClaim: ['領取獎勵', 'Claim', '報酬受取'],

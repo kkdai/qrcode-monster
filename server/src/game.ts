@@ -15,6 +15,7 @@ import {
   emptyItems,
   emptyPresets,
   emptyShards,
+  dexCounts,
   familyKeyOf,
   gearOwned,
   gearShortfall,
@@ -252,7 +253,7 @@ export function applyPreset(player: PlayerSave, slot: number): { missing: number
 }
 
 export function claimDexMilestones(player: PlayerSave): { claimed: number; coins: number; capsules: number } {
-  const count = Object.keys(player.families).length
+  const count = dexCounts(player.families).base
   const eligible = DEX_MILESTONES.filter((milestone) => count >= milestone.count).length
   if (eligible <= player.dexClaimed) throw new GameError('bad_request')
   let coins = 0

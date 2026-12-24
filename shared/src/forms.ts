@@ -6,6 +6,8 @@ export type Plan =
   | 'octopus' | 'ray' | 'seahorse' | 'penguin' | 'whale' | 'shark' | 'heron' | 'boba'
   | 'robot' | 'eel' | 'spider' | 'owl' | 'hedgehog' | 'cloud' | 'dragonfly' | 'dog'
   | 'mantis' | 'flytrap' | 'pineapple' | 'panda' | 'boar' | 'pheasant' | 'mole' | 'scarecrow'
+  | 'skylantern' | 'frycart' | 'bento' | 'scooter' | 'coil' | 'puffer' | 'steamer' | 'mooncake'
+  | 'umbrella' | 'boots' | 'scoopbasin' | 'watertank' | 'dragonboat' | 'zongzi' | 'shavedice' | 'slippers'
 
 export type Ears = 'none' | 'pointed' | 'long' | 'round' | 'floppy' | 'fin'
 export type Tail = 'none' | 'flame' | 'bushy' | 'tufts' | 'curl' | 'stub' | 'plug' | 'bolt' | 'leaf' | 'long' | 'paddle'

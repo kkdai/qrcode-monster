@@ -1,4 +1,4 @@
-import { dexTitleOf } from '@qrm/shared'
+import { dexCounts, dexTitleOf } from '@qrm/shared'
 import { app } from '../app.ts'
 import { monsterImage, shadowTexture } from '../art/monsters.ts'
 import { heroTitle } from '../hero.ts'
@@ -28,7 +28,7 @@ export class MenuScene extends BaseScene {
     const top = SAFE.top + 68
     // Both kinds of title get their own labelled line under the summary, so neither hides the other.
     const hero = heroTitle(player)
-    const dex = dexTitleOf(Object.keys(player.families).length)?.[getLanguage()]
+    const dex = dexTitleOf(dexCounts(player.families).base)?.[getLanguage()]
     const titles = [hero ? t('heroTitleLine', { title: hero }) : null, dex ? t('dexTitleLine', { title: dex }) : null].filter((line): line is string => line !== null)
     const extra = titles.length * 24
     panel(this, 12, top, WIDTH - 24, 176 + extra)

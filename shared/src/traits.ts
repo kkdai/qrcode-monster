@@ -82,7 +82,7 @@ export function traitOf(genome: Genome): TraitId {
 
 /** The same genome with a chosen trait. Trainers are given ones that suit them; nothing else changes. */
 export function withTrait(genome: Genome, trait: TraitId): Genome {
-  return genome.slice(0, 62) + TRAIT_IDS.indexOf(trait).toString(16).padStart(2, '0')
+  return genome.slice(0, 62) + TRAIT_IDS.indexOf(trait).toString(16).padStart(2, '0') + genome.slice(64)
 }
 
 export function activeTrait(genome: Genome, level: number): TraitId | null {

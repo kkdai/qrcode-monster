@@ -1,12 +1,21 @@
-import { genomeByte, type Genome } from './genome.ts'
+import { EVENT_SUFFIX, genomeByte, isEventGenome, type Genome } from './genome.ts'
 import type { Form } from './forms.ts'
-import { FAMILY_NAMES, type Language, type StageNames } from './names.ts'
+import { FAMILY_NAMES, type Family, type Language, type StageNames } from './names.ts'
+import { THIRD_GENERATION } from './third.ts'
 
 export const ELEMENTS = ['fire', 'water', 'electric', 'wood'] as const
 export type Element = (typeof ELEMENTS)[number]
 export type FamilyKey = `${Element}-${number}`
 export const FAMILIES_PER_ELEMENT = 16
+/** The base dex: what every player can complete from QR codes. */
 export const TOTAL_FAMILIES = ELEMENTS.length * FAMILIES_PER_ELEMENT
+/** Event families are numbered after the base ones and have a dex of their own. */
+export const EVENT_FAMILIES_PER_ELEMENT = 8
+export const TOTAL_EVENT_FAMILIES = ELEMENTS.length * EVENT_FAMILIES_PER_ELEMENT
+
+export function isEventFamily(key: FamilyKey): boolean {
+  return Number(key.slice(key.indexOf('-') + 1)) >= FAMILIES_PER_ELEMENT
+}
 
 export const RARITIES = ['common', 'rare', 'epic', 'legendary'] as const
 export type Rarity = (typeof RARITIES)[number]
@@ -54,6 +63,7 @@ const GENERATION_BYTES = [15, 17, 18, 21, 25, 26, 29, 30]
 const GENERATION_BIT = 32
 
 function familyIndex(genome: Genome): number {
+  if (isEventGenome(genome)) return FAMILIES_PER_ELEMENT + (genomeByte(genome, 7) % EVENT_FAMILIES_PER_ELEMENT)
   const mixed = GENERATION_BYTES.reduce((bits, index) => bits ^ genomeByte(genome, index), 0)
   return (genomeByte(genome, 7) % GENERATION) + (mixed & GENERATION_BIT ? GENERATION : 0)
 }
@@ -64,11 +74,16 @@ export function withFamily(genome: Genome, element: Element, family: number): Ge
   bytes[0] = ELEMENTS.indexOf(element)
   bytes[7] = family % GENERATION
   const hex = () => bytes.map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  if (family >= FAMILIES_PER_ELEMENT) return hex() + EVENT_SUFFIX
   if (familyIndex(hex()) !== family) bytes[30]! ^= GENERATION_BIT
   return hex()
 }
 
-/** Stable identifier for a monster's family, e.g. `fire-0`..`fire-15`. */
+export function familyAt(element: Element, family: number): Family {
+  return (family < FAMILIES_PER_ELEMENT ? FAMILY_NAMES[element][family] : THIRD_GENERATION[element][family - FAMILIES_PER_ELEMENT])!
+}
+
+/** Stable identifier for a monster's family, e.g. `fire-0`..`fire-23`. */
 export function familyKeyOf(genome: Genome): FamilyKey {
   const element = ELEMENTS[genomeByte(genome, 0) % ELEMENTS.length]!
   return `${element}-${familyIndex(genome)}`
@@ -101,7 +116,7 @@ function readSpecies(genome: Genome): Species {
     element,
     rarity,
     base: { hp: stat(3), atk: stat(4), def: stat(5), spd: stat(6) },
-    ...FAMILY_NAMES[element][familyIndex(genome)]!,
+    ...familyAt(element, familyIndex(genome)),
   }
 }
 

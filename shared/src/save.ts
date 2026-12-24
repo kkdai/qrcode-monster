@@ -1,10 +1,10 @@
 import type { Localized } from './family.ts'
 import { GEAR_IDS, type GearId } from './gear.ts'
-import { isGenome, type Genome } from './genome.ts'
+import { isMonsterGenome, type Genome } from './genome.ts'
 import { isLoadout, type MoveId } from './moves.ts'
 import { QUEST_COUNT, type QuestsSave } from './quests.ts'
 import { TOWER_FLOORS, marksOf } from './regions.ts'
-import { familyKeyOf, stageOf, type Element, type FamilyKey, type Stage } from './species.ts'
+import { familyKeyOf, isEventFamily, stageOf, type Element, type FamilyKey, type Stage } from './species.ts'
 import { PRESET_COUNT, type PartyPreset, type Shards } from './storage.ts'
 
 // Present in every supported runtime, but not part of the ES lib this package compiles against.
@@ -98,6 +98,13 @@ export function recordFamily(player: Pick<PlayerSave, 'families'>, genome: Genom
   const key = familyKeyOf(genome)
   const current = player.families[key]
   if (!current || stage > current) player.families[key] = stage
+}
+
+/** How many families count towards the base dex and, separately, the event dex. */
+export function dexCounts(families: PlayerSave['families']): { base: number; event: number } {
+  const keys = Object.keys(families) as FamilyKey[]
+  const event = keys.filter(isEventFamily).length
+  return { base: keys.length - event, event }
 }
 
 /** Highest unlocked dex title derived from collected family count, or null below the first milestone. */
@@ -213,7 +220,7 @@ export function upgradeSave(raw: unknown): PlayerSave {
       if (!GEAR_IDS.includes(record.gear as GearId)) delete record.gear
       const { genome, level, moves } = record
       const usable =
-        typeof genome === 'string' && isGenome(genome) && typeof level === 'number' && Array.isArray(moves) && isLoadout(genome, level, moves as MoveId[])
+        isMonsterGenome(genome) && typeof level === 'number' && Array.isArray(moves) && isLoadout(genome, level, moves as MoveId[])
       if (!usable) delete record.moves
     }
   }
