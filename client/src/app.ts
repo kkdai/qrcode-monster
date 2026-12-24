@@ -2,6 +2,7 @@ import type Phaser from 'phaser'
 import {
   LANGUAGES,
   TRAINERS,
+  type ApplyPresetResponse,
   type BackupResponse,
   type BattleSource,
   type CreatePlayerResponse,
@@ -11,6 +12,7 @@ import {
   type PlayerResponse,
   type PublicPlayer,
   type RegionId,
+  type ReleaseResponse,
   type RestoreResponse,
   type ServerMessage,
   type StarterId,
@@ -246,6 +248,24 @@ class App {
     const response = await api<DexClaimResponse>('POST', '/api/dex/claim', this.token, {})
     this.player = response.player
     return response.reward
+  }
+
+  async releaseMonster(id: string): Promise<ReleaseResponse> {
+    const response = await api<ReleaseResponse>('POST', `/api/monsters/${id}/release`, this.token, {})
+    this.player = response.player
+    return response
+  }
+
+  async releaseMonsters(ids: string[]): Promise<ReleaseResponse> {
+    const response = await api<ReleaseResponse>('POST', '/api/monsters/release', this.token, { ids })
+    this.player = response.player
+    return response
+  }
+
+  async applyPreset(slot: number): Promise<ApplyPresetResponse> {
+    const response = await api<ApplyPresetResponse>('POST', `/api/presets/${slot}/apply`, this.token, {})
+    this.player = response.player
+    return response
   }
 
   private connect() {

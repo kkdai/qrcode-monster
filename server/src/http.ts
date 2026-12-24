@@ -2,16 +2,52 @@ import { randomUUID } from 'node:crypto'
 import { join, sep } from 'node:path'
 import compression from 'compression'
 import express, { type ErrorRequestHandler, type Request } from 'express'
-import type { BackupResponse, CreatePlayerResponse, DexClaimResponse, ErrorCode, PlayerResponse, PlayerSave, RestoreResponse } from '@qrm/shared'
+import type {
+  ApplyPresetResponse,
+  BackupResponse,
+  CreatePlayerResponse,
+  DexClaimResponse,
+  ErrorCode,
+  PlayerResponse,
+  PlayerSave,
+  ReleaseResponse,
+  RestoreResponse,
+} from '@qrm/shared'
 import { authenticate, hashSecret, issueBackup, issueCredentials, sameHash } from './auth.ts'
 import type { Config } from './config.ts'
 import { GameError } from './errors.ts'
-import { buy, claimDexMilestones, heal, newPlayer, publicPlayer, release, rename, setParty } from './game.ts'
+import {
+  applyPreset,
+  buy,
+  claimDexMilestones,
+  clearPreset,
+  heal,
+  newPlayer,
+  publicPlayer,
+  release,
+  releaseMany,
+  rename,
+  renamePreset,
+  savePreset,
+  setLocked,
+  setParty,
+} from './game.ts'
 import type { Hub } from './hub.ts'
 import { createLimiter } from './limit.ts'
 import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
-import { parseCreatePlayer, parseNickname, parseParty, parsePurchase, parseRestore } from './validate.ts'
+import {
+  parseBatchRelease,
+  parseCreatePlayer,
+  parseLock,
+  parseNickname,
+  parseParty,
+  parsePresetName,
+  parsePresetSave,
+  parsePresetSlot,
+  parsePurchase,
+  parseRestore,
+} from './validate.ts'
 
 const STATUS: Partial<Record<ErrorCode, number>> = {
   unauthorized: 401,
@@ -157,8 +193,57 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
   app.post('/api/monsters/:id/nickname', async (req, res) => {
     res.json(await townAction(req, (draft) => rename(draft, req.params.id, parseNickname(req.body))))
   })
+  app.post('/api/monsters/:id/lock', async (req, res) => {
+    res.json(await townAction(req, (draft) => setLocked(draft, req.params.id, parseLock(req.body))))
+  })
+  app.post('/api/monsters/release', async (req, res) => {
+    const { id } = await signedIn(req)
+    const ids = parseBatchRelease(req.body)
+    const body: ReleaseResponse = await store.update(id, (draft) => {
+      if (hub.inBattle(id)) throw new GameError('in_battle')
+      const shards = releaseMany(draft, ids)
+      return { player: publicPlayer(draft), released: ids.length, shards }
+    })
+    res.json(body)
+  })
   app.post('/api/monsters/:id/release', async (req, res) => {
-    res.json(await townAction(req, (draft) => release(draft, req.params.id)))
+    const { id } = await signedIn(req)
+    const body: ReleaseResponse = await store.update(id, (draft) => {
+      if (hub.inBattle(id)) throw new GameError('in_battle')
+      const shards = release(draft, req.params.id)
+      return { player: publicPlayer(draft), released: 1, shards }
+    })
+    res.json(body)
+  })
+  app.post('/api/presets/:slot/save', async (req, res) => {
+    res.json(
+      await townAction(req, (draft) => {
+        const slot = parsePresetSlot(req.params.slot)
+        const { name } = parsePresetSave(req.body)
+        savePreset(draft, slot, name)
+      }),
+    )
+  })
+  app.post('/api/presets/:slot/rename', async (req, res) => {
+    res.json(
+      await townAction(req, (draft) => {
+        const slot = parsePresetSlot(req.params.slot)
+        renamePreset(draft, slot, parsePresetName(req.body))
+      }),
+    )
+  })
+  app.post('/api/presets/:slot/clear', async (req, res) => {
+    res.json(await townAction(req, (draft) => clearPreset(draft, parsePresetSlot(req.params.slot))))
+  })
+  app.post('/api/presets/:slot/apply', async (req, res) => {
+    const { id } = await signedIn(req)
+    const slot = parsePresetSlot(req.params.slot)
+    const body: ApplyPresetResponse = await store.update(id, (draft) => {
+      if (hub.inBattle(id)) throw new GameError('in_battle')
+      const { missing } = applyPreset(draft, slot)
+      return { player: publicPlayer(draft), missing }
+    })
+    res.json(body)
   })
   app.post('/api/dex/claim', async (req, res) => {
     const { id } = await signedIn(req)
