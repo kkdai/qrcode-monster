@@ -13,6 +13,8 @@ import {
   pruneEvents,
   randomGenome,
   withFamily,
+  seasonRuleOfTimestamp,
+  validateSeasonParty,
   weekIdOf,
   weekNumberOf,
   type Action,
@@ -21,6 +23,7 @@ import {
   type ClientMessage,
   type EmoteId,
   type PlayerSave,
+  type Rewards,
   type Rng,
   type ServerMessage,
   type TeamInit,
@@ -37,6 +40,7 @@ import { markSeen, partyOf, publicPlayer, settlePvp } from './game.ts'
 import { createLimiter } from './limit.ts'
 import { RaidCoordinator, raidBossTeam, raidPlayerTeam, settlePlayerRaid } from './raid.ts'
 import { BattleRoom } from './rooms.ts'
+import { SeasonSettler, planSeasonSettlement, settleSeasonSide } from './season.ts'
 import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
 
@@ -47,7 +51,7 @@ export interface Connection {
 }
 
 /** What a waiting player will be matched with. */
-type Queue = { type: 'room'; code: string } | { type: 'quick' } | { type: 'rematch'; foeId: string }
+type Queue = { type: 'room'; code: string } | { type: 'quick' } | { type: 'season' } | { type: 'rematch'; foeId: string; season: boolean }
 type Waiting = { playerId: string; queue: Queue }
 type BattleEnd = Extract<ServerMessage, { type: 'battle.end' }>
 interface PendingInvite {
@@ -84,6 +88,7 @@ export class Hub {
   private readonly store: Store
   private readonly stats: Stats
   private readonly raid: RaidCoordinator
+  private readonly season: SeasonSettler
   private readonly connections = new Map<string, { connection: Connection; tokenHash: string }>()
   /** Bumped on every kick so an attach that read the save earlier re-checks before taking the slot. */
   private readonly generations = new Map<string, number>()
@@ -92,7 +97,7 @@ export class Hub {
   private readonly starting = new Set<string>()
   private waiting: Waiting[] = []
   /** Who each player just fought. A rematch needs the pairing to still hold both ways. */
-  private readonly lastFoe = new Map<string, string>()
+  private readonly lastFoe = new Map<string, { foeId: string; season: boolean }>()
   /** PvP results that ended while their player was disconnected, delivered on the next connect. */
   private readonly missed = new Map<string, BattleEnd>()
   private readonly rng: () => Rng
@@ -102,12 +107,13 @@ export class Hub {
   private readonly events: Events
   private readonly invites = new Map<string, PendingInvite>()
 
-  constructor(config: Config, store: Store, stats: Stats = noopStats, raid?: RaidCoordinator, events?: Events) {
+  constructor(config: Config, store: Store, stats: Stats = noopStats, raid?: RaidCoordinator, events?: Events, season?: SeasonSettler) {
     this.events = events ?? new Events(store, config.eventPublicKeys, config.now)
     this.config = config
     this.store = store
     this.stats = stats
     this.raid = raid ?? new RaidCoordinator({ store, flushMs: 0, now: config.now })
+    this.season = season ?? new SeasonSettler(store, 0)
     const seeds = config.seed === null ? null : createRng(config.seed)
     this.rng = () => createRng(seeds ? seeds() * 2 ** 32 : cryptoInt(2 ** 32))
     this.cardChallenges = createLimiter(config.cardChallengePerHour, 3_600_000, config.now)
@@ -176,6 +182,7 @@ export class Hub {
     const previous = this.connections.get(playerId)
     this.connections.set(playerId, { connection, tokenHash })
     void this.raid.replayFromSave(player).catch(() => {})
+    void this.season.replayFromSave(player).catch(() => {})
     this.stopWaiting(playerId)
     previous?.connection.close()
     const room = this.rooms.get(playerId)
@@ -235,8 +242,10 @@ export class Hub {
       }
       case 'pvp.quick': {
         const other = this.waiting.find((entry) => entry.queue.type === 'quick' && entry.playerId !== playerId)
-        return other ? this.startPvp(other.playerId, playerId) : this.wait(playerId, { type: 'quick' })
+        return other ? this.startPvp(other.playerId, playerId, false) : this.wait(playerId, { type: 'quick' })
       }
+      case 'pvp.season':
+        return this.queueSeason(playerId)
       case 'pvp.cancel':
         this.stopWaiting(playerId)
         this.forgetFoe(playerId)
@@ -277,26 +286,56 @@ export class Hub {
     if (this.inBattle(playerId)) throw new GameError('busy')
     this.stopWaiting(playerId)
     this.waiting.push({ playerId, queue })
-    this.send(playerId, { type: 'pvp.waiting', code: queue.type === 'room' ? queue.code : null })
+    const mode = queue.type === 'room' ? 'room' : queue.type === 'season' ? 'season' : queue.type === 'quick' ? 'quick' : undefined
+    this.send(playerId, {
+      type: 'pvp.waiting',
+      code: queue.type === 'room' ? queue.code : null,
+      ...(mode ? { mode } : {}),
+    })
   }
 
-  private rematch(playerId: string) {
-    const foeId = this.lastFoe.get(playerId)
-    if (!foeId || this.lastFoe.get(foeId) !== playerId) throw new GameError('foe_left')
+  private async queueSeason(playerId: string) {
+    if (this.inBattle(playerId)) throw new GameError('busy')
+    // Left in another queue, an opponent could claim this player while the party is being read.
+    this.stopWaiting(playerId)
+    this.starting.add(playerId)
+    try {
+      const player = await this.snapshot(playerId)
+      const rule = seasonRuleOfTimestamp(this.config.now())
+      const check = validateSeasonParty(partyOf(player), rule.id)
+      if (!check.ok) throw new GameError('season_party_invalid', check.disallowedIds)
+    } finally {
+      this.starting.delete(playerId)
+    }
+    if (!this.connections.has(playerId) || this.inBattle(playerId)) return
+    const other = this.waiting.find((entry) => entry.queue.type === 'season' && entry.playerId !== playerId)
+    if (other) return this.startPvp(other.playerId, playerId, true)
+    this.wait(playerId, { type: 'season' })
+  }
+
+  private async rematch(playerId: string) {
+    const link = this.lastFoe.get(playerId)
+    if (!link || this.lastFoe.get(link.foeId)?.foeId !== playerId) throw new GameError('foe_left')
+    if (link.season) {
+      const player = await this.snapshot(playerId)
+      const check = validateSeasonParty(partyOf(player), seasonRuleOfTimestamp(this.config.now()).id)
+      if (!check.ok) throw new GameError('season_party_invalid', check.disallowedIds)
+    }
     const asked = this.waiting.some(
-      (entry) => entry.playerId === foeId && entry.queue.type === 'rematch' && entry.queue.foeId === playerId,
+      (entry) => entry.playerId === link.foeId && entry.queue.type === 'rematch' && entry.queue.foeId === playerId,
     )
-    if (asked) return this.startPvp(foeId, playerId)
-    this.wait(playerId, { type: 'rematch', foeId })
-    this.send(foeId, { type: 'pvp.offer' })
+    if (asked) return this.startPvp(link.foeId, playerId, link.season)
+    this.wait(playerId, { type: 'rematch', foeId: link.foeId, season: link.season })
+    this.send(link.foeId, { type: 'pvp.offer' })
   }
 
   /** Leaving the result screen ends the chance of a rematch, and the other side hears about it. */
   private forgetFoe(playerId: string) {
-    const foeId = this.lastFoe.get(playerId)
-    if (!foeId) return
+    const link = this.lastFoe.get(playerId)
+    if (!link) return
+    const foeId = link.foeId
     this.lastFoe.delete(playerId)
-    if (this.lastFoe.get(foeId) !== playerId) return
+    if (this.lastFoe.get(foeId)?.foeId !== playerId) return
     this.lastFoe.delete(foeId)
     if (this.waiting.some((entry) => entry.playerId === foeId && entry.queue.type === 'rematch')) this.stopWaiting(foeId)
     this.send(foeId, { type: 'error', code: 'foe_left' })
@@ -539,7 +578,7 @@ export class Hub {
     }
   }
 
-  private async startPvp(hostId: string, guestId: string) {
+  private async startPvp(hostId: string, guestId: string, season = false) {
     if (this.inBattle(guestId)) throw new GameError('busy')
     const ids = [hostId, guestId] as const
     this.stopWaiting(hostId)
@@ -551,8 +590,26 @@ export class Hub {
     }
     try {
       const [host, guest] = await Promise.all([this.snapshot(hostId), this.snapshot(guestId)])
+      if (season) {
+        const rule = seasonRuleOfTimestamp(this.config.now())
+        const checks = [host, guest].map((player) => validateSeasonParty(partyOf(player), rule.id))
+        if (checks.some((check) => !check.ok)) {
+          // Released first: `wait` refuses a player still marked as starting.
+          for (const id of ids) this.starting.delete(id)
+          ids.forEach((id, index) => {
+            const check = checks[index]!
+            if (!check.ok) this.send(id, { type: 'error', code: 'season_party_invalid', monsters: check.disallowedIds })
+            else if (this.connections.has(id)) this.wait(id, { type: 'season' })
+          })
+          return
+        }
+      }
+      const battleId = randomUUID()
       const state = createBattle({ kind: 'pvp', teams: [teamFor(host, true), teamFor(guest, true)] })
-      this.open([hostId, guestId], state, this.rng(), (final) => this.settleMatch(ids, final))
+      this.open([hostId, guestId], state, this.rng(), (final) => this.settleMatch(ids, final, battleId, season), {
+        battleId,
+        ...(season ? { season: true } : {}),
+      })
     } catch (error) {
       this.send(hostId, { type: 'error', code: 'server_error' })
       throw error
@@ -645,7 +702,7 @@ export class Hub {
     state: BattleState,
     rng: Rng,
     settle: (state: BattleState) => Promise<void>,
-    extra: { clone?: boolean; foeFallbackCode?: string; battleId?: string } = {},
+    extra: { clone?: boolean; season?: boolean; foeFallbackCode?: string; battleId?: string } = {},
   ) {
     const pvp = players[1] !== null
     const seated = players.filter((id) => id !== null)
@@ -657,6 +714,7 @@ export class Hub {
       turnMs: pvp ? this.config.pvpTurnMs : null,
       disconnectMs: pvp ? this.config.pvpDisconnectMs : this.config.pveDisconnectMs,
       ...(extra.clone ? { clone: true } : {}),
+      ...(extra.season ? { season: true } : {}),
       ...(extra.foeFallbackCode ? { foeFallbackCode: extra.foeFallbackCode } : {}),
       send: (playerId, message) => this.send(playerId, message),
       settle,
@@ -696,31 +754,75 @@ export class Hub {
     this.send(playerId, { type: 'battle.end', result: resultFor(state, 0), rewards, player })
   }
 
-  private async settleMatch(ids: readonly [string, string], state: BattleState) {
+  private async settleMatch(ids: readonly [string, string], state: BattleState, battleId: string, season: boolean) {
     const now = this.config.now()
     // Recorded before either side hears the result, so an immediate rematch request finds it.
     ids.forEach((id, index) => {
-      if (this.connections.has(id)) this.lastFoe.set(id, ids[index === 0 ? 1 : 0])
+      if (this.connections.has(id)) this.lastFoe.set(id, { foeId: ids[index === 0 ? 1 : 0], season })
     })
-    await Promise.all(
+
+    const outcomes: readonly ['win' | 'lose' | 'draw', 'win' | 'lose' | 'draw'] = [
+      resultFor(state, 0) as 'win' | 'lose' | 'draw',
+      resultFor(state, 1) as 'win' | 'lose' | 'draw',
+    ]
+    const bothDisconnected = state.phase.type === 'over' && state.phase.reason === 'disconnect' && state.phase.winner === null
+
+    let seasonPlan: ReturnType<typeof planSeasonSettlement> | null = null
+    if (season) {
+      const [saveA, saveB] = await Promise.all([this.store.get(ids[0]), this.store.get(ids[1])])
+      if (saveA && saveB) {
+        seasonPlan = planSeasonSettlement({
+          battleId,
+          now,
+          players: [saveA, saveB],
+          outcomes,
+          bothDisconnected,
+        })
+      }
+    }
+
+    const done: [boolean, boolean] = [false, false]
+    const results = await Promise.allSettled(
       ids.map(async (playerId, index) => {
         const side: 0 | 1 = index === 0 ? 0 : 1
-        const result = resultFor(state, side) as 'win' | 'lose' | 'draw'
+        const result = outcomes[side]
         const superHits = state.teams[side].superHits
-        const { coins, quests, player, activity } = await this.store.update(playerId, (draft) => {
+        const { coins, quests, seasonReward, player, activity } = await this.store.update(playerId, (draft) => {
           const settled = settlePvp(draft, result, superHits, now)
-          return { ...settled, activity: markSeen(draft, now), player: publicPlayer(draft) }
+          const seasonReward = seasonPlan ? settleSeasonSide(draft, side, seasonPlan, now) : undefined
+          return { ...settled, seasonReward, activity: markSeen(draft, now), player: publicPlayer(draft) }
         })
+        done[side] = true
         this.stats.recordActivity(activity, now)
         if (quests?.allDone) this.stats.record({ questsAllDone: 1 }, now)
         this.release(playerId)
-        const rewards = { coins, whiteout: null, growth: [], caught: null, firstClear: false, quests }
+        const rewards: Rewards = {
+          coins,
+          whiteout: null,
+          growth: [],
+          caught: null,
+          firstClear: false,
+          quests,
+          ...(seasonReward ? { season: seasonReward } : {}),
+        }
         const end: BattleEnd = { type: 'battle.end', result, rewards, player }
         if (this.connections.has(playerId)) this.send(playerId, end)
         else this.missed.set(playerId, end)
       }),
     )
+
+    // Retries a side that failed to persist, and drops the notes once both have it.
+    if (seasonPlan?.counted) await this.season.track(seasonPlan, now, done)
     this.stats.record({ battles: 1, pvpMatches: 1 }, now)
+
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i]!
+      if (r.status === 'rejected') {
+        console.error('failed to settle pvp side', ids[i], r.reason)
+        this.release(ids[i]!)
+        if (this.connections.has(ids[i]!)) this.send(ids[i]!, { type: 'error', code: 'server_error' })
+      }
+    }
   }
 
   private async settleCardBattle(attackerId: string, defenderId: string, state: BattleState) {

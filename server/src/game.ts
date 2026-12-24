@@ -17,6 +17,7 @@ import {
   emptyItems,
   emptyPresets,
   emptyRaidSave,
+  emptyFestivalSave,
   emptySeasonSave,
   emptyShards,
   dexCounts,
@@ -28,6 +29,7 @@ import {
   publicCardState,
   publicFriendsState,
   publicRaidState,
+  publicSeasonState,
   releaseBlockOf,
   shardYield,
   stageOf,
@@ -86,6 +88,7 @@ export function newPlayer(init: {
     raid: emptyRaidSave(),
     events: {},
     season: emptySeasonSave(),
+    festival: emptyFestivalSave(),
     routes: {},
     titles: [],
     pvp: { wins: 0, losses: 0 },
@@ -93,8 +96,15 @@ export function newPlayer(init: {
   }
 }
 
-export function publicPlayer({ tokenHash: _secret, backupHash, lastSeenDay: _seen, card, friends, raid, events: _events, ...player }: PlayerSave): PublicPlayer {
-  return { ...player, card: publicCardState(card), friends: publicFriendsState(friends), raid: publicRaidState(raid), hasBackup: Boolean(backupHash) }
+export function publicPlayer({ tokenHash: _secret, backupHash, lastSeenDay: _seen, card, friends, raid, season, events: _events, ...player }: PlayerSave): PublicPlayer {
+  return {
+    ...player,
+    card: publicCardState(card),
+    friends: publicFriendsState(friends),
+    raid: publicRaidState(raid),
+    season: publicSeasonState(season),
+    hasBackup: Boolean(backupHash),
+  }
 }
 
 export interface Activity {

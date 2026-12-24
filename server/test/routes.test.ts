@@ -141,38 +141,38 @@ describe('stamp routes', () => {
   })
 })
 
-describe('seasons', () => {
-  const season = async (token: string) => (await server!.call('GET', '/api/season', token)).body.season
+describe('festivals', () => {
+  const festival = async (token: string) => (await server!.call('GET', '/api/festival', token)).body.festival
 
   it('lets a first-day player work on the running festival, and meet its family once', async () => {
     await start()
     const me = await visitor()
-    expect(await season(me.token)).toMatchObject({ id: 'newyear', unlocked: false, claimed: false })
+    expect(await festival(me.token)).toMatchObject({ id: 'newyear', unlocked: false, claimed: false })
     me.client.send({ type: 'battle.start', source: { type: 'scan', genome: 'ab'.repeat(32) } })
     const { view } = await me.client.next('battle.state')
     me.client.send({ type: 'battle.action', battleId: view.battleId, turn: view.turn, action: { type: 'run' } })
     await me.client.next('battle.end')
-    expect((await season(me.token)).quests.find((quest: { kind: string }) => quest.kind === 'scan').progress).toBe(1)
+    expect((await festival(me.token)).quests.find((quest: { kind: string }) => quest.kind === 'scan').progress).toBe(1)
 
     await server!.edit(me.id, (save) => {
-      save.season = { key: 'newyear:2027', progress: [3, 1, 2], misses: 3, claimed: false }
+      save.festival = { key: 'newyear:2027', progress: [3, 1, 2], misses: 3, claimed: false }
     })
     const { client } = me
-    expect((await meet(client, 'season', 'capsule')).rewards.caught).not.toBeNull()
-    expect(await season(me.token)).toMatchObject({ claimed: true })
-    expect(await refused(client, 'season')).toBe('bonus_unavailable')
+    expect((await meet(client, 'festival', 'capsule')).rewards.caught).not.toBeNull()
+    expect(await festival(me.token)).toMatchObject({ claimed: true })
+    expect(await refused(client, 'festival')).toBe('bonus_unavailable')
 
     // Next year it can be earned again.
     clock = Date.parse('2028-01-26T12:00:00+08:00')
-    expect(await season(me.token)).toMatchObject({ id: 'newyear', claimed: false, quests: [{ progress: 0 }, { progress: 0 }, { progress: 0 }] })
+    expect(await festival(me.token)).toMatchObject({ id: 'newyear', claimed: false, quests: [{ progress: 0 }, { progress: 0 }, { progress: 0 }] })
   })
 
   it('has nothing to offer between festivals', async () => {
     await start()
     const me = await visitor()
     clock = Date.parse('2027-05-01T12:00:00+08:00')
-    expect(await season(me.token)).toBeNull()
-    expect(await refused(me.client, 'season')).toBe('bonus_unavailable')
+    expect(await festival(me.token)).toBeNull()
+    expect(await refused(me.client, 'festival')).toBe('bonus_unavailable')
   })
 })
 

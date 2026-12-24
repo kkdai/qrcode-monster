@@ -8,6 +8,7 @@ import {
   TRAITS,
   TRAIT_LEVEL,
   monsterName,
+  seasonTierDef,
   stageOf,
   traitOf,
   type BattleResult,
@@ -225,28 +226,43 @@ export async function showResults(
 /** The verdict of a PvP match, with the way to another one. It stays up until the player leaves. */
 export function showMatchResults(scene: BaseScene, result: BattleResult, rewards: Rewards, player: PublicPlayer) {
   sound.play(result === 'win' ? 'level' : 'faint')
-  const extra = rewards.quests ? 48 : 0
-  const height = 360 + extra
+  const seasonExtra = rewards.season ? 46 : 0
+  const questExtra = rewards.quests ? 44 : 0
+  const extra = seasonExtra + questExtra
+  const height = 356 + extra
   const top = Math.round((SAFE.top + BOTTOM) / 2) - Math.round(height / 2)
   scene.add.rectangle(0, 0, WIDTH, HEIGHT, 0x0c0820, 0.6).setOrigin(0).setDepth(80)
   panel(scene, 24, top, WIDTH - 48, height).setDepth(81)
   const line = (y: number, text: string, size = 14, color = COLORS.ink) =>
     label(scene, WIDTH / 2, top + y, text, { size, color, align: 'center', wrap: WIDTH - 72 }).setDepth(82)
   const verdict = result === 'win' ? 'win' : result === 'draw' ? 'draw' : 'lose'
-  line(22, t(verdict), 36, verdict === 'win' ? COLORS.accent : COLORS.ink)
-  line(88, rewards.coins > 0 ? t('matchCoins', { n: rewards.coins }) : t('noCoins'), 14, 0x8a6400)
-  line(118, t('record', { w: player.pvp.wins, l: player.pvp.losses }))
+  line(20, t(verdict), 36, verdict === 'win' ? COLORS.accent : COLORS.ink)
+  line(84, rewards.coins > 0 ? t('matchCoins', { n: rewards.coins }) : t('noCoins'), 14, 0x8a6400)
+  line(112, t('record', { w: player.pvp.wins, l: player.pvp.losses }))
+  let curY = 140
+  if (rewards.season) {
+    const s = rewards.season
+    const tier = seasonTierDef(s.tier).name[getLanguage()]
+    const signed = s.delta > 0 ? `+${s.delta}` : String(s.delta)
+    const note = s.counted
+      ? t('seasonRatingLine', { rating: s.rating, delta: signed, tier })
+      : s.reason === 'both_disconnected'
+        ? t('seasonBothDcNote')
+        : t('seasonPairCapNote', { max: s.pairMax })
+    line(curY, note, 13, s.counted ? 0x3b2a6e : 0x5a5078)
+    curY += seasonExtra
+  }
   if (rewards.quests) {
     const questLine = rewards.quests.allDone
       ? t('pvpQuestAll', { coins: rewards.quests.coins, capsules: rewards.quests.capsules })
       : t('pvpQuestDone', { count: rewards.quests.completed.length, coins: rewards.quests.coins })
-    line(146, questLine, 14, 0x2a8a3a)
+    line(curY, questLine, 14, 0x2a8a3a)
   }
-  const status = line(156 + extra, '', 14, COLORS.red)
+  const status = line(150 + extra, '', 14, COLORS.red)
   const rematch = button(scene, {
     id: 'rematch',
     x: 60,
-    y: top + 212 + extra,
+    y: top + 206 + extra,
     w: WIDTH - 120,
     h: 56,
     text: t('rematch'),
@@ -260,7 +276,7 @@ export function showMatchResults(scene: BaseScene, result: BattleResult, rewards
   const leave = button(scene, {
     id: 'leave',
     x: 60,
-    y: top + 282 + extra,
+    y: top + 276 + extra,
     w: WIDTH - 120,
     h: 56,
     text: t('leaveMatch'),

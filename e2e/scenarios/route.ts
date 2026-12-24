@@ -98,6 +98,7 @@ await scenario(
     await game.tap('routes')
     await game.waitScene('routes')
     await game.waitFor('route-meet')
+    await page.waitForTimeout(500)
     await game.shot('route-03-complete')
     await game.tap('route-meet')
     await game.waitScene('battle')
@@ -121,6 +122,8 @@ await scenario(
         const stored = JSON.parse(await readFile(file, 'utf8'))
         delete stored.routes[long.routeId]
         stored.titles = stored.titles.slice(0, 1)
+        // Undo the crowded card the previous view ended on.
+        stored.trainersBeaten = []
         await writeFile(file, JSON.stringify(stored))
         await phone.page.evaluate(
           ([token, language]) => {
@@ -153,6 +156,37 @@ await scenario(
         await phone.game.sees(/已經收服了|Already captured|つかまえました/)
         await phone.page.waitForTimeout(300)
         await phone.game.shot(`route-done-${lang}`)
+      }
+
+      // A route title beside a season title, the tower and the dex: the card keeps two.
+      const crowded = JSON.parse(await readFile(file, 'utf8'))
+      crowded.titles = [{ routeId: long.routeId, title: long.name }]
+      crowded.season.title = 'master'
+      crowded.trainersBeaten = ['towerGuardian']
+      await writeFile(file, JSON.stringify(crowded))
+      for (const lang of ['zh-TW', 'en', 'ja'] as const) {
+        await phone.page.evaluate(
+          ([language, player]) => {
+            localStorage.setItem('qrm.lang', language!)
+            // The tower's ending and the other one-off explanations would stand in front.
+            localStorage.setItem('qrm.world', JSON.stringify({ [player!]: { storiesSeen: ['ending', 'traitsIntro', 'gearIntro', 'townIntro'] } }))
+          },
+          [lang, after.id],
+        )
+        await phone.page.goto(`${url}/?e2e&v=${++visit}`)
+        await phone.game.waitScene('title')
+        await phone.game.tap('start')
+        await phone.game.waitScene('town')
+        await phone.game.waitFor('menu')
+        await phone.game.tap('menu')
+        await phone.game.tap('trainer-card')
+        await phone.game.waitFor('make-card-img')
+        await phone.page.waitForTimeout(400)
+        await phone.game.shot(`route-card-${lang}`)
+        await phone.game.tap('make-card-img')
+        await phone.game.waitFor('save-card')
+        await phone.page.waitForTimeout(400)
+        await phone.game.shot(`route-card-image-${lang}`)
       }
       assert.deepEqual(phone.errors, [], `${view.name} console errors`)
       await phone.context.close()

@@ -1,7 +1,7 @@
 import type { Localized } from './family.ts'
 import type { QuestKind } from './quests.ts'
 import type { PublicRoute, RouteTitle } from './route.ts'
-import type { SeasonId } from './season.ts'
+import type { FestivalId } from './festival.ts'
 import type { Action, BattleEvent, BattleKind, Fighter, Side } from './battle.ts'
 import type { PublicCard } from './card.ts'
 import type { EmoteId, FriendStatus, PublicFriend } from './friends.ts'
@@ -11,6 +11,7 @@ import type { QuestReward } from './quests.ts'
 import type { PublicRaidStatus, RaidTitleId } from './raid.ts'
 import type { RegionId, RuleId, TrainerId } from './regions.ts'
 import type { ItemId, PublicPlayer, StarterId } from './save.ts'
+import type { CardFrameId, PublicSeasonStatus, SeasonTierId } from './season.ts'
 import type { Element } from './species.ts'
 import type { Shards } from './storage.ts'
 import type { Growth } from './stats.ts'
@@ -83,6 +84,21 @@ export interface RaidClaimResponse extends PlayerResponse {
     title: RaidTitleId
   } | null
 }
+export interface SeasonResponse {
+  season: PublicSeasonStatus
+}
+export interface SeasonClaimResponse extends PlayerResponse {
+  claimed: boolean
+  reward: {
+    seasonId: string
+    tier: SeasonTierId
+    rating: number
+    wins: number
+    losses: number
+    draws: number
+    frame: CardFrameId
+  } | null
+}
 
 export type BattleSource =
   | { type: 'scan'; genome: Genome }
@@ -93,7 +109,7 @@ export type BattleSource =
   | { type: 'raid' }
   /** `pass` comes from POST /api/event/peek. */
   | { type: 'event'; pass: string }
-  /** The guaranteed encounter earned by the season ('season') or a finished route (its routeId). */
+  /** The guaranteed encounter earned by the festival ('festival') or a finished route (its routeId). */
   | { type: 'bonus'; bonus: string }
 
 export type ClientMessage =
@@ -102,6 +118,7 @@ export type ClientMessage =
   | { type: 'pvp.create' }
   | { type: 'pvp.join'; code: string }
   | { type: 'pvp.quick' }
+  | { type: 'pvp.season' }
   | { type: 'pvp.cancel' }
   /** Asks the opponent of the match that just ended for another. */
   | { type: 'pvp.rematch' }
@@ -126,6 +143,8 @@ export interface BattleView {
   kind: BattleKind
   /** True for AI-controlled trainer card clone battles (PvP rules, no turn timer/rematch). */
   clone?: boolean
+  /** True for ranked seasonal live PvP matches. */
+  season?: boolean
   /** Which side of the event stream is you. */
   side: Side
   turn: number
@@ -169,11 +188,21 @@ export interface Rewards {
     maxHp: number
     defeated: boolean
   }
+  season?: {
+    seasonId: string
+    counted: boolean
+    reason?: 'pair_cap' | 'both_disconnected'
+    delta: number
+    rating: number
+    tier: SeasonTierId
+    pairUsed: number
+    pairMax: number
+  }
 }
 
 export type ServerMessage =
   | { type: 'ready'; player: PublicPlayer; battleId: string | null }
-  | { type: 'pvp.waiting'; code: string | null }
+  | { type: 'pvp.waiting'; code: string | null; mode?: 'room' | 'quick' | 'season' }
   | { type: 'pvp.cancelled' }
   /** Your last opponent is asking for a rematch. */
   | { type: 'pvp.offer' }
@@ -183,7 +212,7 @@ export type ServerMessage =
   | { type: 'battle.emote'; battleId: string; side: Side; emote: EmoteId }
   | { type: 'friend.invite'; inviteId: string; fromName: string | null; fallbackCode: string; ttlMs: number }
   | { type: 'friend.inviteExpired'; inviteId: string }
-  | { type: 'error'; code: ErrorCode }
+  | { type: 'error'; code: ErrorCode; monsters?: string[] }
 
 export type ErrorCode =
   | 'bad_request'
@@ -226,6 +255,7 @@ export type ErrorCode =
   | 'raid_limit'
   | 'raid_defeated'
   | 'raid_nothing_to_claim'
+  | 'season_party_invalid'
   | 'backup_invalid'
   | 'region_locked'
   | 'floor_locked'
@@ -244,8 +274,8 @@ export interface RoutesResponse {
   titles: RouteTitle[]
 }
 
-export interface PublicSeason {
-  id: SeasonId
+export interface PublicFestival {
+  id: FestivalId
   name: Localized
   from: string
   to: string
@@ -257,6 +287,6 @@ export interface PublicSeason {
   sure: boolean
 }
 
-export interface SeasonResponse {
-  season: PublicSeason | null
+export interface FestivalResponse {
+  festival: PublicFestival | null
 }

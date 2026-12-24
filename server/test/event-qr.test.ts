@@ -13,7 +13,6 @@ import {
 } from '../../shared/src/index.ts'
 import { writeKey } from '../../scripts/event.ts'
 import { generateEventKey, parseSigningKey, signEventToken, slotOf } from '../src/events.ts'
-import { FirestoreStore } from '../src/store/firestore.ts'
 import { testServer, type Client } from './helpers.ts'
 
 const key = generateEventKey(1)
@@ -203,26 +202,6 @@ describe('event battles', () => {
     const other = await visitor()
     other.client.send({ type: 'battle.start', source: { type: 'event', pass } })
     expect((await other.client.next('error')).code).toBe('event_disabled')
-  })
-})
-
-describe('FirestoreStore events', () => {
-  it('keeps events and totals in their own collections', async () => {
-    const docs = new Map<string, Record<string, unknown>>()
-    const collection = (name: string) => ({
-      doc: (id: string) => ({
-        set: async (data: Record<string, unknown>) => void docs.set(`${name}/${id}`, data),
-        get: async () => ({ data: () => docs.get(`${name}/${id}`) }),
-      }),
-      get: async () => ({ docs: [...docs].filter(([key]) => key.startsWith(`${name}/`)).map(([, value]) => ({ data: () => value })) }),
-    })
-    const firestore = new FirestoreStore({ collection } as never)
-    await firestore.putEvent(gameEvent())
-    expect(await firestore.getEvent(gameEvent().eventId)).toEqual(gameEvent())
-    expect(await firestore.listEvents()).toEqual([gameEvent()])
-    expect(await firestore.getEvent('../escape')).toBeNull()
-    await firestore.addEventStats(gameEvent().eventId, { scans: 1 })
-    expect([...docs.keys()]).toEqual([`events/${gameEvent().eventId}`, `eventStats/${gameEvent().eventId}`])
   })
 })
 

@@ -247,7 +247,7 @@ function parseSource(value: unknown): BattleSource {
   if (source.type === 'raid') return { type: 'raid' }
   if (source.type === 'bonus') {
     const bonus = text(source.bonus, 16)
-    if (bonus !== 'season' && !EVENT_ID_PATTERN.test(bonus)) throw new GameError('bad_request')
+    if (bonus !== 'festival' && !EVENT_ID_PATTERN.test(bonus)) throw new GameError('bad_request')
     return { type: 'bonus', bonus }
   }
   if (source.type === 'event') return { type: 'event', pass: text(source.pass, 64) }
@@ -269,6 +269,7 @@ export function parseClientMessage(raw: string): ClientMessage {
       return { type: 'battle.start', source: parseSource(message.source) }
     case 'pvp.create':
     case 'pvp.quick':
+    case 'pvp.season':
     case 'pvp.cancel':
     case 'pvp.rematch':
       return { type: message.type }

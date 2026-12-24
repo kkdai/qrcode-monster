@@ -108,15 +108,15 @@ export class MenuScene extends BaseScene {
     })
 
     button(this, {
-      id: 'season',
+      id: 'festival',
       x: WIDTH / 2 + 3,
       y: top + 400 + extra,
       w: (WIDTH - 54) / 2,
       h: 48,
       size: 14,
       fill: 0xffe0d0,
-      text: t('seasonTitle'),
-      onPress: () => goTo(this, 'season'),
+      text: t('festivalTitle'),
+      onPress: () => goTo(this, 'festival'),
     })
 
     const backupButton = button(this, {

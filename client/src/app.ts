@@ -21,6 +21,7 @@ import {
   type PublicCard,
   type PublicPlayer,
   type PublicRaidStatus,
+  type PublicSeasonStatus,
   type RaidClaimResponse,
   type RaidResponse,
   type RegionId,
@@ -28,8 +29,10 @@ import {
   type ReportReason,
   type RestoreResponse,
   type RoutesResponse,
-  type SeasonId,
+  type FestivalId,
+  type SeasonClaimResponse,
   type SeasonResponse,
+  type FestivalResponse,
   type ServerMessage,
   type Side,
   type StarterId,
@@ -65,7 +68,7 @@ export type BattleMessage =
 /** Matchmaking, shared by the lobby and the screen after a match. */
 export interface Lobby {
   /** Set while the server holds a place for us. `code` is the room to share, if we made one. */
-  waiting: { code: string | null } | null
+  waiting: { code: string | null; mode?: 'room' | 'quick' | 'season'; startedAt: number } | null
   /** The last opponent is asking for a rematch. */
   offered: boolean
 }
@@ -123,8 +126,8 @@ class App {
   /** Shown by the town the next time it opens. */
   notice: Notice | null = null
   lobby: Lobby = { waiting: null, offered: false }
-  /** The screen showing `lobby`. Called when it changes, with the reason when something failed. */
-  onLobby: (problem?: ErrorCode | 'network') => void = () => {}
+  /** The screen showing `lobby`. Called when it changes, with the reason (and optional invalid monster IDs) when something failed. */
+  onLobby: (problem?: ErrorCode | 'network', monsters?: string[]) => void = () => {}
   /** Room code from a share link, kept until it is joined, even across the intro or a reload. */
   invite: string | null = sessionStorage.getItem(INVITE_KEY)
   /** Backup card read from `#backup=...` on load; kept only in memory and stripped from the URL. */
@@ -132,7 +135,7 @@ class App {
   /** Public trainer card read from `#card=...` on load; survives intro for new players. */
   incomingCard: { kind: 'valid'; cardId: string } | { kind: 'broken' } | null = null
   /** The festival the server last reported, so the town can dress up before the next answer. */
-  seasonId: SeasonId | null = null
+  festivalId: FestivalId | null = null
   private event: IncomingEvent | null = null
   private peeking: Promise<unknown> | null = null
   /** Set when startup recovery finishes an interrupted restore, so the town prompts for a new card. */
@@ -454,10 +457,10 @@ class App {
     return api<RoutesResponse>('GET', '/api/routes', this.token)
   }
 
-  async getSeason(): Promise<SeasonResponse['season']> {
-    const { season } = await api<SeasonResponse>('GET', '/api/season', this.token)
-    this.seasonId = season?.id ?? null
-    return season
+  async getFestival(): Promise<FestivalResponse['festival']> {
+    const { festival } = await api<FestivalResponse>('GET', '/api/festival', this.token)
+    this.festivalId = festival?.id ?? null
+    return festival
   }
 
   async getRaid(): Promise<PublicRaidStatus> {
@@ -466,6 +469,16 @@ class App {
 
   async claimRaid(): Promise<RaidClaimResponse> {
     const response = await api<RaidClaimResponse>('POST', '/api/raid/claim', this.token, {})
+    this.player = response.player
+    return response
+  }
+
+  async getSeason(): Promise<PublicSeasonStatus> {
+    return (await api<SeasonResponse>('GET', '/api/season', this.token)).season
+  }
+
+  async claimSeason(): Promise<SeasonClaimResponse> {
+    const response = await api<SeasonClaimResponse>('POST', '/api/season/claim', this.token, {})
     this.player = response.player
     return response
   }
@@ -576,7 +589,10 @@ class App {
         this.battle.push(message)
         return
       case 'pvp.waiting':
-        this.lobby = { ...this.lobby, waiting: { code: message.code } }
+        this.lobby = {
+          ...this.lobby,
+          waiting: { code: message.code, ...(message.mode ? { mode: message.mode } : {}), startedAt: performance.now() },
+        }
         return this.onLobby()
       case 'pvp.cancelled':
         this.lobby = { waiting: null, offered: false }
@@ -600,10 +616,15 @@ class App {
       case 'error':
         if (this.pendingStart) return this.pendingStart.fail(message.code)
         if (!this.inBattle) {
-          if (message.code === 'foe_left' || message.code === 'server_error' || message.code === 'invite_no_reply') {
+          if (
+            message.code === 'foe_left' ||
+            message.code === 'server_error' ||
+            message.code === 'invite_no_reply' ||
+            message.code === 'season_party_invalid'
+          ) {
             this.lobby = { waiting: null, offered: false }
           }
-          return this.onLobby(message.code)
+          return this.onLobby(message.code, message.monsters)
         }
         // The server closes the room when saving fails, so no battle.end will ever follow.
         if (message.code === 'server_error' || message.code === 'not_in_battle') {

@@ -6,15 +6,15 @@ import {
   ELEMENTS,
   dayOf,
   emptyRouteProgress,
-  emptySeasonSave,
+  emptyFestivalSave,
   familyAt,
   pruneRoutes,
-  seasonDone,
-  seasonOfDay,
+  festivalDone,
+  festivalOfDay,
   type Element,
   type GameRoute,
   type PlayerSave,
-  type PublicSeason,
+  type PublicFestival,
   type RoutesResponse,
   type Stamp,
 } from '@qrm/shared'
@@ -88,20 +88,20 @@ export async function routesFor(store: Store, player: PlayerSave, now: number): 
   }
 }
 
-export function seasonFor(player: PlayerSave, now: number): PublicSeason | null {
-  const season = seasonOfDay(dayOf(now))
-  if (!season) return null
-  const { def } = season
-  const save = player.season.key === season.key ? player.season : emptySeasonSave(season.key)
+export function festivalFor(player: PlayerSave, now: number): PublicFestival | null {
+  const festival = festivalOfDay(dayOf(now))
+  if (!festival) return null
+  const { def } = festival
+  const save = player.festival.key === festival.key ? player.festival : emptyFestivalSave(festival.key)
   return {
     id: def.id,
     name: def.name,
-    from: season.from,
-    to: season.to,
+    from: festival.from,
+    to: festival.to,
     story: def.story,
     quests: def.quests.map(({ kind, target }, index) => ({ kind, target, progress: Math.min(target, save.progress[index] ?? 0) })),
     featured: def.featured,
-    unlocked: seasonDone(def, save),
+    unlocked: festivalDone(def, save),
     claimed: save.claimed,
     sure: save.misses >= EVENT_SURE_AFTER,
   }
@@ -115,19 +115,19 @@ const capture = (record: { misses: number; claimed: boolean }): Tally => ({
   },
 })
 
-/** The one encounter a finished season or route has earned, if it is still waiting. */
+/** The one encounter a finished festival or route has earned, if it is still waiting. */
 export async function bonusOffer(store: Store, player: PlayerSave, bonus: string, now: number) {
-  if (bonus === 'season') {
-    const season = seasonOfDay(dayOf(now))
-    if (!season || player.season.key !== season.key || player.season.claimed || !seasonDone(season.def, player.season)) {
+  if (bonus === 'festival') {
+    const festival = festivalOfDay(dayOf(now))
+    if (!festival || player.festival.key !== festival.key || player.festival.claimed || !festivalDone(festival.def, player.festival)) {
       throw new GameError('bonus_unavailable')
     }
-    const { key } = season
+    const { key } = festival
     return {
-      ...season.def.featured,
-      misses: player.season.misses,
-      // A battle that outlasts its season still settles against the season it began in.
-      tally: (draft: PlayerSave) => capture(draft.season.key === key ? draft.season : emptySeasonSave(key)),
+      ...festival.def.featured,
+      misses: player.festival.misses,
+      // A battle that outlasts its festival still settles against the festival it began in.
+      tally: (draft: PlayerSave) => capture(draft.festival.key === key ? draft.festival : emptyFestivalSave(key)),
     }
   }
   const progress = Object.hasOwn(player.routes, bonus) ? player.routes[bonus] : undefined

@@ -53,6 +53,19 @@ QR Code 是怪獸的 DNA。瀏覽器把 QR 文字換算成固定編碼（SHA-256
 - 放生怪獸會拿到同屬性的像素碎片。在倉庫點碎片列可以做 10 種裝備，一隻帶一件，可隨時拆下換人；放生時自動回背包。
 - 倉庫可篩選、排序、鎖定、批次放生，並可儲存 3 組隊伍組合。
 
+### 一起玩
+
+- **名片**：公開名字、稱號、外框、圖鑑數、隊伍怪獸與等級；不公開玩家 ID、金幣、其他存檔。朋友掃了可以挑戰你的分身。
+- **好友**：雙方都在對方名片按「加為好友」才成立，上限 100。可挑戰分身、邀請即時對戰。對戰中有 8 個表情貼，沒有文字聊天。
+- **每週巨獸**：全部玩家共用血量，每天 3 次、每次 8 回合，參加者獎勵相同。
+- **對戰季**：四週一季，只算「季賽配對」的即時對戰。第一季限普通與稀有，同一對手每天前 3 場計分，季末給稱號與名片外框。
+
+### 活動
+
+- **官方活動 QR**：限時、限收服次數的相遇，是 32 個活動限定家族的來源。一般 QR 掃不到活動家族；沒參加不影響原本的 64 家族圖鑑。
+- **集章路線**：5–10 個活動 QR 站點，掃到就蓋章，走完得永久稱號與一次指定相遇。不收集 GPS。
+- **節日活動**：春節、中元、中秋、耶誕各約兩週，小鎮換裝、3 個限定委託、短故事與當季怪獸。2026 年耶誕活動到 12/31。
+
 ### 冒險篇
 
 - 五個區域：小鎮、夜市街、舊港口、電器街、後山。後面四區依序開放，各有訓練家、機關、治療站和一位守護者；去過的區域可用告示牌快速前往。
@@ -118,6 +131,7 @@ npm start -w server   # http://localhost:8080
 | `npm run stats` | 從 Store 讀取最近 14 天的匿名每日統計並印成表格（含隔日回訪率） |
 | `npm run e2e` | 建置後用真實瀏覽器跑完整情境，截圖在 `e2e/screenshots` |
 | `npm run sim` | 平衡模擬 |
+| `npm run load` | 本機壓力測試（只打 localhost；`-- --steps 400,800` 自訂連線數） |
 | `npm run about:qr` | 依 `client/src/about/samples.ts` 重新產生宣傳頁的範例 QR |
 | `npm run about:og` | 重新產生社群分享預覽圖 |
 
@@ -135,6 +149,29 @@ npm start -w server   # http://localhost:8080
 常用環境變數：`PORT`（8080）、`DATA_DIR`（`data/`）、`FIRESTORE_DATABASE`（設定後改用 Firestore）、`NODE_ENV=production`（提供 `client/dist`，並信任前一層代理的來源 IP）。
 
 怪獸家族分成兩個世代，每個屬性每世代 8 個。世代由編碼中另外幾個位元決定，挑選時確保初始怪獸、已公開的範例 QR 和玩家當時持有的怪獸都不變。之後要再加家族，請新增世代並用同樣的方式挑選位元；**不要改動既有家族的順序或數量**，否則既有 QR 和玩家手上的怪獸會變成別的種類。看全部外觀：`node e2e/gallery-shot.ts <fire|water|electric|wood> 0 out.png`，或開 `/gallery.html`。
+
+## 發行活動 QR
+
+`npm run event -- <指令>` 建立活動與集章路線。預設寫本機 `data/`，加 `--project PROJECT_ID` 才寫 Firestore。
+
+```bash
+npm run event -- keygen --out ~/qrm-event-key        # 私鑰寫到 repo 外的檔案，畫面只印公鑰
+npm run event -- create --zh 燈會 --en "Lantern Fair" --ja 灯籠まつり \
+  --start 2027-02-01T10:00 --end 2027-02-14T22:00 --spawn fire:16 [--limit 1] [--rotate]
+EVENT_SIGNING_KEY="$(cat ~/qrm-event-key)" npm run event -- qr 活動ID --origin https://你的網址 --out qr/
+npm run event -- list
+npm run event -- disable 活動ID
+
+# 路線：--stop 重複 5–10 次，每站是一個已建立的活動
+npm run event -- route create --zh 老街散步 --en "Old Street" --ja 旧街さんぽ \
+  --title-zh 散步家 --title-en Walker --title-ja さんぽ人 \
+  --start 2027-02-01T00:00 --end 2027-03-01T00:00 \
+  --stop "活動ID|站名|Stop|駅" ... --reward wood:17
+npm run event -- route list
+EVENT_SIGNING_KEY="$(cat ~/qrm-event-key)" npm run event -- route qr 路線ID --origin https://你的網址 --out qr/
+```
+
+伺服器只需要公鑰 `EVENT_PUBLIC_KEYS`（`keygen` 印出的那一行）。私鑰只給發行工具用：不要放進 repo、不要設在遊戲服務上。服務有兩個網址時，把另一個設在 `OFFICIAL_ORIGINS`。
 
 ## 部署
 

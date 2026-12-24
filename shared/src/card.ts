@@ -1,4 +1,6 @@
+import type { Localized } from './family.ts'
 import type { Genome } from './genome.ts'
+import type { CardFrameId, SeasonTierId } from './season.ts'
 
 /** 18 random bytes in unpadded base64url = 144 bits (>= 128 bits). */
 export const CARD_ID_PATTERN = /^[A-Za-z0-9_-]{24}$/
@@ -79,6 +81,10 @@ export interface PublicCard {
   fallbackCode: string
   dexCount: number
   heroTitle: boolean
+  /** The most recently earned stamp route title. */
+  routeTitle?: Localized | null
+  seasonTitle?: SeasonTierId | null
+  frame?: CardFrameId
   party: CardMonster[]
   isSelf: boolean
   /** Viewer's own friend status toward this card owner (omitted on self). Never leaks one-way scans from the other side. */

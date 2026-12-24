@@ -1,7 +1,7 @@
 import Phaser from 'phaser'
-import { ELEMENTS, MARK_REGIONS, QUEST_COUNT, RAID_TITLES, REGIONS, TOWER_FLOORS, TRAIT_LEVEL, dayOf, formatCardName, marksOf, questStatuses, regionOpen, towerFloorIndex, type BattleSource, type RegionId, type TrainerId, type SeasonId } from '@qrm/shared'
+import { ELEMENTS, MARK_REGIONS, QUEST_COUNT, RAID_TITLES, REGIONS, TOWER_FLOORS, TRAIT_LEVEL, dayOf, formatCardName, marksOf, questStatuses, regionOpen, seasonIdOf, seasonTierDef, towerFloorIndex, type BattleSource, type RegionId, type TrainerId, type FestivalId } from '@qrm/shared'
 import { app } from '../app.ts'
-import { seasonDecor } from '../art/decor.ts'
+import { festivalDecor } from '../art/decor.ts'
 import { MAPS, SPAWN, arcadePower, isPassageOpen, isTileWalkable, operate, type Exit, type MapDef, type MapId, type Npc } from '../art/map.ts'
 import { personTexture, type Facing } from '../art/people.ts'
 import { TILE, buildMapAssets, paintGround, type MapAssets } from '../art/tiles.ts'
@@ -251,6 +251,34 @@ export class TownScene extends BaseScene {
       }
     }
 
+    // Claim finished battle season cosmetic reward once on next login (only for participants; never shown to non-participants).
+    const s = player.season
+    const currentSeasonId = seasonIdOf(Date.now())
+    const playedLast = s.wins + s.losses + s.draws > 0
+    const mayHaveSeasonReward =
+      s.pendingReward !== null ||
+      (s.seasonId !== '' && s.seasonId !== currentSeasonId && playedLast && s.claimedSeasonId !== s.seasonId)
+    if (mayHaveSeasonReward) {
+      const claimed = await app.claimSeason().catch(() => null)
+      if (!this.scene.isActive()) return
+      if (claimed?.claimed && claimed.reward) {
+        const r = claimed.reward
+        const def = seasonTierDef(r.tier)
+        const lang = getLanguage()
+        await this.during(() =>
+          say(
+            this,
+            t('seasonClaimNotice', {
+              tier: def.name[lang],
+              rating: r.rating,
+              title: def.title[lang],
+            }),
+          ),
+        )
+        if (!this.scene.isActive()) return
+      }
+    }
+
     const seen = (id: string) => this.worldProgress.storiesSeen.includes(id)
     const markSeen = (id: string) => {
       this.worldProgress = updateWorld(player.id, (progress) => {
@@ -377,22 +405,22 @@ export class TownScene extends BaseScene {
   }
 
   /** Uses the last answer at once, then redresses if the server says the festival changed. */
-  private dressForSeason() {
+  private dressForFestival() {
     const actors = this.actors
-    let worn: SeasonId | null = null
+    let worn: FestivalId | null = null
     let decor: Phaser.GameObjects.Image[] = []
-    const wear = (season: SeasonId | null) => {
-      if (season === worn) return
+    const wear = (festival: FestivalId | null) => {
+      if (festival === worn) return
       for (const piece of decor) piece.destroy()
-      worn = season
-      decor = season ? seasonDecor(this, season, this.map.buildings, SCALE) : []
+      worn = festival
+      decor = festival ? festivalDecor(this, festival, this.map.buildings, SCALE) : []
       actors.add(decor)
       this.sortActors()
     }
-    wear(app.seasonId)
-    void app.getSeason().then(
+    wear(app.festivalId)
+    void app.getFestival().then(
       // A rebuilt map has its own dressing under way.
-      (season) => void (this.scene.isActive() && this.actors === actors && wear(season?.id ?? null)),
+      (festival) => void (this.scene.isActive() && this.actors === actors && wear(festival?.id ?? null)),
       () => {},
     )
   }
@@ -417,7 +445,7 @@ export class TownScene extends BaseScene {
 
     this.actors = this.add.container(0, 0)
     this.world = this.add.container(0, 0, [this.floor, this.actors])
-    if (this.map.id === 'town') this.dressForSeason()
+    if (this.map.id === 'town') this.dressForFestival()
 
     this.map.grid.forEach((row, y) => {
       for (let x = 0; x < row.length; x++) {

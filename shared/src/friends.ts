@@ -1,4 +1,6 @@
+import type { Localized } from './family.ts'
 import type { CardMonster } from './card.ts'
+import type { CardFrameId, SeasonTierId } from './season.ts'
 
 /** 12 random bytes in unpadded base64url = 96-bit opaque per-viewer handle (never a playerId). */
 export const FRIEND_HANDLE_PATTERN = /^[A-Za-z0-9_-]{16}$/
@@ -51,6 +53,10 @@ export interface PublicFriend {
   fallbackCode: string
   dexCount: number
   heroTitle: boolean
+  /** The most recently earned stamp route title. */
+  routeTitle?: Localized | null
+  seasonTitle?: SeasonTierId | null
+  frame?: CardFrameId
   party: CardMonster[]
   paused: boolean
 }

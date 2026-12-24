@@ -21,7 +21,9 @@ import type {
   ReleaseResponse,
   RestoreResponse,
   RoutesResponse,
+  SeasonClaimResponse,
   SeasonResponse,
+  FestivalResponse,
 } from '@qrm/shared'
 import { authenticate, hashSecret, issueBackup, issueCredentials, sameHash } from './auth.ts'
 import { ackDefense, ensureCard, fileCardReport, lookupCard, rotateCard, setCardPaused, unblockAll } from './cards.ts'
@@ -49,9 +51,10 @@ import {
   setParty,
 } from './game.ts'
 import type { Hub } from './hub.ts'
-import { routesFor, seasonFor } from './routes.ts'
+import { festivalFor, routesFor } from './routes.ts'
 import { createLimiter } from './limit.ts'
 import { RaidCoordinator } from './raid.ts'
+import { SeasonSettler, claimSeasonReward, seasonStatusFor } from './season.ts'
 import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
 import {
@@ -119,7 +122,15 @@ function serveClient(clientDir: string) {
   })
 }
 
-export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats = noopStats, raid?: RaidCoordinator, events?: Events) {
+export function createHttp(
+  config: Config,
+  store: Store,
+  hub: Hub,
+  stats: Stats = noopStats,
+  raid?: RaidCoordinator,
+  events?: Events,
+  seasonSettler?: SeasonSettler,
+) {
   const eventPasses = events ?? new Events(store, config.eventPublicKeys, config.now)
   const raidCoordinator = raid ?? new RaidCoordinator({ store, flushMs: 0, now: config.now })
   const app = express()
@@ -403,9 +414,21 @@ export function createHttp(config: Config, store: Store, hub: Hub, stats: Stats 
     const player = await signedIn(req)
     res.json((await routesFor(store, player, config.now())) satisfies RoutesResponse)
   })
-  app.get('/api/season', async (req, res) => {
+  app.get('/api/festival', async (req, res) => {
     const player = await signedIn(req)
-    res.json({ season: seasonFor(player, config.now()) } satisfies SeasonResponse)
+    res.json({ festival: festivalFor(player, config.now()) } satisfies FestivalResponse)
+  })
+  app.get('/api/season', async (req, res) => {
+    const viewer = await signedIn(req)
+    if (seasonSettler) await seasonSettler.replayFromSave(viewer)
+    const fresh = (await store.get(viewer.id)) ?? viewer
+    res.json({ season: seasonStatusFor(fresh, config.now()) } satisfies SeasonResponse)
+  })
+  app.post('/api/season/claim', async (req, res) => {
+    const viewer = await signedIn(req)
+    const { id } = viewer
+    if (seasonSettler) await seasonSettler.replayFromSave(viewer)
+    res.json((await claimSeasonReward(store, id, config.now())) satisfies SeasonClaimResponse)
   })
   app.use('/api', () => {
     throw new GameError('not_found')

@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import type { SeasonId } from '@qrm/shared'
+import type { FestivalId } from '@qrm/shared'
 import type { Building } from './map.ts'
 import { TILE } from './tiles.ts'
 
@@ -21,7 +21,7 @@ const ART: Record<string, readonly string[]> = {
 }
 
 /** What hangs along an eave, repeating, and whether it swings. */
-const EAVES: Record<SeasonId, { pieces: string[]; gap: number; sway: boolean }> = {
+const EAVES: Record<FestivalId, { pieces: string[]; gap: number; sway: boolean }> = {
   newyear: { pieces: ['redLantern', 'redLantern', 'couplet'], gap: 14, sway: true },
   ghost: { pieces: ['lotusLamp'], gap: 20, sway: false },
   midautumn: { pieces: ['moonLantern', 'pomelo'], gap: 16, sway: true },
@@ -44,8 +44,8 @@ function texture(scene: Phaser.Scene, name: string): string {
 }
 
 /** Dresses the eaves of each building. Purely to look at: nothing here blocks a tile. */
-export function seasonDecor(scene: Phaser.Scene, season: SeasonId, buildings: readonly Building[], scale: number): Phaser.GameObjects.Image[] {
-  const { pieces, gap, sway } = EAVES[season]
+export function festivalDecor(scene: Phaser.Scene, festival: FestivalId, buildings: readonly Building[], scale: number): Phaser.GameObjects.Image[] {
+  const { pieces, gap, sway } = EAVES[festival]
   return buildings.flatMap((building) => {
     const width = building.w * TILE
     const count = Math.max(1, Math.floor(width / gap))

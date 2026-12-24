@@ -44,6 +44,9 @@ export function buildPublicCard(owner: PlayerSave, cardId: string, isSelf: boole
     fallbackCode: cardFallbackCode(cardId),
     dexCount: dexCounts(owner.families).base,
     heroTitle: owner.trainersBeaten.includes('towerGuardian'),
+    seasonTitle: owner.season.title,
+    routeTitle: owner.titles.at(-1)?.title ?? null,
+    frame: owner.season.frame,
     party: partyOf(owner).map(({ genome, level }) => ({ genome, level })),
     isSelf,
   }
