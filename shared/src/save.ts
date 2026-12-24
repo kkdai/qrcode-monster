@@ -1,7 +1,7 @@
 import type { Localized } from './family.ts'
 import type { Genome } from './genome.ts'
 import { QUEST_COUNT, type QuestsSave } from './quests.ts'
-import { marksOf } from './regions.ts'
+import { TOWER_FLOORS, marksOf } from './regions.ts'
 import { familyKeyOf, stageOf, type FamilyKey, type Stage } from './species.ts'
 
 // Present in every supported runtime, but not part of the ES lib this package compiles against.
@@ -74,6 +74,8 @@ export interface PlayerSave {
   /** Last Asia/Taipei calendar day with recorded activity. Internal only. */
   lastSeenDay: string
   trainersBeaten: string[]
+  /** Signal Tower floors cleared in the current gauntlet run (0 to 4). */
+  towerFloor: number
   pvp: { wins: number; losses: number }
   createdAt: number
 }
@@ -138,6 +140,13 @@ export function upgradeSave(raw: unknown): PlayerSave {
   }
 
   const lastSeenDay = typeof copy.lastSeenDay === 'string' ? copy.lastSeenDay : ''
+  const towerFloor =
+    typeof copy.towerFloor === 'number' &&
+    Number.isInteger(copy.towerFloor) &&
+    copy.towerFloor >= 0 &&
+    copy.towerFloor < TOWER_FLOORS.length
+      ? copy.towerFloor
+      : 0
   const rawItems = (copy.items ?? {}) as Partial<Record<ItemId, unknown>>
   const nonNegInt = (value: unknown) =>
     typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0
@@ -156,6 +165,7 @@ export function upgradeSave(raw: unknown): PlayerSave {
     dexClaimed,
     quests,
     lastSeenDay,
+    towerFloor,
   }
 }
 

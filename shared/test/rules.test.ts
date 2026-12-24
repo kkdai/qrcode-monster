@@ -13,6 +13,8 @@ import {
   QUEST_COUNT,
   REGIONS,
   STARTERS,
+  TOWER_FLOORS,
+  TRAINERS,
   abandon,
   applyQuestProgress,
   catchChance,
@@ -30,6 +32,7 @@ import {
   marksOf,
   monsterName,
   movesOf,
+  nextRuleOf,
   questStatuses,
   randomGenome,
   regionOpen,
@@ -37,6 +40,7 @@ import {
   ruleCountdown,
   speciesOf,
   statsOf,
+  towerFloorIndex,
   upgradeSave,
   withFamily,
   type Action,
@@ -372,18 +376,148 @@ describe('regions, guardian rules and new items', () => {
     expect(itemUnlocked(beatMarket, 'potionBig')).toBe(true)
     expect(itemUnlocked(beatMarket, 'capsulePlus')).toBe(true)
 
-    const allFour = {
+    const threeMarks = {
       trainersBeaten: [
         'rookie',
         REGIONS.market.guardian,
         REGIONS.harbor.guardian,
         REGIONS.arcade.guardian,
-        REGIONS.mountain.guardian,
       ],
+    }
+    expect(regionOpen(threeMarks, 'mountain')).toBe(true)
+    expect(regionOpen(threeMarks, 'tower')).toBe(false)
+
+    const allFour = {
+      trainersBeaten: [...threeMarks.trainersBeaten, REGIONS.mountain.guardian],
     }
     expect(marksOf(allFour)).toEqual(['market', 'harbor', 'arcade', 'mountain'])
     expect(regionOpen(allFour, 'mountain')).toBe(true)
-    expect(regionOpen(allFour, 'tower')).toBe(false)
+    expect(regionOpen(allFour, 'tower')).toBe(true)
+  })
+
+  it('defines 5 tower floors with distinct elements, mixed boss, and no starter genomes', () => {
+    const starterSet = new Set<string>(Object.values(STARTERS))
+    expect(TOWER_FLOORS).toEqual(['tower1', 'tower2', 'tower3', 'tower4', 'towerGuardian'])
+    const floorElements: string[] = []
+    TOWER_FLOORS.forEach((id, idx) => {
+      expect(towerFloorIndex(id)).toBe(idx)
+      const trainer = TRAINERS[id]
+      expect(trainer.region).toBe('tower')
+      expect(trainer.team).toHaveLength(3)
+      for (const member of trainer.team) {
+        expect(starterSet.has(member.genome)).toBe(false)
+      }
+      const els = new Set(trainer.team.map((m) => speciesOf(m.genome).element))
+      if (idx < 4) {
+        expect(els.size).toBe(1)
+        floorElements.push([...els][0]!)
+      } else {
+        expect(els.size).toBe(3)
+        expect(trainer.kind).toBe('guardian')
+        expect('rule' in trainer ? trainer.rule : null).toBe('noise')
+      }
+    })
+    expect(new Set(floorElements).size).toBe(4)
+  })
+
+  it('noise rotates hearth -> fog -> overload every 3 rounds with accurate countdown and non-lethal hearth', () => {
+    let state = createBattle({
+      kind: 'trainer',
+      rule: 'noise',
+      teams: [
+        { name: 'me', members: [{ id: 'a', genome: STARTERS.water, level: 50 }] },
+        { name: 'foe', ai: true, members: [{ id: 'b', genome: STARTERS.fire, level: 50 }] },
+      ],
+    })
+    expect(ruleCountdown(state)).toBe(3)
+    expect(nextRuleOf(state)).toBe('hearth')
+
+    // Rounds 1 & 2: no rule event, countdown ticks 3 -> 2 -> 1.
+    const r1 = resolve(state, [tackle, tackle], steady)
+    expect(r1.events.some((e) => e.type === 'rule')).toBe(false)
+    expect(ruleCountdown(r1.state)).toBe(2)
+    expect(nextRuleOf(r1.state)).toBe('hearth')
+    const r2 = resolve(r1.state, [tackle, tackle], steady)
+    expect(ruleCountdown(r2.state)).toBe(1)
+    expect(nextRuleOf(r2.state)).toBe('hearth')
+
+    // Round 3: hearth triggers and leaves a 2 HP non-fire monster at 1 HP (non-lethal).
+    state = r2.state
+    state.teams[0].members[0]!.hp = 2
+    state.teams[1].members[0]!.energy = 5
+    const r3 = resolve(state, [tackle, { type: 'move', move: 'fireShield' }], steady)
+    expect(r3.events.filter((e) => e.type === 'rule')).toEqual([
+      { type: 'rule', rule: 'hearth', side: 0, amount: 1, hp: 1 },
+    ])
+    expect(r3.state.teams[0].members[0]!.hp).toBe(1)
+    expect(ruleCountdown(r3.state)).toBe(3)
+    expect(nextRuleOf(r3.state)).toBe('fog')
+
+    // Advance to Round 6: fog halves only the first damaging hit.
+    state = r3.state
+    state.teams[0].members[0]!.hp = 200
+    state.teams[1].members[0]!.hp = 200
+    state.teams[1].members[0]!.buff = null
+    state.rounds = 5
+    expect(ruleCountdown(state)).toBe(1)
+    expect(nextRuleOf(state)).toBe('fog')
+    const plain = { ...structuredClone(state), rule: null as null }
+    const r6 = resolve(state, [tackle, tackle], steady)
+    const r6Plain = resolve(plain, [tackle, tackle], steady)
+    expect(r6.events.filter((e) => e.type === 'rule')).toHaveLength(1)
+    expect(r6.events.find((e) => e.type === 'rule')?.rule).toBe('fog')
+    const fogHits = r6.events.filter((e) => e.type === 'damage')
+    const plainHits = r6Plain.events.filter((e) => e.type === 'damage')
+    expect(fogHits[0]!.amount).toBe(Math.max(1, Math.floor(plainHits[0]!.amount / 2)))
+    expect(fogHits[1]!.amount).toBe(plainHits[1]!.amount)
+    expect(ruleCountdown(r6.state)).toBe(3)
+    expect(nextRuleOf(r6.state)).toBe('overload')
+
+    // Advance to Round 9: overload gives +1 extra energy to both sides, then loops back to hearth.
+    state = r6.state
+    state.rounds = 8
+    state.teams[0].members[0]!.energy = 1
+    state.teams[1].members[0]!.energy = 4
+    expect(ruleCountdown(state)).toBe(1)
+    expect(nextRuleOf(state)).toBe('overload')
+    const r9 = resolve(state, [tackle, tackle], steady)
+    expect(r9.events.filter((e) => e.type === 'rule' && e.rule === 'overload')).toHaveLength(2)
+    expect(r9.state.teams[0].members[0]!.energy).toBe(3)
+    expect(r9.state.teams[1].members[0]!.energy).toBe(MAX_ENERGY)
+    expect(ruleCountdown(r9.state)).toBe(3)
+    expect(nextRuleOf(r9.state)).toBe('hearth')
+
+    // Round 12: cycles back to hearth.
+    state = r9.state
+    state.rounds = 11
+    state.teams[0].members[0]!.hp = 100
+    const r12 = resolve(state, [tackle, { type: 'move', move: 'fireShield' }], steady)
+    expect(r12.events.some((e) => e.type === 'rule' && e.rule === 'hearth' && e.side === 0)).toBe(true)
+    expect(nextRuleOf(r12.state)).toBe('fog')
+  })
+
+  it('upgrades legacy and invalid towerFloor values to 0 while preserving 0..4', () => {
+    const base = {
+      id: 'a'.repeat(32),
+      tokenHash: 'h',
+      name: 'Mei',
+      coins: 100,
+      items: { potion: 1, capsule: 1 },
+      party: ['m1'],
+      monsters: { m1: { id: 'm1', genome: STARTERS.fire, level: 5, exp: 0, hp: 20, caughtAt: 0 } },
+      scans: {},
+      daily: { day: '2026-01-01', scans: 0, pvp: 0 },
+      trainersBeaten: [],
+      pvp: { wins: 0, losses: 0 },
+      createdAt: 0,
+    }
+    expect(upgradeSave(base).towerFloor).toBe(0)
+    for (const valid of [0, 1, 2, 3, 4]) {
+      expect(upgradeSave({ ...base, towerFloor: valid }).towerFloor).toBe(valid)
+    }
+    for (const bad of [-1, 5, 99, 1.5, '2', NaN, null, undefined]) {
+      expect(upgradeSave({ ...base, towerFloor: bad }).towerFloor).toBe(0)
+    }
   })
 
   it('hearth scorches non-fire active monsters every 3rd round without fainting them', () => {
@@ -492,6 +626,7 @@ describe('regions, guardian rules and new items', () => {
     })
     expect(state.rule).toBeNull()
     expect(ruleCountdown(state)).toBeNull()
+    expect(nextRuleOf(state)).toBeNull()
 
     // Tonic illegal without ailment; potionBig & capsulePlus legal.
     expect(legalActions(state, 0)).toContainEqual({ type: 'potionBig' })

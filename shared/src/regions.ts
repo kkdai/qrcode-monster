@@ -2,7 +2,7 @@ import type { Localized } from './family.ts'
 import type { Genome } from './genome.ts'
 import { familyGenome, withFamily, type Element } from './species.ts'
 
-export const RULE_IDS = ['hearth', 'fog', 'overload', 'vines'] as const
+export const RULE_IDS = ['hearth', 'fog', 'overload', 'vines', 'noise'] as const
 export type RuleId = (typeof RULE_IDS)[number]
 
 export type RegionKey = 'market' | 'harbor' | 'arcade' | 'mountain' | 'tower'
@@ -256,21 +256,78 @@ export const TRAINERS = {
     expScale: 3.6,
   },
 
-  // Signal Tower (placeholder; region stays locked in Stage 2)
-  towerGuardian: {
-    name: { 'zh-TW': '訊號塔守衛', en: 'Signal Keeper', ja: 'シグナルキーパー' },
+  // Signal Tower (5-floor gauntlet; unlocked with all 4 region marks)
+  tower1: {
+    name: { 'zh-TW': '一層守衛赤焰', en: '1F Guard Blaze', ja: '1階番人アカネ' },
     team: [
-      { genome: g('fire', 4), level: 48 },
-      { genome: g('water', 5), level: 49 },
-      { genome: g('electric', 3), level: 50 },
+      { genome: g('fire', 7), level: 36 },
+      { genome: g('fire', 14), level: 39 },
+      { genome: g('fire', 15), level: 44 },
+    ],
+    bonus: 1000,
+    region: 'tower',
+    kind: 'trainer',
+    expScale: 3.5,
+  },
+  tower2: {
+    name: { 'zh-TW': '二層守衛潮汐', en: '2F Guard Tide', ja: '2階番人ウシオ' },
+    team: [
+      { genome: g('water', 5), level: 37 },
+      { genome: g('water', 11), level: 40 },
+      { genome: g('water', 15), level: 45 },
+    ],
+    bonus: 1200,
+    region: 'tower',
+    kind: 'trainer',
+    expScale: 3.5,
+  },
+  tower3: {
+    name: { 'zh-TW': '三層守衛高壓', en: '3F Guard Volt', ja: '3階番人ボルト' },
+    team: [
+      { genome: g('electric', 3), level: 38 },
+      { genome: g('electric', 12), level: 41 },
+      { genome: g('electric', 14), level: 46 },
+    ],
+    bonus: 1400,
+    region: 'tower',
+    kind: 'trainer',
+    expScale: 3.5,
+  },
+  tower4: {
+    name: { 'zh-TW': '四層守衛古藤', en: '4F Guard Bramble', ja: '4階番人シゲリ' },
+    team: [
+      { genome: g('wood', 4), level: 39 },
+      { genome: g('wood', 10), level: 43 },
+      { genome: g('wood', 14), level: 48 },
+    ],
+    bonus: 1600,
+    region: 'tower',
+    kind: 'trainer',
+    expScale: 3.5,
+  },
+  towerGuardian: {
+    name: { 'zh-TW': '雜訊之主', en: 'Lord of Noise', ja: 'ノイズの主' },
+    team: [
+      { genome: g('fire', 13), level: 42 },
+      { genome: g('water', 12), level: 45 },
+      { genome: g('electric', 13), level: 50 },
     ],
     bonus: 4000,
     region: 'tower',
     kind: 'guardian',
+    rule: 'noise',
+    expScale: 3.8,
   },
 } as const satisfies Record<string, Trainer>
 
 export type TrainerId = keyof typeof TRAINERS
+
+export const TOWER_FLOORS = ['tower1', 'tower2', 'tower3', 'tower4', 'towerGuardian'] as const satisfies readonly TrainerId[]
+
+/** 0-based floor index (0-4) for Signal Tower trainers, or -1 for non-tower trainers. */
+export function towerFloorIndex(id: TrainerId): number {
+  return (TOWER_FLOORS as readonly string[]).indexOf(id)
+}
 
 export interface Region {
   name: Localized
@@ -320,7 +377,7 @@ export const REGIONS = {
     wild: null,
     guardian: 'towerGuardian',
     requires: 'mountain',
-    rule: null,
+    rule: 'noise',
   },
 } as const satisfies Record<RegionKey, Region>
 
@@ -333,8 +390,7 @@ export function marksOf(player: { trainersBeaten: readonly string[] }): RegionId
 }
 
 export function regionOpen(player: { trainersBeaten: readonly string[] }, region: RegionId): boolean {
-  // Signal Tower ships in the next batch; keep its data/type reserved but closed for now.
-  if (region === 'tower') return false
+  if (region === 'tower') return marksOf(player).length === MARK_REGIONS.length
   const req = REGIONS[region].requires
   if (req === null) return player.trainersBeaten.includes('rookie')
   return player.trainersBeaten.includes(REGIONS[req].guardian)
