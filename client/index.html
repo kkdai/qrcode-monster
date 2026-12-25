@@ -29,6 +29,44 @@
       #overlay input[type='text'] { border: 3px solid #1b1630; border-radius: 6px; background: #fff; color: #1b1630; font: 16px QrmPixel, sans-serif; padding: 0 10px; }
       #overlay video { object-fit: cover; background: #000; }
       #overlay .picker { opacity: 0; cursor: pointer; font-size: 0; }
+      .qrm-leave-backdrop {
+        position: fixed; inset: 0; z-index: 9999;
+        display: flex; align-items: center; justify-content: center;
+        padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        background: rgba(12, 8, 32, 0.72);
+        touch-action: none;
+        animation: qrm-leave-fade 0.12s ease-out;
+      }
+      .qrm-leave-dialog {
+        width: min(320px, 100%); box-sizing: border-box;
+        padding: 20px 18px 18px;
+        background: #fdf6e3; color: #1b1630;
+        border: 4px solid #1b1630; border-radius: 6px;
+        box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.5), inset 0 -4px 0 rgba(27, 22, 48, 0.14), 0 8px 0 rgba(12, 8, 32, 0.48);
+        text-align: center;
+        animation: qrm-leave-pop 0.12s ease-out;
+      }
+      .qrm-leave-title { margin: 0 0 10px; font-size: 20px; line-height: 1.4; font-weight: normal; color: #1b1630; }
+      .qrm-leave-body { margin: 0 0 18px; font-size: 14px; line-height: 1.65; color: #2f284a; overflow-wrap: anywhere; }
+      .qrm-leave-actions { display: flex; flex-direction: column; gap: 10px; }
+      .qrm-leave-btn {
+        width: 100%; min-height: 48px; padding: 10px 16px;
+        font: 16px/1.3 inherit; cursor: pointer;
+        border: 3px solid #1b1630; border-radius: 6px;
+        box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 3px 0 #1b1630;
+        transition: transform 0.08s, box-shadow 0.08s;
+      }
+      .qrm-leave-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #1b1630; }
+      .qrm-leave-btn:focus-visible { outline: 3px solid #f5c542; outline-offset: 2px; }
+      .qrm-leave-primary { background: #b8401c; color: #ffffff; }
+      .qrm-leave-secondary { background: #e8dcc0; color: #1b1630; }
+      .qrm-leave-btn[hidden] { display: none; }
+      @keyframes qrm-leave-fade { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes qrm-leave-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+      @media (prefers-reduced-motion: reduce) {
+        .qrm-leave-backdrop, .qrm-leave-dialog { animation: none; }
+        .qrm-leave-btn { transition: none; }
+      }
     </style>
   </head>
   <body>
