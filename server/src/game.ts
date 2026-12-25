@@ -60,7 +60,7 @@ export function newPlayer(init: {
     tokenHash: init.tokenHash,
     name: init.name,
     coins: 200,
-    items: { ...emptyItems(), potion: 3, capsule: 5 },
+    items: { ...emptyItems(), potion: 3, pebble: 3, capsule: 5 },
     shards: emptyShards(),
     gear: {},
     party: [init.monsterId],

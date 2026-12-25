@@ -71,13 +71,13 @@ interface MonsterSave { id: string; genome: Genome; level: number; exp: number; 
 interface PartyPreset { name: string; ids: string[] }
 interface PlayerSave {
   id: string; tokenHash: string; backupHash?: string; name: string; coins: number
-  items: { potion: number; potionBig: number; tonic: number; capsule: number; capsulePlus: number }
+  items: { potion: number; potionBig: number; tonic: number; pebble: number; cookie: number; capsule: number; capsulePlus: number }
   shards: Record<Element, number>         // 放生獲得的各屬性像素碎片，用來製作裝備
   gear: Partial<Record<GearId, number>>   // 背包裡沒人穿的裝備
   party: string[]                         // 1 到 3 隻，首位先上場
   presets: PartyPreset[]                  // 3 組可命名的隊伍組合
   monsters: Record<string, MonsterSave>   // 上限 120
-  scans: Record<Genome, { caught: boolean; lastDay: string }>
+  scans: Record<Genome, { caught: boolean; lastDay: string; misses?: number }>
   families: Record<FamilyKey, Stage>      // 收服過的家族與最高進化階段（如 fire-0）
   dexClaimed: number                      // 已領取的家族圖鑑里程碑數
   quests: { day: string; progress: number[] }
@@ -207,13 +207,16 @@ Lv.20 覺醒，由 `genome` 第 31 byte（其他推導都沒用到）`% 12` 決�
 - 每個屬性 4 種招式，沿用 v1 的 16 招名稱，加上無屬性「撞擊」。數值由 `shared/moves.ts` 的資料表定義（撞擊威力 35，屬性基本招 55）。
 - 認輸立即生效，不等對手出招。回合序號 `turn` 在每次結算（含倒下後的替換）加 1；50 回合上限不計替換。
 - 捕捉成功不給經驗與金幣。
-- 捕捉率：`基礎率 × (1 - 0.7 × hp/maxHp)`，有異常狀態再 ×1.3，上限 0.95。
+- 捕捉率：`基礎率 × (1 - 0.7 × hp/maxHp)`，有異常狀態 ×1.3、對手吃香香餅乾 ×1.3、高級封印框 ×1.5（相乘），上限 0.95。
+- **收服道具**（只限野生且 `captureBlock === null`；訓練家、PvP、名片分身、巨獸不可用）：
+  - **小石頭**（`pebble`，20 金幣，一開始上架）：扣對手最大 HP 的 15%（無條件捨去，至少 1），永遠至少留 1 HP；不受屬性、護盾、特性、裝備、攻擊力影響也不觸發或消耗護盾；對手 HP 已是 1 時不可用。對手照常行動。
+  - **香香餅乾**（`cookie`，120 金幣，一開始上架）：對手低頭吃 3 回合（含使用當回合），期間不攻擊、不出招，捕捉率 ×1.3；玩家使用任何招式立刻打斷（對手當回合就能行動），丟石頭、封印框、用藥、換怪不打斷；吃的時候不可再餵，每場最多 2 個。狀態存於 `BattleState` 並隨 `BattleView`／重連同步。
 
 ### 遭遇來源
 
 | 來源 | 規則 |
 |---|---|
-| QR 掃描 | 怪獸由 QR 決定。等級為隊伍最高等級 -2 到 +1，最低 2。每天最多 30 次新 QR。 |
+| QR 掃描 | 怪獸由 QR 決定。等級為隊伍最高等級 -2 到 +1，最低 2。每天最多 30 次新 QR。同 QR 戰鬥中至少丟過一次封印框卻沒收服記 1 次失手（斷線作廢不計、一場最多 1 次，存於 `scans[genome].misses`）；累計 3 次後下次遇見該 QR 必中（沒封印框時借一個），收服後歸零。 |
 | 已掃過的 QR | 未捕捉可再挑戰。已捕捉則成為訓練對手，不可再捕捉。每個 QR 每天一次。 |
 | 草叢 | 小鎮每步 12% 遇敵，等級 2 到 6；區域草叢依區間等級（70% 主屬性），稀有度最高 rare，可捕捉。 |
 | 訓練家 | 小鎮 3 位（Lv.5／10／18）與四個區域各 3 位訓練家＋1 位守護者。區域未開放不可挑戰。首勝有獎金，守護者首勝較高。 |
@@ -297,11 +300,11 @@ Lv.20 覺醒，由 `genome` 第 31 byte（其他推導都沒用到）`% 12` 決�
 - **區域與定位印**（`shared/src/regions.ts`）：夜市街（火，野生 12–18，守護者最高 Lv.22，打敗 rookie 開放）、舊港口（水，18–25，Lv.28）、電器街（電，25–32，Lv.35）、後山（木，32–38，Lv.42）；定位印由 `trainersBeaten` 推導（`marksOf`），不另存欄位。
 - **訊號塔五連戰**：集滿 4 枚定位印後開放（`regionOpen(player, 'tower')`）。共 5 層（`tower1`–`tower4` 屬性各異，最高 Lv.44／45／46／48；第 5 層為混合屬性頭目「雜訊之主」`towerGuardian`，最高 Lv.50）。存檔新增 `towerFloor`（0–4，公開給客戶端，`upgradeSave` 補 0 並修正壞值），須依序挑戰第 `towerFloor + 1` 層（否則回 `floor_locked`）；層間不自動回復 HP、可用道具；打贏第 5 層、落敗、投降或使用治療所（`/api/heal` 與全滅回治療所）皆歸 0。塔外戰鬥（未全滅）不影響 `towerFloor`。訓練家對戰支援投降（`forfeit`）；區域／塔訓練家 `expScale` 僅首勝生效。
 - **守護者規則**（`BattleState.rule` 資料表 hook，`rule=null` 不影響一般戰鬥）：夜市街「爐火」（每第 3 回合結束非火扣 1/16 最大 HP，至少留 1）、舊港口「海霧」（每第 3 回合首擊減半）、電器街「過載」（每第 3 回合結束雙方多回 1 能量）、後山「藤蔓」（雙方換上場即獲再生）、訊號塔「雜訊」（`noise`，每第 3 回合依序輪替觸發爐火→海霧→過載循環，重用前三者實作，`BattleView` 透過 `ruleNext` 與 `ruleIn` 顯示下一條與倒數）。
-- **道具**：藥水（40% HP，50 金幣）、大藥水（80% HP，150 金幣，取得首枚定位印後上架）、清醒劑（解除異常狀態，60 金幣）、封印框（80 金幣）、高級封印框（捕捉率 ×1.5，上限 0.95，220 金幣，取得首枚定位印後上架）。PvP 仍禁用所有道具。
+- **道具**：藥水（40% HP，50 金幣）、大藥水（80% HP，150 金幣，取得首枚定位印後上架）、清醒劑（解除異常狀態，60 金幣）、小石頭（扣 15% 最大 HP 留 1 HP，20 金幣）、香香餅乾（對手吃 3 回合不攻擊且捕捉率 ×1.3，120 金幣）、封印框（80 金幣）、高級封印框（捕捉率 ×1.5，上限 0.95，220 金幣，取得首枚定位印後上架）。PvP 與巨獸戰仍禁用所有道具。
 
 ### 經濟
 
-新玩家：200 金幣、3 藥水、5 封印框、1 隻自選 Lv.5 初始怪獸（火、水、木各一，固定 genome）。
+新玩家：200 金幣、3 藥水、3 小石頭、5 封印框、1 隻自選 Lv.5 初始怪獸（火、水、木各一，固定 genome）。舊存檔首次經 `upgradeSave` 補齊 `pebble = 5`、`cookie = 0`。
 治療免費。野生勝利 `20+5×等級`，訓練家為其 3 倍（取對方最高等級），PvP 勝 100、敗 30、平手雙方各 30 且不計勝敗（每天最多 10 場有獎勵）。
 
 ## 5. 畫面
@@ -394,7 +397,7 @@ token secret 為 32 bytes 亂數，伺服器只存 SHA-256。每 IP 限制建立
 - `npm run typecheck`、`npm run build`。
 - `npm run smoke`：啟動真實伺服器，機器人透過 REST/WS 完成建立、掃描、捕捉、升級、治療、購物，以及兩人 PvP 與重連。
 - `npm run e2e`：Playwright 以手機尺寸走過主要畫面並截圖，瀏覽器 console 不得有錯誤。
-- 平衡模擬：同等級同稀有度的隨機對戰，1v1 中位長度為 4 到 9 回合（3v3 約 24 到 28 回合，不適用此目標）。初始怪獸對 Lv.2 到 Lv.6 草叢怪的勝率高於 75%。
+- 平衡模擬：同等級同稀有度的隨機對戰，1v1 中位長度為 4 到 9 回合（3v3 約 24 到 28 回合，不適用此目標）。初始怪獸對 Lv.2 到 Lv.6 草叢怪的勝率高於 75%。收服模擬（三隻隊伍、5 一般封印框、6 石頭、2 餅乾，掃碼怪 Lv −2～+1）：普通 ≥95%、稀有 ≥92%、史詩 ≥80%、傳說 60–80%，Lv.30 打小鎮草叢普通 ≥95%，且餅乾＋石頭不快於正常打怪賺經驗／金幣。
 - 特性與裝備模擬（`scripts/sim-traits.ts`，worker 平行）：Lv.25 與 Lv.50 的 3v3，對同一隊不帶。全隊 1 隻持有時勝率 45 到 55%（主要標準），且持有者有出場的場次至少 8% 觸發；3 隻都持有時不超過 65%（湊齊三隻本身是配隊成果）。特性＋裝備同在 1 隻上的最強組合不超過 60%（先篩 120 組，取前 5 組量兩個等級）。所有勝率與觸發率目標都計入抽樣誤差：超出目標超過 2 個標準誤才算失敗，輸出會印出誤差；守護者與訊號塔各跑 1000 場。
 - 升級場數模擬：3 隻隊伍從 Lv.5 依劇情打到訊號塔，不計 QR 掃描；兩位守護者之間，任一地區的野怪場數不超過 10（200 次模擬取最差）。
 

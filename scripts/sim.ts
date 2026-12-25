@@ -1,6 +1,7 @@
 /** Balance check for SPEC section 8 and Stage 2 regions. Exits non-zero when a target is missed. */
 import {
   ELEMENTS,
+  ITEM_PRICES,
   MARK_REGIONS,
   RAID_HP_FLOOR,
   RAID_HP_PER_PLAYER,
@@ -16,11 +17,13 @@ import {
   chooseAiAction,
   createBattle,
   createRng,
+  damageOf,
   effectiveness,
   expReward,
   gainExp,
   knownMoves,
   legalActions,
+  moveOf,
   raidBossLevelFor,
   raidBossOf,
   raidMaxHp,
@@ -465,6 +468,149 @@ console.log(`Weekly Raid Titan (HP=${RAID_HP_PER_PLAYER}/player, floor=${RAID_HP
   if (!raidOk) failed = true
   console.log(
     `  pacing: mixed(1-2/d) med day ${mixed.med} | solo Lv.10(2/d) med day ${solo10.med} (${(solo10.clearedRate * 100).toFixed(0)}%) | solo Lv.50(3/d) med day ${solo50d3.med} (day1=${solo50d3.day1}) ${raidOk ? 'OK' : 'MISS'}`,
+  )
+}
+
+console.log('Wild capture balance (careful player, 3-party, 5 capsules, 6 pebbles, 2 cookies; real engine)')
+{
+  const CATCH_RUNS = 1000
+  const catchRng = createRng(20261226)
+  const carefulAction = (state: BattleState): Action => {
+    const legal = legalActions(state, 0)
+    if (state.phase.type === 'replace') return legal[0]!
+    const has = (type: Action['type']) => legal.some((a) => a.type === type)
+    const you = activeOf(state.teams[0])
+    const foe = activeOf(state.teams[1])
+    const youMax = statsOf(you.genome, you.level).hp
+    const foeMax = statsOf(foe.genome, foe.level).hp
+    const foeRatio = foe.hp / foeMax
+    if (state.teams[0].items.capsule === 0) return { type: 'run' }
+
+    const eating = (state.cookieTurns ?? 0) > 0
+    // Capture phase: foe is low enough (or no safe chip left), feed cookie first if available then throw capsule.
+    const safeMoves = legal
+      .flatMap((a) => (a.type === 'move' ? [a.move] : []))
+      .filter((m) => moveOf(m).power > 0 && damageOf(you, foe, m, true, 1) < foe.hp)
+      .sort((a, b) => damageOf(you, foe, b, false, 0.925) - damageOf(you, foe, a, false, 0.925))
+
+    const readyToCatch = foe.hp <= 1 || foeRatio <= 0.16 || (!has('pebble') && safeMoves.length === 0)
+    if (readyToCatch) {
+      if (!eating && has('cookie')) return { type: 'cookie' }
+      if (has('capsule')) return { type: 'capsule' }
+      return { type: 'run' }
+    }
+    // Weaken phase: never interrupt an active cookie with a move; chip with pebbles or safe moves.
+    if (eating) {
+      if (has('pebble')) return { type: 'pebble' }
+      if (has('capsule')) return { type: 'capsule' }
+      return { type: 'run' }
+    }
+    if (you.hp / youMax < 0.4 && has('cookie')) return { type: 'cookie' }
+    if (safeMoves.length > 0 && foeRatio > 0.35) return { type: 'move', move: safeMoves[0]! }
+    if (has('pebble')) return { type: 'pebble' }
+    if (safeMoves.length > 0) return { type: 'move', move: safeMoves[0]! }
+    if (has('cookie')) return { type: 'cookie' }
+    return { type: 'capsule' }
+  }
+
+  const runCatch = (partyLevel: number, foeRarity: Rarity, foeLevelFn: () => number) => {
+    let caught = 0
+    for (let i = 0; i < CATCH_RUNS; i++) {
+      const els = mixedElements(catchRng)
+      const team: TeamInit = {
+        name: 'player',
+        items: { capsule: 5, pebble: 6, cookie: 2 },
+        members: els.map((el, idx) => ({ id: `p${idx}`, genome: commonRareOf(el, catchRng), level: partyLevel })),
+      }
+      const foe: TeamInit = {
+        name: 'wild',
+        ai: true,
+        members: [{ id: 'w', genome: genomeOf(foeRarity, catchRng), level: foeLevelFn() }],
+      }
+      let state = createBattle({ kind: 'wild', captureBlock: null, teams: [team, foe] })
+      while (state.phase.type !== 'over') {
+        const a0 = legalActions(state, 0).length > 0 ? carefulAction(state) : null
+        const a1 = legalActions(state, 1).length > 0 ? chooseAiAction(state, 1, catchRng) : null
+        state = resolve(state, [a0, a1], catchRng).state
+      }
+      if (state.phase.reason === 'caught') caught += 1
+    }
+    return caught / CATCH_RUNS
+  }
+
+  const targets: Array<[Rarity, number, number]> = [
+    ['common', 0.95, 1.0],
+    ['rare', 0.92, 1.0],
+    ['epic', 0.8, 1.0],
+    ['legendary', 0.6, 0.8],
+  ]
+  for (const [rarity, low, high] of targets) {
+    const rate = runCatch(18, rarity, () => Math.min(50, Math.max(2, 18 + randomInt(catchRng, -2, 1))))
+    const ok = within(rate, CATCH_RUNS, low, high)
+    if (!ok) failed = true
+    console.log(
+      `  scan ${rarity.padEnd(9)} ${(rate * 100).toFixed(1)}±${(100 * errorOf(rate, CATCH_RUNS)).toFixed(1)}% (target ${(low * 100).toFixed(0)}-${(high * 100).toFixed(0)}%) ${ok ? 'OK' : 'MISS'}`,
+    )
+  }
+  const overlevelGrass = runCatch(30, 'common', () => randomInt(catchRng, 2, 6))
+  const grassOk = within(overlevelGrass, CATCH_RUNS, 0.95, 1.0)
+  if (!grassOk) failed = true
+  console.log(
+    `  Lv.30 vs town grass common ${(overlevelGrass * 100).toFixed(1)}±${(100 * errorOf(overlevelGrass, CATCH_RUNS)).toFixed(1)}% (target >=95%) ${grassOk ? 'OK' : 'MISS'}`,
+  )
+
+  // Verify pebble + cookie is strictly slower and less profitable than normal fighting for EXP/coins.
+  let normalRounds = 0
+  let normalCoins = 0
+  let cheeseRounds = 0
+  let cheeseNetCoins = 0
+  const FARM_RUNS = 300
+  for (let i = 0; i < FARM_RUNS; i++) {
+    const lv = 15
+    const foeLv = Math.max(2, lv + randomInt(catchRng, -2, 1))
+    const pGenome = commonRareOf(ELEMENTS[i % 4]!, catchRng)
+    const fGenome = genomeOf('common', catchRng)
+    const rewardCoins = 20 + 5 * foeLv
+
+    let sNorm = createBattle({
+      kind: 'wild',
+      teams: [
+        { name: 'p', members: [{ id: 'p0', genome: pGenome, level: lv }] },
+        { name: 'w', ai: true, members: [{ id: 'w0', genome: fGenome, level: foeLv }] },
+      ],
+    })
+    while (sNorm.phase.type !== 'over') {
+      sNorm = resolve(sNorm, [chooseAiAction(sNorm, 0, catchRng), chooseAiAction(sNorm, 1, catchRng)], catchRng).state
+    }
+    normalRounds += sNorm.rounds
+    normalCoins += sNorm.phase.winner === 0 ? rewardCoins : 0
+
+    let sCheese = createBattle({
+      kind: 'wild',
+      teams: [
+        { name: 'p', items: { pebble: 6, cookie: 2 }, members: [{ id: 'p0', genome: pGenome, level: lv }] },
+        { name: 'w', ai: true, members: [{ id: 'w0', genome: fGenome, level: foeLv }] },
+      ],
+    })
+    while (sCheese.phase.type !== 'over') {
+      const legal = legalActions(sCheese, 0)
+      const foe = activeOf(sCheese.teams[1])
+      let act: Action
+      if ((sCheese.cookieTurns ?? 0) === 0 && legal.some((a) => a.type === 'cookie')) act = { type: 'cookie' }
+      else if (foe.hp > 1 && legal.some((a) => a.type === 'pebble')) act = { type: 'pebble' }
+      else act = { type: 'move', move: 'tackle' }
+      sCheese = resolve(sCheese, [act, chooseAiAction(sCheese, 1, catchRng)], catchRng).state
+    }
+    const spent =
+      (6 - sCheese.teams[0].items.pebble) * ITEM_PRICES.pebble +
+      (2 - sCheese.teams[0].items.cookie) * ITEM_PRICES.cookie
+    cheeseRounds += sCheese.rounds
+    cheeseNetCoins += (sCheese.phase.winner === 0 ? rewardCoins : 0) - spent
+  }
+  const farmOk = cheeseRounds > normalRounds && cheeseNetCoins < normalCoins
+  if (!farmOk) failed = true
+  console.log(
+    `  farm check: normal ${(normalRounds / FARM_RUNS).toFixed(1)} rds / +${(normalCoins / FARM_RUNS).toFixed(0)}g vs pebble+cookie ${(cheeseRounds / FARM_RUNS).toFixed(1)} rds / ${(cheeseNetCoins / FARM_RUNS).toFixed(0)}g ${farmOk ? 'OK' : 'MISS'}`,
   )
 }
 

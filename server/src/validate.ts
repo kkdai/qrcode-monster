@@ -216,6 +216,8 @@ function parseAction(value: unknown): Action {
     case 'potion':
     case 'potionBig':
     case 'tonic':
+    case 'pebble':
+    case 'cookie':
     case 'capsule':
     case 'capsulePlus':
     case 'run':
