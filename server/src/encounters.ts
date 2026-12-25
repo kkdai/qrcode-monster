@@ -5,6 +5,7 @@ import {
   MAX_PARTY,
   RARITIES,
   REGIONS,
+  SCAN_SURE_AFTER,
   TOWER_FLOORS,
   TOWN_WILD_EXP,
   TRAINERS,
@@ -46,6 +47,9 @@ export interface Encounter {
   captureBlock: BattleState['captureBlock']
   rule: RuleId | null
   sureCapture?: boolean
+  scanMisses?: number
+  /** True when a single Seal Frame was lent for a guaranteed capture and must not be kept. */
+  lent?: boolean
   /** Set for event and bonus encounters, which limit captures and promise one after enough misses. */
   special?: { lent: boolean; tally(player: PlayerSave): Tally }
 }
@@ -109,7 +113,18 @@ export function planEncounter(player: PlayerSave, source: Exclude<BattleSource, 
   const highest = Math.max(...partyOf(player).map((monster) => monster.level))
   const level = Math.min(MAX_LEVEL, Math.max(2, highest + randomInt(rng, -2, 1)))
   const captureBlock = known?.caught ? 'already_caught' : storageBlock(player)
-  return { source, kind: 'wild', foe: wild(source.genome, level), captureBlock, rule: null }
+  const misses = known?.misses ?? 0
+  const sureCapture = captureBlock === null && misses >= SCAN_SURE_AFTER
+  const scanMisses = captureBlock === null && misses > 0 ? misses : undefined
+  return {
+    source,
+    kind: 'wild',
+    foe: wild(source.genome, level),
+    captureBlock,
+    rule: null,
+    ...(sureCapture ? { sureCapture: true } : {}),
+    ...(scanMisses ? { scanMisses } : {}),
+  }
 }
 
 export function resultFor(state: BattleState, side: 0 | 1): BattleResult {
@@ -133,7 +148,7 @@ export function settleEncounter(
   const team = state.teams[0]
   player.items = { ...team.items }
   // A capsule lent for a sure capture is not the player's to keep.
-  if (encounter.special?.lent) player.items.capsule = Math.max(0, player.items.capsule - 1)
+  if (encounter.lent || encounter.special?.lent) player.items.capsule = Math.max(0, player.items.capsule - 1)
 
   let levelsGained = 0
   team.members.forEach((fighter, index) => {
@@ -192,7 +207,15 @@ export function settleEncounter(
       daily.scans += 1
       isNewScan = true
     }
-    player.scans[source.genome] = { caught: result === 'caught' || (known?.caught ?? false), lastDay: daily.day }
+    const caught = result === 'caught' || (known?.caught ?? false)
+    const prevMisses = known?.misses ?? 0
+    const missed = !caught && state.threwCapsule === true && reason !== 'disconnect'
+    const misses = caught ? 0 : missed ? prevMisses + 1 : prevMisses
+    player.scans[source.genome] = {
+      caught,
+      lastDay: daily.day,
+      ...(misses > 0 ? { misses } : {}),
+    }
   }
 
   if (source.type === 'trainer') {

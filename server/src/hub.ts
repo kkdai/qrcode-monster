@@ -473,9 +473,16 @@ export class Hub {
       const encounter = planEncounter(player, source, this.config.now(), rng)
       const team = teamFor(player, false)
       if (team.members.every((member) => member.hp === 0)) throw new GameError('party_fainted')
+      const lent = Boolean(encounter.sureCapture) && player.items.capsule + player.items.capsulePlus === 0
+      if (lent) {
+        team.items = { ...player.items, capsule: 1 }
+        encounter.lent = true
+      }
       const state = createBattle({
         kind: encounter.kind,
         captureBlock: encounter.captureBlock,
+        ...(encounter.sureCapture ? { sureCapture: true } : {}),
+        ...(encounter.scanMisses ? { scanMisses: encounter.scanMisses } : {}),
         rule: encounter.rule,
         teams: [team, encounter.foe],
       })

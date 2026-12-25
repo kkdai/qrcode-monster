@@ -156,6 +156,14 @@ export interface BattleView {
   foe: { name: string; fallbackCode?: string; active: FoeView; size: number; standing: number }
   actions: Action[]
   captureBlock: 'not_wild' | 'already_caught' | 'storage_full' | null
+  /** Remaining rounds the wild foe is distracted eating a cookie (0 when not eating). */
+  cookieTurns: number
+  /** Cookies already used in this battle. */
+  cookiesUsed: number
+  /** True when the next Seal Frame is guaranteed to succeed. */
+  sureCapture?: boolean
+  /** Prior failed capture battles on this scanned QR (1..3+). */
+  scanMisses?: number
   /** Active guardian battle rule, or null in standard battles. */
   rule: RuleId | null
   /** Next rule to trigger (for `noise`, rotates hearth -> fog -> overload), or null when no rule is active. */

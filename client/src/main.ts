@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { app } from './app.ts'
 import { sound } from './audio.ts'
+import { installLeaveGuard } from './leave.ts'
 import { BackupScene } from './scenes/backup.ts'
 import { BattleScene } from './scenes/battle.ts'
 import { BootScene } from './scenes/boot.ts'
@@ -54,5 +55,9 @@ app.onBattleFound = () => {
 }
 
 window.addEventListener('pointerdown', () => sound.unlock(), { capture: true })
+installLeaveGuard({
+  getBattleMode: () => (app.inBattle ? (app.battleMode ?? 'pve') : null),
+  playSfx: (sfx) => sound.play(sfx),
+})
 
 if (new URLSearchParams(location.search).has('e2e')) installTestHooks(app.game)

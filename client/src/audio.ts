@@ -46,7 +46,7 @@ const SONGS: Record<'town' | 'battle' | 'market' | 'harbor' | 'arcade' | 'mounta
 const SEMITONES: Record<string, number> = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }
 const frequency = (note: string) => 440 * 2 ** ((SEMITONES[note[0]!]! - 9) / 12 + (Number(note[1]) - 4))
 
-export type Sfx = 'blip' | 'confirm' | 'cancel' | 'hit' | 'super' | 'faint' | 'heal' | 'throw' | 'shake' | 'catch' | 'level' | 'evolve' | 'encounter' | 'step' | 'buy'
+export type Sfx = 'blip' | 'confirm' | 'cancel' | 'hit' | 'super' | 'faint' | 'heal' | 'throw' | 'pebble' | 'cookie' | 'shake' | 'catch' | 'level' | 'evolve' | 'encounter' | 'step' | 'buy'
 
 const EFFECTS: Record<Sfx, Array<[from: number, to: number, start: number, length: number, wave: Wave | 'noise']>> = {
   blip: [[880, 880, 0, 0.04, 'square']],
@@ -57,6 +57,8 @@ const EFFECTS: Record<Sfx, Array<[from: number, to: number, start: number, lengt
   faint: [[440, 70, 0, 0.5, 'triangle']],
   heal: [[523, 523, 0, 0.1, 'triangle'], [659, 659, 0.1, 0.1, 'triangle'], [784, 784, 0.2, 0.1, 'triangle'], [1047, 1047, 0.3, 0.25, 'triangle']],
   throw: [[300, 1200, 0, 0.25, 'square']],
+  pebble: [[520, 860, 0, 0.08, 'triangle'], [1100, 340, 0.14, 0.06, 'square'], [0, 0, 0.14, 0.05, 'noise']],
+  cookie: [[500, 760, 0, 0.08, 'triangle'], [0, 0, 0.14, 0.05, 'noise'], [460, 620, 0.14, 0.06, 'square'], [0, 0, 0.25, 0.05, 'noise'], [580, 780, 0.25, 0.07, 'square']],
   shake: [[180, 140, 0, 0.09, 'square'], [140, 180, 0.11, 0.09, 'square']],
   catch: [[784, 784, 0, 0.09, 'square'], [988, 988, 0.09, 0.09, 'square'], [1175, 1175, 0.18, 0.09, 'square'], [1568, 1568, 0.27, 0.35, 'square']],
   level: [[523, 523, 0, 0.08, 'square'], [659, 659, 0.08, 0.08, 'square'], [784, 784, 0.16, 0.08, 'square'], [1047, 1047, 0.24, 0.3, 'square']],

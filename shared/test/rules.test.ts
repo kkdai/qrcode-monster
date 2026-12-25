@@ -282,7 +282,7 @@ describe('upgradeSave', () => {
     expect(once.dexClaimed).toBe(0)
     expect(once.quests).toEqual({ day: '2026-01-01', progress: [0, 0, 0] })
     expect(once.lastSeenDay).toBe('')
-    expect(once.items).toEqual({ potion: 2, potionBig: 0, tonic: 0, capsule: 4, capsulePlus: 0 })
+    expect(once.items).toEqual({ potion: 2, potionBig: 0, tonic: 0, pebble: 5, cookie: 0, capsule: 4, capsulePlus: 0 })
     expect(once.coins).toBe(350)
     expect(upgradeSave(once)).toEqual(once)
 

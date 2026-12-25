@@ -13,6 +13,10 @@ import { activeTrait, type TraitId } from './traits.ts'
 export const MAX_ROUNDS = 50
 export const POTION_RATIO = 0.4
 export const POTION_BIG_RATIO = 0.8
+export const PEBBLE_RATIO = 0.15
+export const COOKIE_TURNS = 3
+export const COOKIE_MAX_USES = 2
+export const COOKIE_MULTIPLIER = 1.3
 export const CAPSULE_PLUS_MULTIPLIER = 1.5
 
 export type BattleKind = 'wild' | 'trainer' | 'pvp' | 'raid'
@@ -24,6 +28,8 @@ export type Action =
   | { type: 'potion' }
   | { type: 'potionBig' }
   | { type: 'tonic' }
+  | { type: 'pebble' }
+  | { type: 'cookie' }
   | { type: 'capsule' }
   | { type: 'capsulePlus' }
   | { type: 'run' }
@@ -84,6 +90,14 @@ export interface BattleState {
   captureBlock: 'not_wild' | 'already_caught' | 'storage_full' | null
   /** The next capsule cannot fail: event players are not sent home empty-handed forever. */
   sureCapture?: boolean
+  /** Prior failed capture battles on this scanned QR (for opening UI display). */
+  scanMisses?: number
+  /** Remaining rounds the wild foe spends eating a cookie (0 or absent when not eating). */
+  cookieTurns?: number
+  /** Cookies fed in this battle (max COOKIE_MAX_USES). */
+  cookiesUsed?: number
+  /** True once the player has thrown at least one Seal Frame in this battle. */
+  threwCapsule?: boolean
   /** Optional guardian battle rule. null preserves standard battle rules. */
   rule: RuleId | null
   /** Increments after every resolution, so a resent action never applies twice. */
@@ -101,6 +115,10 @@ export type BattleEvent =
   | { type: 'damage'; side: Side; amount: number; hp: number; effectiveness: number; crit: boolean; shielded: boolean }
   | { type: 'heal'; side: Side; amount: number; hp: number; source: 'potion' | 'move' | 'regen' }
   | { type: 'cure'; side: Side; ailment: Ailment }
+  | { type: 'pebble'; side: Side; amount: number; hp: number }
+  | { type: 'cookie'; side: Side; turns: number }
+  | { type: 'eating'; side: Side }
+  | { type: 'cookieEnd'; side: Side; interrupted: boolean }
   | { type: 'burnDamage'; side: Side; amount: number; hp: number }
   | { type: 'status'; side: Side; kind: Ailment | Buff }
   | { type: 'expire'; side: Side; kind: Ailment | Buff }
@@ -179,6 +197,7 @@ export function createBattle(init: {
   teams: [TeamInit, TeamInit]
   captureBlock?: BattleState['captureBlock']
   sureCapture?: boolean
+  scanMisses?: number
   rule?: RuleId | null
   maxRounds?: number
 }): BattleState {
@@ -186,6 +205,7 @@ export function createBattle(init: {
     kind: init.kind,
     captureBlock: init.kind === 'wild' ? (init.captureBlock ?? null) : 'not_wild',
     ...(init.sureCapture ? { sureCapture: true } : {}),
+    ...(init.scanMisses ? { scanMisses: init.scanMisses } : {}),
     rule: init.rule ?? null,
     turn: 1,
     rounds: 0,
@@ -221,8 +241,14 @@ export function legalActions(state: BattleState, side: Side): Action[] {
   if (team.items.potionBig > 0 && fighter.hp < maxHp) actions.push({ type: 'potionBig' })
   if (team.items.tonic > 0 && fighter.ailment !== null) actions.push({ type: 'tonic' })
   if (state.kind === 'wild') {
-    if (state.captureBlock === null && team.items.capsule > 0) actions.push({ type: 'capsule' })
-    if (state.captureBlock === null && team.items.capsulePlus > 0) actions.push({ type: 'capsulePlus' })
+    if (state.captureBlock === null) {
+      if (team.items.pebble > 0 && activeOf(state.teams[other(side)]).hp > 1) actions.push({ type: 'pebble' })
+      if (team.items.cookie > 0 && (state.cookieTurns ?? 0) === 0 && (state.cookiesUsed ?? 0) < COOKIE_MAX_USES) {
+        actions.push({ type: 'cookie' })
+      }
+      if (team.items.capsule > 0) actions.push({ type: 'capsule' })
+      if (team.items.capsulePlus > 0) actions.push({ type: 'capsulePlus' })
+    }
     actions.push({ type: 'run' })
   }
   if (state.kind === 'trainer' && !team.ai) actions.push({ type: 'forfeit' })
@@ -429,6 +455,20 @@ function useCommand(turn: Turn, side: Side, action: Action) {
     const ailment = fighter.ailment!.kind
     fighter.ailment = null
     events.push({ type: 'cure', side, ailment })
+  } else if (action.type === 'pebble') {
+    // Ignores element, stats, shields, traits and gear, and always leaves at least 1 HP.
+    team.items.pebble -= 1
+    const target = other(side)
+    const foe = activeOf(state.teams[target])
+    const max = foe.maxHp ?? statsOf(foe.genome, foe.level).hp
+    const amount = Math.min(Math.max(0, foe.hp - 1), Math.max(1, Math.floor(max * PEBBLE_RATIO)))
+    foe.hp -= amount
+    events.push({ type: 'pebble', side: target, amount, hp: foe.hp })
+  } else if (action.type === 'cookie') {
+    team.items.cookie -= 1
+    state.cookieTurns = COOKIE_TURNS
+    state.cookiesUsed = (state.cookiesUsed ?? 0) + 1
+    events.push({ type: 'cookie', side: other(side), turns: COOKIE_TURNS })
   } else if (action.type === 'forfeit') {
     events.push({ type: 'forfeit', side })
     finish(state, other(side), 'forfeit')
@@ -437,8 +477,10 @@ function useCommand(turn: Turn, side: Side, action: Action) {
     finish(state, null, 'run')
   } else if (action.type === 'capsule' || action.type === 'capsulePlus') {
     team.items[action.type] -= 1
+    state.threwCapsule = true
     const wild = activeOf(state.teams[other(side)])
-    const bonus = action.type === 'capsulePlus' ? CAPSULE_PLUS_MULTIPLIER : 1
+    const eating = (state.cookieTurns ?? 0) > 0
+    const bonus = (action.type === 'capsulePlus' ? CAPSULE_PLUS_MULTIPLIER : 1) * (eating ? COOKIE_MULTIPLIER : 1)
     const chance = catchChance(wild.genome, wild.hp, statsOf(wild.genome, wild.level).hp, wild.ailment !== null, bonus)
     // The roll is drawn either way so the rest of the battle's randomness does not shift.
     const success = rng() < chance || state.sureCapture === true
@@ -481,6 +523,12 @@ function endOfRound(turn: Turn) {
     for (const member of team.members) {
       if (member === activeOf(team) || member.hp <= 0) continue
       for (const hooks of hooksOfFighter(member)) hooks.benchRoundEnd?.(member)
+    }
+  }
+  if ((state.cookieTurns ?? 0) > 0) {
+    state.cookieTurns = state.cookieTurns! - 1
+    if (state.cookieTurns === 0 && activeOf(state.teams[1]).hp > 0) {
+      events.push({ type: 'cookieEnd', side: 1, interrupted: false })
     }
   }
   if (state.rule) for (const side of [0, 1] as const) RULES[state.rule].roundEnd?.(turn, side)
@@ -549,12 +597,21 @@ export function resolve(
   const chosen = ([0, 1] as const).map((side) => ({ side, action: actions[side]! }))
   const commands = chosen.filter(({ action }) => action.type !== 'move')
   commands.sort((a, b) => Number(b.action.type === 'forfeit') - Number(a.action.type === 'forfeit'))
+  const fedCookie = commands.some(({ action }) => action.type === 'cookie')
   for (const { side, action } of commands) {
     if (!isOver(state)) useCommand(turn, side, action)
   }
 
+  // Any player move interrupts cookie eating before moves run so the wild foe can act this round.
+  if (!isOver(state) && (state.cookieTurns ?? 0) > 0 && actions[0]?.type === 'move') {
+    state.cookieTurns = 0
+    turn.events.push({ type: 'cookieEnd', side: 1, interrupted: true })
+  }
+  const eating = !isOver(state) && (state.cookieTurns ?? 0) > 0
+
   const movers = chosen.flatMap(({ side, action }) => {
     if (action.type !== 'move') return []
+    if (side === 1 && eating) return []
     const fighter = activeOf(state.teams[side])
     const speed = statsOf(fighter.genome, fighter.level).spd
     const boosted = hooksOfFighter(fighter).reduce((value, hooks) => hooks.speed?.(fighter, value) ?? value, speed)
@@ -569,6 +626,9 @@ export function resolve(
   }
   for (const mover of sorted) {
     if (!isOver(state)) useMove(turn, mover.side, mover.move)
+  }
+  if (eating && !fedCookie && !isOver(state) && activeOf(state.teams[1]).hp > 0) {
+    turn.events.push({ type: 'eating', side: 1 })
   }
 
   if (!isOver(state)) endOfRound(turn)

@@ -1,8 +1,26 @@
-import { GEARS, REGIONS, TRAITS, formatCardName, moveOf, type Action, type BattleEvent, type BattleView, type Element, type RegionId, type RuleId, type Side } from '@qrm/shared'
+import {
+  GEARS,
+  REGIONS,
+  SCAN_SURE_AFTER,
+  TRAITS,
+  damageOf,
+  formatCardName,
+  moveOf,
+  type Action,
+  type BattleEvent,
+  type BattleView,
+  type Element,
+  type Fighter,
+  type RegionId,
+  type RuleId,
+  type Side,
+} from '@qrm/shared'
 import { app, type BattleMessage } from '../app.ts'
+import { itemTexture } from '../art/items.ts'
 import { CLINIC_DOOR } from '../art/map.ts'
 import { sound } from '../audio.ts'
 import { errorText, getLanguage, t, trainerName } from '../i18n.ts'
+import { loadWorld, updateWorld } from '../progress.ts'
 import { BaseScene, SAFE } from '../ui/base.ts'
 import { showCloneResults } from '../ui/card-results.ts'
 import { showRaidResults } from '../ui/raid-results.ts'
@@ -10,7 +28,7 @@ import { say, toast } from '../ui/dialog.ts'
 import { burst, impact, popNumber, qrTexture } from '../ui/fx.ts'
 import { moveName } from '../ui/monster-info.ts'
 import { fadeIn, goTo, loading } from '../ui/screen.ts'
-import { COLORS, drawPanel, label, wait } from '../ui/widgets.ts'
+import { COLORS, drawPanel, label, squeeze, wait } from '../ui/widgets.ts'
 import { Actor, DROP, LAYOUTS, type ActorInfo } from './battle-actor.ts'
 import { arena } from './battle-arena.ts'
 import { BattleMenu } from './battle-menu.ts'
@@ -32,6 +50,10 @@ export class BattleScene extends BaseScene {
   private dots!: Phaser.GameObjects.Graphics
   private ruleBox: Phaser.GameObjects.Graphics | null = null
   private ruleText: Phaser.GameObjects.Text | null = null
+  private pityBox: Phaser.GameObjects.Graphics | null = null
+  private pityText: Phaser.GameObjects.Text | null = null
+  private cookieBox: Phaser.GameObjects.Graphics | null = null
+  private cookieText: Phaser.GameObjects.Text | null = null
   private roundBox: Phaser.GameObjects.Graphics | null = null
   private roundText: Phaser.GameObjects.Text | null = null
   private view: BattleView | null = null
@@ -55,6 +77,10 @@ export class BattleScene extends BaseScene {
     this.pvp = null
     this.ruleBox = null
     this.ruleText = null
+    this.pityBox = null
+    this.pityText = null
+    this.cookieBox = null
+    this.cookieText = null
     this.roundBox = null
     this.roundText = null
     this.offered = null
@@ -101,6 +127,13 @@ export class BattleScene extends BaseScene {
       this.ruleText = label(this, 95, SAFE.top + 172, '', { size: 14, align: 'center' }).setOrigin(0.5).setDepth(21)
       this.drawRule(view)
     }
+    if (view.kind === 'wild') {
+      this.pityBox = this.add.graphics().setDepth(20)
+      this.pityText = label(this, 95, SAFE.top + 154, '', { size: 14, align: 'center' }).setOrigin(0.5).setDepth(21).setVisible(false)
+      this.cookieBox = this.add.graphics().setDepth(20)
+      this.cookieText = label(this, 95, SAFE.top + 154, '', { size: 14, align: 'center' }).setOrigin(0.5).setDepth(21).setVisible(false)
+      this.drawWildBadges(view)
+    }
     if (view.kind === 'raid' && view.maxRounds !== undefined) {
       this.roundBox = this.add.graphics().setDepth(20)
       this.roundText = label(this, 301, SAFE.top + 86, '', { size: 14, align: 'center' }).setOrigin(0.5).setDepth(21)
@@ -142,6 +175,30 @@ export class BattleScene extends BaseScene {
             ? t('ruleBadgeNow', { rule })
             : t('ruleBadgeIn', { rule, n: view.ruleIn })
     this.ruleText.setText(caption)
+  }
+
+  private drawWildBadges(view: BattleView, cookieTurns = view.cookieTurns) {
+    if (!this.pityBox || !this.pityText || !this.cookieBox || !this.cookieText) return
+    this.pityBox.clear()
+    this.cookieBox.clear()
+    let nextY = SAFE.top + 140
+    const showPity = view.captureBlock === null && (view.sureCapture || (view.scanMisses ?? 0) > 0)
+    if (showPity) {
+      drawPanel(this.pityBox, 8, nextY, 174, 28, view.sureCapture ? COLORS.gold : COLORS.panel, COLORS.ink)
+      const text = view.sureCapture ? t('scanSureBadge') : t('scanMissBadge', { n: view.scanMisses!, max: SCAN_SURE_AFTER })
+      this.pityText.setPosition(95, nextY + 14).setText(text).setVisible(true)
+      squeeze(this.pityText, 162)
+      nextY += 32
+    } else {
+      this.pityText.setVisible(false)
+    }
+    if (cookieTurns > 0) {
+      drawPanel(this.cookieBox, 8, nextY, 174, 28, 0xffe4b0, COLORS.ink)
+      this.cookieText.setPosition(95, nextY + 14).setText(t('cookieBadge', { n: cookieTurns })).setVisible(true)
+      squeeze(this.cookieText, 162)
+    } else {
+      this.cookieText.setVisible(false)
+    }
   }
 
   private async pump(run: number) {
@@ -223,6 +280,10 @@ export class BattleScene extends BaseScene {
     if (you.hp <= 0) this.you.sprite.setVisible(false)
     if (view.foe.active.hp <= 0) this.foe.sprite.setVisible(false)
     if (view.rule) await this.narrate(t(`ruleIntro_${view.rule}`), 1100)
+    if (view.kind === 'wild' && view.captureBlock === null) {
+      if (view.sureCapture) await this.narrate(t('scanSureOpen'), 900)
+      else if ((view.scanMisses ?? 0) > 0) await this.narrate(t('scanMissOpen', { n: view.scanMisses!, max: SCAN_SURE_AFTER }), 850)
+    }
   }
 
   /** A player's name is shown as typed; a trainer's is looked up; a masked card owner is localized. */
@@ -244,6 +305,7 @@ export class BattleScene extends BaseScene {
     await settle(this.foe, { ...view.foe.active, raid: view.kind === 'raid' })
     this.drawDots(view)
     this.drawRule(view)
+    this.drawWildBadges(view)
     this.drawRound(view)
   }
 
@@ -271,7 +333,42 @@ export class BattleScene extends BaseScene {
     if (view.submitted || view.actions.length === 0) {
       this.message.setText(this.waitingText())
       this.menu.showWaiting(view)
-    } else this.menu.show(view)
+    } else {
+      const pebbleHint = this.takePebbleHint(view)
+      this.menu.show(view, 'root', { pebbleHint })
+    }
+  }
+
+  /** Shows a one-time hint when a wild capturable foe is healthy and a move could knock it out. */
+  private takePebbleHint(view: BattleView): boolean {
+    if (view.kind !== 'wild' || view.captureBlock !== null || view.phase !== 'choose') return false
+    if (view.you.items.pebble <= 0 || view.foe.active.hp <= 1) return false
+    if (view.foe.active.hp / view.foe.active.maxHp < 0.5) return false
+    const playerId = app.player?.id
+    if (!playerId || loadWorld(playerId).storiesSeen.includes('pebbleHint')) return false
+    const you = view.you.party[view.you.active]!
+    const foe: Fighter = {
+      id: 'foe',
+      genome: view.foe.active.genome,
+      level: view.foe.active.level,
+      hp: view.foe.active.hp,
+      energy: 0,
+      ailment: null,
+      buff: null,
+      trait: null,
+      uses: 0,
+      fresh: false,
+      charge: 0,
+      gear: null,
+      gearUses: 0,
+      moves: [],
+    }
+    const lethal = you.moves.some((move) => moveOf(move).power > 0 && damageOf(you, foe, move, false, 1) >= view.foe.active.hp)
+    if (!lethal) return false
+    updateWorld(playerId, (world) => {
+      if (!world.storiesSeen.includes('pebbleHint')) world.storiesSeen.push('pebbleHint')
+    })
+    return true
   }
 
   private waitingText() {
@@ -344,6 +441,22 @@ export class BattleScene extends BaseScene {
         burst(this, ...actor.centre, 'heal')
         sound.play('heal')
         return this.narrate(t('cured', { name, status: t(event.ailment) }))
+      case 'pebble':
+        return this.throwPebble(actor, event.amount, event.hp)
+      case 'cookie':
+        return this.feedCookie(actor, event.turns)
+      case 'eating':
+        return this.munchCookie(actor)
+      case 'cookieEnd':
+        if (this.view) this.drawWildBadges(this.view, 0)
+        if (event.interrupted) {
+          sound.play('blip')
+          await new Promise<void>((done) =>
+            this.tweens.add({ targets: actor.sprite, y: actor.sprite.y - 14, yoyo: true, duration: 110, ease: 'Quad.out', onComplete: () => done() }),
+          )
+          return this.narrate(t('cookieInterrupted', { name }), 650)
+        }
+        return this.narrate(t('cookieFinished', { name }), 550)
       case 'rule':
         if (event.rule === 'hearth') {
           burst(this, ...actor.centre, 'fire')
@@ -420,6 +533,80 @@ export class BattleScene extends BaseScene {
     drawPanel(box, 204, y, 148, 28, COLORS.gold, COLORS.ink)
     const text = label(this, 278, y + 14, name, { size: 14, align: 'center' }).setOrigin(0.5).setDepth(23)
     this.tweens.add({ targets: [box, text], alpha: 0, delay: 1100, duration: 250, onComplete: () => [box, text].forEach((part) => part.destroy()) })
+  }
+
+  private async throwPebble(actor: Actor, amount: number, hp: number) {
+    const [tx, ty] = actor.centre
+    this.message.setText(t('threwPebble', { name: actor.displayName }))
+    const stone = this.add.image(110, DROP.you + 380, itemTexture(this, 'pebble')).setScale(1.6).setDepth(25)
+    sound.play('pebble')
+    await new Promise<void>((done) =>
+      this.tweens.add({
+        targets: stone,
+        x: tx,
+        y: ty,
+        angle: 540,
+        duration: 280,
+        ease: 'Quad.out',
+        onComplete: () => done(),
+      }),
+    )
+    stone.destroy()
+    burst(this, tx, ty, 'none')
+    await impact(this, actor.sprite, false)
+    popNumber(this, tx, ty, String(amount), 0xe6e4f4)
+    actor.setHp(hp)
+    await wait(this, 360)
+  }
+
+  private async feedCookie(actor: Actor, turns: number) {
+    const [tx, ty] = actor.centre
+    this.message.setText(t('fedCookie', { name: actor.displayName }))
+    const treat = this.add.image(110, DROP.you + 380, itemTexture(this, 'cookie')).setScale(1.8).setDepth(25)
+    sound.play('cookie')
+    await new Promise<void>((done) =>
+      this.tweens.add({
+        targets: treat,
+        x: tx - 14,
+        y: ty + 20,
+        angle: 360,
+        duration: 320,
+        ease: 'Quad.out',
+        onComplete: () => done(),
+      }),
+    )
+    if (this.view) this.drawWildBadges(this.view, turns)
+    await new Promise<void>((done) =>
+      this.tweens.add({
+        targets: actor.sprite,
+        y: actor.sprite.y + 10,
+        yoyo: true,
+        repeat: 1,
+        duration: 120,
+        ease: 'Sine.inOut',
+        onComplete: () => done(),
+      }),
+    )
+    burst(this, tx, ty + 14, 'none', 26)
+    treat.destroy()
+    await wait(this, 320)
+  }
+
+  private async munchCookie(actor: Actor) {
+    this.message.setText(t('foeEating', { name: actor.displayName }))
+    sound.play('blip')
+    await new Promise<void>((done) =>
+      this.tweens.add({
+        targets: actor.sprite,
+        y: actor.sprite.y + 8,
+        yoyo: true,
+        repeat: 1,
+        duration: 130,
+        ease: 'Sine.inOut',
+        onComplete: () => done(),
+      }),
+    )
+    await wait(this, 260)
   }
 
   /** The seal frame flies over, closes round the target and shakes before the verdict. */

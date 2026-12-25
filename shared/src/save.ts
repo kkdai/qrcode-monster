@@ -52,18 +52,22 @@ export const MAX_PARTY = 3
 export const DAILY_NEW_SCANS = 30
 export const DAILY_PVP_REWARDS = 10
 export const PVP_LEVEL = 25
+/** After this many battles on the same scanned QR with at least one thrown capsule and no capture, the next capsule cannot fail. */
+export const SCAN_SURE_AFTER = 3
 export const ITEM_PRICES = {
   potion: 50,
   potionBig: 150,
   tonic: 60,
+  pebble: 20,
+  cookie: 120,
   capsule: 80,
   capsulePlus: 220,
 } as const
 export type ItemId = keyof typeof ITEM_PRICES
-export const ITEM_IDS = ['potion', 'potionBig', 'tonic', 'capsule', 'capsulePlus'] as const satisfies readonly ItemId[]
+export const ITEM_IDS = ['potion', 'potionBig', 'tonic', 'pebble', 'cookie', 'capsule', 'capsulePlus'] as const satisfies readonly ItemId[]
 
 export function emptyItems(): Record<ItemId, number> {
-  return { potion: 0, potionBig: 0, tonic: 0, capsule: 0, capsulePlus: 0 }
+  return { potion: 0, potionBig: 0, tonic: 0, pebble: 0, cookie: 0, capsule: 0, capsulePlus: 0 }
 }
 
 /** Big potion and enhanced seal frame unlock in the shop after earning the first region mark. */
@@ -114,7 +118,7 @@ export interface PlayerSave {
   party: string[]
   presets: PartyPreset[]
   monsters: Record<string, MonsterSave>
-  scans: Record<Genome, { caught: boolean; lastDay: string }>
+  scans: Record<Genome, { caught: boolean; lastDay: string; misses?: number }>
   families: Record<FamilyKey, Stage>
   dexClaimed: number
   quests: QuestsSave
@@ -227,8 +231,22 @@ export function upgradeSave(raw: unknown): PlayerSave {
     potion: nonNegInt(rawItems.potion),
     potionBig: nonNegInt(rawItems.potionBig),
     tonic: nonNegInt(rawItems.tonic),
+    // Existing saves that predate pebbles receive 5 once; present values (including 0) are preserved.
+    pebble: rawItems.pebble === undefined ? 5 : nonNegInt(rawItems.pebble),
+    cookie: nonNegInt(rawItems.cookie),
     capsule: nonNegInt(rawItems.capsule),
     capsulePlus: nonNegInt(rawItems.capsulePlus),
+  }
+
+  if (copy.scans && typeof copy.scans === 'object' && !Array.isArray(copy.scans)) {
+    for (const scan of Object.values(copy.scans)) {
+      if (!scan || typeof scan !== 'object') continue
+      const record = scan as unknown as Record<string, unknown>
+      if (record.misses === undefined) continue
+      const misses = nonNegInt(record.misses)
+      if (misses > 0) record.misses = misses
+      else delete record.misses
+    }
   }
 
   const rawShards = (copy.shards ?? {}) as Partial<Record<Element, unknown>>

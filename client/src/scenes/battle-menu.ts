@@ -1,9 +1,21 @@
-import { effectiveness, monsterName, moveOf, speciesOf, statsOf, type Action, type BattleView, type MoveId } from '@qrm/shared'
+import {
+  COOKIE_MAX_USES,
+  effectiveness,
+  monsterName,
+  moveOf,
+  speciesOf,
+  statsOf,
+  type Action,
+  type BattleView,
+  type ItemId,
+  type MoveId,
+} from '@qrm/shared'
+import { sound } from '../audio.ts'
 import { getLanguage, t } from '../i18n.ts'
 import type { BaseScene } from '../ui/base.ts'
 import { DROP } from './battle-actor.ts'
 import { ELEMENT_COLORS, moveName } from '../ui/monster-info.ts'
-import { COLORS, button, label, type Button } from '../ui/widgets.ts'
+import { COLORS, button, label, panel, squeeze, type Button } from '../ui/widgets.ts'
 
 export type MenuPage = 'root' | 'moves' | 'bag' | 'swap' | 'forfeit'
 
@@ -16,6 +28,34 @@ const SLOTS = [
   [184, DY + 576],
 ] as const
 
+const BAG_ITEMS: readonly ItemId[] = ['potion', 'potionBig', 'tonic', 'pebble', 'cookie', 'capsule', 'capsulePlus']
+
+function itemDisabledReason(view: BattleView, item: ItemId): string {
+  if (item === 'pebble' || item === 'cookie' || item === 'capsule' || item === 'capsulePlus') {
+    if (view.captureBlock === 'already_caught') return t('bagBlockCaught')
+    if (view.captureBlock === 'storage_full') return t('bagBlockFull')
+    if (view.captureBlock) return t('bagBlockNotWild')
+    if (item === 'pebble' && view.foe.active.hp <= 1) return t('pebbleFoeLow')
+    if (item === 'cookie' && view.cookieTurns > 0) return t('cookieEatingNow')
+    if (item === 'cookie' && view.cookiesUsed >= COOKIE_MAX_USES) return t('cookieLimitHit')
+    if (view.you.items[item] <= 0) return t('bagOutOfItem')
+    return t('bagBlockNotWild')
+  }
+  if (view.you.items[item] <= 0) return t('bagOutOfItem')
+  if (item === 'tonic') return t('bagNoAilment')
+  return t('bagFullHp')
+}
+
+function bagPrompt(view: BattleView): string | null {
+  if (view.captureBlock === 'already_caught') return t('bagBlockCaught')
+  if (view.captureBlock === 'storage_full') return t('bagBlockFull')
+  if (view.captureBlock) return t('bagBlockNotWild')
+  if (view.cookieTurns > 0) return t('cookieEatingNow')
+  if (view.cookiesUsed >= COOKIE_MAX_USES && view.you.items.cookie > 0) return t('cookieLimitHit')
+  if (view.foe.active.hp <= 1 && view.you.items.pebble > 0) return t('pebbleFoeLow')
+  return null
+}
+
 /** The command area under the message box. Rebuilt for each page from the server's legal actions. */
 export class BattleMenu {
   private readonly scene: BaseScene
@@ -23,6 +63,7 @@ export class BattleMenu {
   private readonly prompt: (text: string) => void
   private view: BattleView | null = null
   private parts: Array<{ destroy(): void }> = []
+  private hintParts: Array<{ destroy(): void }> = []
 
   constructor(scene: BaseScene, send: (action: Action) => void, prompt: (text: string) => void) {
     this.scene = scene
@@ -32,9 +73,14 @@ export class BattleMenu {
 
   clear() {
     for (const part of this.parts.splice(0)) part.destroy()
+    this.clearHint()
   }
 
-  show(view: BattleView, page: MenuPage = 'root') {
+  private clearHint() {
+    for (const part of this.hintParts.splice(0)) part.destroy()
+  }
+
+  show(view: BattleView, page: MenuPage = 'root', options: { pebbleHint?: boolean } = {}) {
     this.clear()
     this.view = view
     const you = view.you.party[view.you.active]!
@@ -48,7 +94,7 @@ export class BattleMenu {
     else if (page === 'bag') this.bagPage(view)
     else if (page === 'swap') this.swapPage(view, true)
     else if (page === 'forfeit') this.forfeitPage(() => this.show(view))
-    else this.rootPage(view)
+    else this.rootPage(view, Boolean(options.pebbleHint))
   }
 
   /** Nothing left to choose this turn, though a PvP player may still give up. */
@@ -87,8 +133,27 @@ export class BattleMenu {
     this.parts.push(g, label(this.scene, 186, DY + 424, '⚡', { size: 12, color: 0xffe45c }))
   }
 
-  private rootPage(view: BattleView) {
+  private rootPage(view: BattleView, showPebbleHint: boolean) {
     this.energy(view)
+    if (showPebbleHint) {
+      const box = panel(this.scene, 8, DY + 450, 344, 56, 0xfff3c8)
+      const text = label(this.scene, 18, DY + 458, t('pebbleHint'), { size: 14, wrap: 244 })
+      if (text.height > 42) squeeze(text, 244, 40)
+      const skip = button(this.scene, {
+        id: 'skip',
+        x: 274,
+        y: DY + 454,
+        w: 72,
+        h: 48,
+        size: 14,
+        fill: COLORS.panel,
+        text: t('storySkip'),
+        sfx: 'cancel',
+        onPress: () => this.clearHint(),
+      })
+      if (skip.label) squeeze(skip.label, 62, 38)
+      this.hintParts.push(box, text, skip)
+    }
     const can = (type: Action['type']) => view.actions.some((action) => action.type === type)
     const entries = [
       { id: 'fight', text: t('fight'), fill: 0xffd8c8, enabled: can('move'), go: () => this.show(view, 'moves') },
@@ -134,50 +199,52 @@ export class BattleMenu {
 
   private bagPage(view: BattleView) {
     const can = (type: Action['type']) => view.actions.some((action) => action.type === type)
-    const why =
-      view.captureBlock === 'already_caught'
-        ? t('capsuleCaught')
-        : view.captureBlock === 'storage_full'
-          ? t('capsuleFull')
-          : view.captureBlock
-            ? t('capsuleNotWild')
-            : ''
+    const why = bagPrompt(view)
     if (why) this.prompt(why)
-    const rows = [
-      { id: 'potion' as const, x: 8, y: DY + 454 },
-      { id: 'potionBig' as const, x: 184, y: DY + 454 },
-      { id: 'tonic' as const, x: 8, y: DY + 512 },
-      { id: 'capsule' as const, x: 184, y: DY + 512 },
-      { id: 'capsulePlus' as const, x: 8, y: DY + 570 },
-    ]
-    for (const item of rows) {
-      this.add(
+    BAG_ITEMS.forEach((item, index) => {
+      const x = index % 2 === 0 ? 8 : 184
+      const y = DY + 434 + Math.floor(index / 2) * 51
+      const enabled = can(item)
+      const made = this.add(
         button(this.scene, {
-          id: item.id,
-          x: item.x,
-          y: item.y,
+          id: item,
+          x,
+          y,
           w: 168,
-          h: 52,
+          h: 48,
           size: 14,
-          text: `${t(item.id)} ×${view.you.items[item.id]}`,
-          enabled: can(item.id),
-          onPress: () => this.send({ type: item.id }),
+          text: `${t(item)} ×${view.you.items[item]}`,
+          enabled,
+          onPress: () => this.send({ type: item }),
         }),
       )
-    }
-    this.add(
+      if (made.label) squeeze(made.label, 156, 40)
+      if (!enabled) {
+        // Passive tap zone so clicking a greyed-out item explains why it cannot be used without exposing it as an active target.
+        const reason = itemDisabledReason(view, item)
+        const zone = this.scene.add.zone(x + 84, y + 24, 168, 48).setInteractive({ useHandCursor: true })
+        zone.on('pointerup', () => {
+          sound.unlock()
+          sound.play('cancel')
+          this.prompt(reason)
+        })
+        this.parts.push(zone)
+      }
+    })
+    const back = this.add(
       button(this.scene, {
         id: 'back',
         x: 184,
-        y: DY + 570,
+        y: DY + 434 + 3 * 51,
         w: 168,
-        h: 52,
+        h: 48,
         size: 14,
         text: t('back'),
         sfx: 'cancel',
         onPress: () => this.show(this.view!),
       }),
     )
+    if (back.label) squeeze(back.label, 156, 40)
   }
 
   private swapPage(view: BattleView, cancellable: boolean) {
