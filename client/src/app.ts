@@ -120,6 +120,8 @@ class App {
   private link: Link | null = null
   /** Set while a battle is being requested or played. */
   inBattle = false
+  /** Active battle rule group, used to describe disconnect consequences accurately. */
+  battleMode: 'pve' | 'pvp' | 'clone' | 'raid' | null = null
   /** Region of the active battle, used to theme the battle arena background. */
   battleRegion: RegionId | null = null
   private pendingStart: { done: () => void; fail: (code: ErrorCode | 'network') => void } | null = null
@@ -300,6 +302,7 @@ class App {
       this.token = token
       this.player = player
       this.inBattle = false
+      this.battleMode = null
       this.battle.clear()
       this.lobby = { waiting: null, offered: false }
       this.linkState = 'online'
@@ -526,6 +529,7 @@ class App {
   startBattle(source: BattleSource): Promise<void> {
     if (this.inBattle) return Promise.reject(new ApiError('busy'))
     this.battleRegion = source.type === 'grass' ? (source.region ?? null) : source.type === 'trainer' ? TRAINERS[source.id].region : null
+    this.battleMode = source.type === 'card' || source.type === 'friend' ? 'clone' : source.type === 'raid' ? 'raid' : 'pve'
     this.battle.clear()
     return new Promise((done, fail) => {
       this.pendingStart = {
@@ -536,6 +540,7 @@ class App {
         fail: (code) => {
           this.pendingStart = null
           this.inBattle = false
+          this.battleMode = null
           fail(new ApiError(code))
         },
       }
@@ -568,6 +573,7 @@ class App {
           if (this.pendingStart) this.pendingStart.fail('network')
           else {
             this.inBattle = false
+            this.battleMode = null
             this.battle.push({ type: 'abort', notice: 'battleLost' })
           }
         }
@@ -575,6 +581,7 @@ class App {
       case 'battle.state':
       case 'battle.turn':
         if (!this.inBattle) this.enterBattle()
+        this.battleMode = message.view.kind === 'pvp' ? (message.view.clone ? 'clone' : 'pvp') : message.view.kind === 'raid' ? 'raid' : 'pve'
         this.battle.push({ ...message, at: performance.now() })
         this.pendingStart?.done()
         return
@@ -586,6 +593,7 @@ class App {
           return
         }
         this.inBattle = false
+        this.battleMode = null
         this.battle.push(message)
         return
       case 'pvp.waiting':
@@ -629,6 +637,7 @@ class App {
         // The server closes the room when saving fails, so no battle.end will ever follow.
         if (message.code === 'server_error' || message.code === 'not_in_battle') {
           this.inBattle = false
+          this.battleMode = null
           this.battle.push({ type: 'abort', notice: message.code === 'server_error' ? 'saveFailed' : 'battleLost' })
         } else this.battle.push({ type: 'rejected', code: message.code })
         return
