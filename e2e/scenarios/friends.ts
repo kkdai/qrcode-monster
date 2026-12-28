@@ -46,7 +46,7 @@ await scenario(
           'qrm.world',
           JSON.stringify({
             [id!]: {
-              storiesSeen: ['traitsIntro', 'gearIntro', 'townIntro', 'ending'],
+              storiesSeen: ['traitsIntro', 'gearIntro', 'buddyIntro', 'townIntro', 'ending'],
               marksShown: ['market', 'harbor', 'arcade', 'mountain'],
               visited: ['town'],
             },
@@ -282,6 +282,7 @@ await scenario(
         await b.game.waitScene('title')
         await b.game.tap('start')
         await b.game.waitScene('town')
+        await b.game.advance('menu')
         await b.game.tap('menu')
         await b.game.waitScene('menu')
         await b.game.tap('friends')

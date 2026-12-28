@@ -1,4 +1,4 @@
-import { MARK_REGIONS, type RegionId } from '@qrm/shared'
+import { MARK_REGIONS, type HeartLevel, type RegionId } from '@qrm/shared'
 import { MAPS, VINE_ARRANGEMENTS, type MapId, type Mechanisms } from './art/map.ts'
 
 const WORLD_KEY = 'qrm.world'
@@ -7,6 +7,8 @@ export interface WorldProgress extends Mechanisms {
   visited: MapId[]
   storiesSeen: string[]
   marksShown: RegionId[]
+  /** Highest heart level whose unlock celebration has already been shown per monster (absent = 1). */
+  heartsSeen: Record<string, HeartLevel>
 }
 
 const DEFAULT_WORLD = (): WorldProgress => ({
@@ -17,6 +19,7 @@ const DEFAULT_WORLD = (): WorldProgress => ({
   mountainVines: 0,
   storiesSeen: [],
   marksShown: [],
+  heartsSeen: {},
 })
 
 function loadAll(): Record<string, Partial<WorldProgress>> {
@@ -41,7 +44,17 @@ export function loadWorld(playerId: string | undefined): WorldProgress {
     mountainVines: Number.isInteger(saved.mountainVines) ? Math.abs(saved.mountainVines!) % VINE_ARRANGEMENTS : 0,
     storiesSeen: Array.isArray(saved.storiesSeen) ? saved.storiesSeen.filter((s): s is string => typeof s === 'string') : [],
     marksShown: Array.isArray(saved.marksShown) ? saved.marksShown.filter((id): id is RegionId => MARK_REGIONS.includes(id)) : [],
+    heartsSeen: parseHeartsSeen(saved.heartsSeen),
   }
+}
+
+function parseHeartsSeen(raw: unknown): Record<string, HeartLevel> {
+  const out: Record<string, HeartLevel> = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const [id, level] of Object.entries(raw as Record<string, unknown>)) {
+    if (level === 1 || level === 2 || level === 3 || level === 4 || level === 5) out[id] = level
+  }
+  return out
 }
 
 export function saveWorld(playerId: string | undefined, progress: WorldProgress) {

@@ -10,6 +10,7 @@ import {
   QUEST_COUNT,
   STARTERS,
   STARTER_LEVEL,
+  applyMonsterBond,
   applyQuestProgress,
   dayOf,
   emptyCardSave,
@@ -64,6 +65,7 @@ export function newPlayer(init: {
     shards: emptyShards(),
     gear: {},
     party: [init.monsterId],
+    buddy: init.monsterId,
     presets: emptyPresets(),
     monsters: {
       [init.monsterId]: {
@@ -171,6 +173,27 @@ export function setLocked(player: PlayerSave, id: string, locked: boolean) {
   const monster = ownedMonster(player, id)
   if (locked) monster.locked = true
   else delete monster.locked
+}
+
+export function setBuddy(player: PlayerSave, id: string | null) {
+  if (id === null) {
+    player.buddy = null
+    return
+  }
+  ownedMonster(player, id)
+  player.buddy = id
+}
+
+export function setOrigin(player: PlayerSave, id: string, origin: string | null) {
+  const monster = ownedMonster(player, id)
+  if (origin) monster.origin = origin
+  else delete monster.origin
+}
+
+export function bondWithBuddy(player: PlayerSave, id: string, kind: 'pet' | 'snack', now: number) {
+  const monster = ownedMonster(player, id)
+  if (player.buddy !== id) throw new GameError('bad_request')
+  return applyMonsterBond(monster, kind, now)
 }
 
 /** Releases one or more monsters atomically and grants their element shards. Dex history stays untouched. */

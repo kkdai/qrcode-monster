@@ -33,6 +33,7 @@ import { GameError } from './errors.ts'
 import { Events } from './events.ts'
 import {
   applyPreset,
+  bondWithBuddy,
   buy,
   chooseMoves,
   claimDexMilestones,
@@ -47,7 +48,9 @@ import {
   rename,
   renamePreset,
   savePreset,
+  setBuddy,
   setLocked,
+  setOrigin,
   setParty,
 } from './game.ts'
 import type { Hub } from './hub.ts'
@@ -59,6 +62,8 @@ import { noopStats, type Stats } from './stats.ts'
 import type { Store } from './store/types.ts'
 import {
   parseBatchRelease,
+  parseBondAction,
+  parseBuddy,
   parseCardPause,
   parseCardReport,
   parseCraft,
@@ -72,6 +77,7 @@ import {
   parseLock,
   parseMoves,
   parseNickname,
+  parseOrigin,
   parseParty,
   parsePresetName,
   parsePresetSave,
@@ -246,8 +252,21 @@ export function createHttp(
   app.post('/api/party', async (req, res) => {
     res.json(await townAction(req, (draft) => setParty(draft, parseParty(req.body))))
   })
+  app.post('/api/buddy', async (req, res) => {
+    res.json(await townAction(req, (draft) => setBuddy(draft, parseBuddy(req.body))))
+  })
   app.post('/api/monsters/:id/nickname', async (req, res) => {
     res.json(await townAction(req, (draft) => rename(draft, req.params.id, parseNickname(req.body))))
+  })
+  app.post('/api/monsters/:id/origin', async (req, res) => {
+    res.json(await townAction(req, (draft) => setOrigin(draft, req.params.id, parseOrigin(req.body))))
+  })
+  app.post('/api/monsters/:id/bond', async (req, res) => {
+    res.json(
+      await townAction(req, (draft) => {
+        bondWithBuddy(draft, req.params.id, parseBondAction(req.body), config.now())
+      }),
+    )
   })
   app.post('/api/monsters/:id/lock', async (req, res) => {
     res.json(await townAction(req, (draft) => setLocked(draft, req.params.id, parseLock(req.body))))

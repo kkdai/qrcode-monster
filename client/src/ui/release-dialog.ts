@@ -22,6 +22,7 @@ import { button, label, panel } from './widgets.ts'
 export interface BlockedSummary {
   locked: number
   party: number
+  buddy: number
   preset: number
 }
 
@@ -41,6 +42,7 @@ function formatBlockedSummary(summary: BlockedSummary): string | null {
   const parts: string[] = []
   if (summary.locked > 0) parts.push(t('releaseBatchLockedCount', { n: summary.locked }))
   if (summary.party > 0) parts.push(t('releaseBatchPartyCount', { n: summary.party }))
+  if (summary.buddy > 0) parts.push(t('releaseBatchBuddyCount', { n: summary.buddy }))
   if (summary.preset > 0) parts.push(t('releaseBatchPresetCount', { n: summary.preset }))
   if (parts.length === 0) return null
   return t('releaseBatchNote', { list: parts.join(t('listComma')) })

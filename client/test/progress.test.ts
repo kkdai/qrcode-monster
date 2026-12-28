@@ -11,5 +11,16 @@ describe('local world progress', () => {
     const world = loadWorld('p1')
     expect(world.visited).toEqual(['town', 'harbor'])
     expect(world.marksShown).toEqual(['market'])
+    expect(world.heartsSeen).toEqual({})
+  })
+
+  it('sanitizes heartsSeen to valid heart levels 1..5', () => {
+    stored({
+      p1: {
+        heartsSeen: { m1: 3, m2: 5, badLow: 0, badHigh: 6, badFloat: 2.5, badStr: '4', badNull: null },
+      },
+    })
+    const world = loadWorld('p1')
+    expect(world.heartsSeen).toEqual({ m1: 3, m2: 5 })
   })
 })

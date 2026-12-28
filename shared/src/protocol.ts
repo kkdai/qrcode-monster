@@ -244,6 +244,7 @@ export type ErrorCode =
   | 'last_monster'
   | 'monster_locked'
   | 'in_party'
+  | 'is_buddy'
   | 'in_preset'
   | 'preset_empty'
   | 'card_unavailable'

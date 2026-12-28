@@ -59,6 +59,16 @@ export async function newPlayer(game: Game, name: string, starter: 'fire' | 'wat
   await game.tap('ok')
   await game.tap(`starter-${starter}`)
   await game.tap('yes')
+  await game.until('left intro', async () => !(await game.scene()).includes('intro') || (await game.ids()).includes('make-backup'))
+  if ((await game.scene()).split(',').includes('town')) {
+    const first = await game.until('town ready or buddyIntro', async () => {
+      const ids = await game.ids()
+      if (ids.includes('scan') || ids.includes('make-backup')) return 'ready'
+      if (ids.length === 1 && ids[0] === 'next') return 'intro'
+      return null
+    })
+    if (first === 'intro') await game.advance('scan')
+  }
 }
 
 /** Walks to the tower's doorman and talks, which opens the lobby. */
@@ -119,9 +129,9 @@ export async function adventurer({ dataDir, open }: Scenario) {
           return id
         })
       })
-      // A seeded save has had the traits explanation, or it would stand in front of everything.
+      // A seeded save has had the one-off explanations, or they would stand in front of everything.
       const world = { storiesSeen: [] as string[], ...from.world }
-      world.storiesSeen = [...world.storiesSeen, 'traitsIntro', 'gearIntro']
+      world.storiesSeen = [...world.storiesSeen, 'traitsIntro', 'gearIntro', 'buddyIntro']
       await page.evaluate(([player, seeded]) => localStorage.setItem('qrm.world', JSON.stringify({ [player!]: JSON.parse(seeded!) })), [id, JSON.stringify(world)])
       await restart(from.position)
       await game.waitFor('scan')

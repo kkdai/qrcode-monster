@@ -67,7 +67,7 @@ v1 的 React client 與 JS server 全部移除，不保留相容層，也不搬�
 
 ```ts
 type Genome = string            // 64 個小寫 hex；活動怪獸（只由伺服器發出）後面多固定的 `g3`
-interface MonsterSave { id: string; genome: Genome; level: number; exp: number; hp: number; nickname?: string; locked?: boolean; caughtAt: number; gear?: GearId; moves?: MoveId[] }
+interface MonsterSave { id: string; genome: Genome; level: number; exp: number; hp: number; nickname?: string; locked?: boolean; caughtAt: number; gear?: GearId; moves?: MoveId[]; origin?: string; bond?: MonsterBond; memories?: Memory[] }
 interface PartyPreset { name: string; ids: string[] }
 interface PlayerSave {
   id: string; tokenHash: string; backupHash?: string; name: string; coins: number
@@ -75,6 +75,7 @@ interface PlayerSave {
   shards: Record<Element, number>         // 放生獲得的各屬性像素碎片，用來製作裝備
   gear: Partial<Record<GearId, number>>   // 背包裡沒人穿的裝備
   party: string[]                         // 1 到 3 隻，首位先上場
+  buddy: string | null                    // 小鎮同行夥伴 ID，null 表示先休息
   presets: PartyPreset[]                  // 3 組可命名的隊伍組合
   monsters: Record<string, MonsterSave>   // 上限 120
   scans: Record<Genome, { caught: boolean; lastDay: string; misses?: number }>
@@ -268,7 +269,14 @@ Lv.20 覺醒，由 `genome` 第 31 byte（其他推導都沒用到）`% 12` 決�
 
 - **每日委託**：每天依玩家 ID 與台北日期決定 3 個不重複委託（掃描新 QR 2 次、收服 1 隻、贏 3 場、打贏訓練家 1 場、升級 1 次／滿級勝場亦算、剋制屬性招式命中 5 次）。進度於戰鬥結算（含 PvP 勝場與剋制命中）同一次 `store.update` 更新，台北午夜重置。完成每項自動給 60 金幣，三項全完成再給 150 金幣與 2 封印框，結果放進 `Rewards`。
 - **家族圖鑑**：記錄收服過的 64 個家族與最高進化階段（`families`）；里程碑為 8／16／32／48／64 個家族，依序給予 200+2／400+4／800+6／1200+8／2000+10（金幣+封印框）與稱號（由收集數推導，不存檔），透過 `POST /api/dex/claim` 一次領取。
-- **存檔升級**：FileStore 與 FirestoreStore 讀取存檔時皆經由純函式 `upgradeSave` 補齊舊存檔缺少的欄位（含 `shards`、`presets`、`gear`、`card`、`friends`，以及 `MonsterSave` 的 `locked`、`gear`、`moves` 壞值修正）。
+- **存檔升級**：FileStore 與 FirestoreStore 讀取存檔時皆經由純函式 `upgradeSave` 補齊舊存檔缺少的欄位（含 `buddy`、`shards`、`presets`、`gear`、`card`、`friends`，以及 `MonsterSave` 的 `locked`、`gear`、`moves`、`origin`、`bond`、`memories` 壞值修正；不替舊怪獸編造回憶）。
+- **夥伴與回憶**（`shared/src/bond.ts`）：
+  - `PlayerSave.buddy`（新玩家為初始怪獸；舊檔缺欄預設 `party[0]`，顯式 `null` 保持 `null`，指向不存在怪獸則退回 `party[0]`）。`MonsterSave` 新增私人來歷 `origin`（trim 後 1–20 code points、不含控制字元，僅透過 `publicPlayer` 回給本人，不進 `BattleState`、`BattleView`、名片、好友、巨獸、檢舉、log 或統計）、親密度 `bond`（`points` 封頂 150，台北日期計數 `pets`/`snack`/`wins`）與 `memories`（`evolved`、`guardian`、`maxed`、`heart`，依鍵去重）。
+  - 愛心門檻：0→1、10→2、30→3、70→4、150→5。每隻怪獸每天（台北日期）：摸摸 +1（上限 3 次）、點心 +3（上限 1 次）、PvE 勝場存活隊員 +1（上限 4 次，收服與全滅不計）；達上限仍成功但不加點。PvP、名片戰、巨獸不加點。沒上線不扣點，親密度不影響戰鬥、經驗、金幣或捕捉率。
+  - 個性 `personalityOf(genome)`（6 種：`cuddly`/`shy`/`lively`/`foodie`/`proud`/`sleepy`）取自未使用之 genome byte 28，不影響既有怪獸之種族／屬性／外觀／特性。
+  - `releaseBlockOf` 新增 `'is_buddy'`（順位在 `in_party` 之後、`in_preset` 之前），放生單隻與批次皆阻擋；倉庫「未鎖定」篩選維持不變。
+  - 小鎮同行跟隨主角剛離開的那格，只有動作和裝飾、不佔格不影響碰撞（讀檔或換地圖時站主角背後，不可走則與主角同格畫在後方，第一步後自然分開）；前面沒有別的東西時按 A 或直接點夥伴（≥44px，不搶 HUD／方向鍵）可開選單（摸摸／餵點心／回憶簿／取消）；2–5 顆心依序解鎖進場打招呼、頭上蝴蝶結、偶爾原地轉圈、花冠與走路小星星（已播過的愛心升級存在本機 world progress `heartsSeen`，戰鬥升級回小鎮與摸摸／點心走同一演出且不重播）。初次進小鎮（有夥伴時）依「每次只說一件事」顯示一次性 `buddyIntro`。
+  - 怪獸詳細頁將命名格改為「名字與回憶」（取名字／回憶簿／一起走或先休息）；回憶簿保留由舊到新分頁並預設開啟最後一頁（最新）；收服後分享詢問新增可略過的「寫下在哪裡遇到牠」（不帶入 QR 原文）；分享視窗在有 `origin` 時提供每次預設關閉的「放上來歷」開關（須通過 `isPublicNameAllowed`，切換當下立即移除舊預覽與儲存按鈕）。
 - **鎖定、像素碎片與隊伍組合**：怪獸可切換鎖定（`MonsterSave.locked`）；鎖定、在隊伍中或任何已儲存組合中的怪獸不可放生（伺服器回 `monster_locked`／`in_party`／`in_preset`／`last_monster`）。放生在同一次 `store.update` 內依稀有度（common 1／rare 3／epic 8／legendary 20）與每 10 級 +1 發放對應屬性碎片（重送不重複給），圖鑑紀錄不變；史詩與傳說放生需二次確認；支援最多 20 隻原子批次放生；碎片用於製作裝備。提供 3 組可命名、儲存、清空與一鍵套用的隊伍組合，套用時自動略過不存在成員（全遺失回 `preset_empty`），戰鬥中禁止切換，PvP 使用目前隊伍。
 - **訓練家名片與分身挑戰**：每位玩家可產生 144-bit 隨機公開名片編號 `cardId`（獨立集合 `cards/{cardId} -> playerId`，與玩家 ID／token／備份碼無關），可換發新卡（舊卡立即失效）與暫停被挑戰。名片 QR 為 `<網址>/#card=<cardId>`：外部相機開啟時老玩家直達名片頁、新玩家完成新手流程後顯示；遊戲內掃描本站名片進入名片頁（不變怪獸、不扣掃描次數），他站同格式仍照一般 QR 處理。名片圖（1080×1350 PNG）與公開頁會顯示過濾後的名稱（三語言資料表，不符於觀看者介面與戰鬥中依語言顯示「訓練家＋四碼」不強制改名）、稱號、圖鑑數與隊伍怪獸（為繪製外觀會傳送怪獸編碼，公開前說明他人能看到並可能藉此遇到同一隻；不公開玩家 ID、金幣或其他存檔）。分身挑戰複製守方隊伍以 PvP 規則（Lv.25、滿血、無道具裝備與第五招、特性有效）由 AI 應戰，不影響守方進行中戰鬥或存檔（僅更新防守紀錄與獎勵），不能挑戰自己；主動認輸或斷線攻方得 0 金幣且不增委託進度，平手／認輸／斷線皆計守方守住；攻守獎勵有每日上限（同對玩家每日限前 3 場計獎，守方上限 150 金幣、攻方上限 10 場），未讀防守通知（`unseen*`）跨日保留直到看過並扣除已顯示數量。支援固定原因檢舉（存 `reports` 集合，不收自由文字，唯讀 `npm run -s reports` 列出時間／原因／目前公開名稱／次數且不印檢舉人）與雙向封鎖（可確認後「解除全部封鎖」，不洩漏封鎖名單）；查無／失效／暫停／封鎖統一回 `card_unavailable` 並各自限速。備份還原保留名片所有權。
 - **好友、即時邀請與對戰表情貼**：須在對方名片頁明確按下「加為好友」（單純瀏覽不自動登記），單向顯示「待對方掃你」且不打擾對方，雙方都按過才成為好友；上限 100，內部以玩家 ID 關聯，對方換發名片後關係仍在，客戶端僅拿到不透明 handle，不外洩玩家 ID、上線時間或邀請開關。好友頁（`GET /api/friends` 依分頁與頁碼只讀取該頁存檔並限速）顯示公開名片內容，可挑戰分身（`source.type='friend'`）、建立即時對戰房並送出邀請、或移除好友（若遠端移除失敗，再次加好友會自動降回 pending 重走流程）；封鎖會同時移除雙向好友。即時邀請於對方上線且位於小鎮時顯示一次（可接受或略過），對方離線／忙碌／關閉邀請統一回 `invite_unavailable`；60 秒無回應或略過後皆於逾時取消等待並通知邀請方「對方沒有回應」（不通知被拒絕），具備發送頻率限制且可關閉接收邀請。即時 PvP 支援 8 個固定原創像素表情貼（`battle.emote` 僅收固定編號 0–7、不做文字聊天），每 3 秒冷卻一次，可單向靜音對方。
@@ -328,6 +336,7 @@ Lv.20 覺醒，由 `genome` 第 31 byte（其他推導都沒用到）`% 12` 決�
 | Quests | 三張每日委託卡、進度條、全完成獎勵與台北午夜倒數 |
 | Shop | 商品、持有數、金幣 |
 | Gear | 一頁 4 件、共 10 件裝備：效果、成本、差額、持有數；有指定怪獸時可裝上與拆下 |
+| Memories | 回憶簿：大圖、名字、種族名、個性、愛心與進度、陪伴天數、可編輯來歷、一起走／先休息、分頁回憶時間軸（台北日期，無回憶時顯示起始說明） |
 | Lobby | 季賽配對（顯示季數、段位、積分、剩餘天數與本季規則）、建立房間（顯示 5 碼房號）、輸入房號、快速配對、等待動畫與 30 秒人少提示；說明 Lv.25、特性有效、裝備與第五招無效 |
 
 ### 遊戲感最低標準
@@ -358,8 +367,8 @@ REST（除建立外需 `Authorization: Bearer <id>.<secret>`）：
 | GET | `/api/me` | 讀取存檔（公開格式含 `hasBackup`，不含 hash） |
 | POST | `/api/backup` | 產生一次性備份碼（取代舊碼），回傳 `{card, player}` |
 | POST | `/api/restore` `{card, secret}` | 免登入以備份碼換發新 token 並踢除舊連線（同 `secret` 可安全重送；每 IP 獨立限速） |
-| POST | `/api/heal`、`/api/shop` `{item, qty}`、`/api/party` `{ids}` | 小鎮操作 |
-| POST | `/api/monsters/:id/nickname`、`/api/monsters/:id/lock`、`/api/monsters/:id/release`、`/api/monsters/release` | 怪獸命名、鎖定切換、單隻／批次放生（最多 20 隻，原子發放屬性碎片） |
+| POST | `/api/heal`、`/api/shop` `{item, qty}`、`/api/party` `{ids}`、`/api/buddy` `{id}` | 小鎮操作與同行夥伴切換（戰鬥中回 409） |
+| POST | `/api/monsters/:id/nickname`、`/api/monsters/:id/origin` `{origin}`、`/api/monsters/:id/bond` `{kind}`、`/api/monsters/:id/lock`、`/api/monsters/:id/release`、`/api/monsters/release` | 怪獸命名、私人來歷（空字串清除）、夥伴摸摸／點心（限目前 buddy）、鎖定切換、單隻／批次放生（最多 20 隻，原子發放屬性碎片） |
 | POST | `/api/gear/craft` `{gear, owned}`、`/api/monsters/:id/gear` `{gear}`（`null` 為拆下）、`/api/monsters/:id/moves` `{moves}` | 製作裝備、裝上或拆下、選 4 招（戰鬥中回 409） |
 | POST | `/api/presets/:slot/save`、`/api/presets/:slot/rename`、`/api/presets/:slot/clear`、`/api/presets/:slot/apply` | 3 組隊伍組合管理與套用（戰鬥中回 409） |
 | GET / POST | `/api/season`、`/api/season/claim` | 本季狀態與可領獎勵；領取上一季稱號與外框（只領一次）。WebSocket `pvp.season` 排季賽 |
@@ -395,8 +404,8 @@ token secret 為 32 bytes 亂數，伺服器只存 SHA-256。每 IP 限制建立
 
 - `npm test`：規則、存檔、房間、協定的行為測試。
 - `npm run typecheck`、`npm run build`。
-- `npm run smoke`：啟動真實伺服器，機器人透過 REST/WS 完成建立、掃描、捕捉、升級、治療、購物，以及兩人 PvP 與重連。
-- `npm run e2e`：Playwright 以手機尺寸走過主要畫面並截圖，瀏覽器 console 不得有錯誤。
+- `npm run smoke`：啟動真實伺服器，機器人透過 REST/WS 完成建立、掃描、捕捉、設定夥伴與摸摸／點心／來歷、升級、治療、購物，以及兩人 PvP 與重連。
+- `npm run e2e`：Playwright 以手機尺寸走過主要畫面（含夥伴同行、互動、回憶簿、收服寫來歷與分享圖開關）並截圖，瀏覽器 console 不得有錯誤。
 - 平衡模擬：同等級同稀有度的隨機對戰，1v1 中位長度為 4 到 9 回合（3v3 約 24 到 28 回合，不適用此目標）。初始怪獸對 Lv.2 到 Lv.6 草叢怪的勝率高於 75%。收服模擬（三隻隊伍、5 一般封印框、6 石頭、2 餅乾，掃碼怪 Lv −2～+1）：普通 ≥95%、稀有 ≥92%、史詩 ≥80%、傳說 60–80%，Lv.30 打小鎮草叢普通 ≥95%，且餅乾＋石頭不快於正常打怪賺經驗／金幣。
 - 特性與裝備模擬（`scripts/sim-traits.ts`，worker 平行）：Lv.25 與 Lv.50 的 3v3，對同一隊不帶。全隊 1 隻持有時勝率 45 到 55%（主要標準），且持有者有出場的場次至少 8% 觸發；3 隻都持有時不超過 65%（湊齊三隻本身是配隊成果）。特性＋裝備同在 1 隻上的最強組合不超過 60%（先篩 120 組，取前 5 組量兩個等級）。所有勝率與觸發率目標都計入抽樣誤差：超出目標超過 2 個標準誤才算失敗，輸出會印出誤差；守護者與訊號塔各跑 1000 場。
 - 升級場數模擬：3 隻隊伍從 Lv.5 依劇情打到訊號塔，不計 QR 掃描；兩位守護者之間，任一地區的野怪場數不超過 10（200 次模擬取最差）。

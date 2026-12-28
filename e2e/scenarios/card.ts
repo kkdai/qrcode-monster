@@ -81,7 +81,7 @@ await scenario(async ({ url, dataDir, step, open }) => {
         'qrm.world',
         JSON.stringify({
           [id!]: {
-            storiesSeen: ['traitsIntro', 'gearIntro', 'townIntro', 'ending'],
+            storiesSeen: ['traitsIntro', 'gearIntro', 'buddyIntro', 'townIntro', 'ending'],
             marksShown: ['market', 'harbor', 'arcade', 'mountain'],
             visited: ['town'],
           },
@@ -161,7 +161,7 @@ await scenario(async ({ url, dataDir, step, open }) => {
   await shotSettled(bob.game, 's4a-05-clone-result')
   await bob.game.tap('leave')
   await bob.game.waitScene('town')
-  await bob.game.waitFor('scan')
+  await bob.game.advance('scan')
   step('New player opened #card link, finished intro, and forfeited clone challenge with 0 reward')
 
   // In-game scan of Alice's card QR opens CardViewScene without spawning a monster or consuming scans!

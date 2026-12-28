@@ -1,23 +1,68 @@
 import Phaser from 'phaser'
-import { ELEMENTS, MARK_REGIONS, QUEST_COUNT, RAID_TITLES, REGIONS, TOWER_FLOORS, TRAIT_LEVEL, dayOf, formatCardName, marksOf, questStatuses, regionOpen, seasonIdOf, seasonTierDef, towerFloorIndex, type BattleSource, type RegionId, type TrainerId, type FestivalId } from '@qrm/shared'
+import {
+  DAILY_PET_CAP,
+  ELEMENTS,
+  MARK_REGIONS,
+  QUEST_COUNT,
+  RAID_TITLES,
+  REGIONS,
+  TOWER_FLOORS,
+  TRAIT_LEVEL,
+  bondPointsOf,
+  bondToday,
+  dayOf,
+  formatCardName,
+  heartLevelOf,
+  marksOf,
+  personalityOf,
+  questStatuses,
+  regionOpen,
+  seasonIdOf,
+  seasonTierDef,
+  stageOf,
+  towerFloorIndex,
+  type BattleSource,
+  type FestivalId,
+  type HeartLevel,
+  type MonsterSave,
+  type PersonalityId,
+  type RegionId,
+  type TrainerId,
+} from '@qrm/shared'
 import { app } from '../app.ts'
+import {
+  BUDDY_DECOR_ORIGIN_Y,
+  PERSONALITY_EMOTE,
+  buddyCrownTexture,
+  buddyDecorOffset,
+  buddyEmoteTexture,
+  buddyReactionLine,
+  buddyRibbonTexture,
+  buddyStarTexture,
+  heartsBar,
+  spriteHeadAnchor,
+  type BuddyEmote,
+} from '../art/buddy.ts'
 import { festivalDecor } from '../art/decor.ts'
 import { MAPS, SPAWN, arcadePower, isPassageOpen, isTileWalkable, operate, type Exit, type MapDef, type MapId, type Npc } from '../art/map.ts'
+import { monsterTexture, shadowTexture } from '../art/monsters.ts'
 import { personTexture, type Facing } from '../art/people.ts'
 import { TILE, buildMapAssets, paintGround, type MapAssets } from '../art/tiles.ts'
 import { sound } from '../audio.ts'
 import { errorText, getLanguage, t, trainerName, type TextKey } from '../i18n.ts'
 import { ApiError } from '../net.ts'
 import { loadWorld, updateWorld, type WorldProgress } from '../progress.ts'
-import { BOTTOM, BaseScene, HEIGHT, SAFE, WIDTH, type Pad } from '../ui/base.ts'
+import { SIZE } from '../sprites/raster.ts'
+import { BOTTOM, BaseScene, HEIGHT, SAFE, WIDTH, type Pad, type Target } from '../ui/base.ts'
 import { choose, confirm, say, toast } from '../ui/dialog.ts'
 import { dpad } from '../ui/dpad.ts'
-import { encounterTransition } from '../ui/fx.ts'
+import { burst, encounterTransition } from '../ui/fx.ts'
 import { finishRestoredUi } from '../ui/restore.ts'
 import { fadeIn, goTo, muteButton } from '../ui/screen.ts'
 import { heroTitle } from '../hero.ts'
+import { displayNameOf } from '../ui/storage-widgets.ts'
 import { playStory, showMarkCeremony, showTitleCard } from '../ui/story.ts'
-import { COLORS, button, drawPanel, label } from '../ui/widgets.ts'
+import { COLORS, button, drawPanel, label, wait } from '../ui/widgets.ts'
 
 const SCALE = 2
 const CELL = TILE * SCALE
@@ -106,6 +151,19 @@ export class TownScene extends BaseScene {
   private position!: Position
   private floor!: Phaser.GameObjects.Image
   private hero!: Phaser.GameObjects.Sprite
+  private buddyGroup: Phaser.GameObjects.Container | null = null
+  private buddySprite: Phaser.GameObjects.Image | null = null
+  private buddyDecor: Phaser.GameObjects.Image | null = null
+  private buddyPos: { x: number; y: number; facing: Facing } | null = null
+  private buddyTarget: Target | null = null
+  private buddyTargetInView = false
+  private heroMoveTween: Phaser.Tweens.Tween | null = null
+  private buddyMoveTween: Phaser.Tweens.Tween | null = null
+  private buddyIdleTween: Phaser.Tweens.Tween | null = null
+  private buddyAnimTween: Phaser.Tweens.Tween | null = null
+  private buddyIdleTimer: Phaser.Time.TimerEvent | null = null
+  private buddyGreetTimer: Phaser.Time.TimerEvent | null = null
+  private buddyTwirling = false
   private world!: Phaser.GameObjects.Container
   private actors!: Phaser.GameObjects.Container
   private people = new Map<Npc, Phaser.GameObjects.Sprite>()
@@ -129,6 +187,19 @@ export class TownScene extends BaseScene {
     this.held = []
     this.moving = false
     this.busy = false
+    this.buddyGroup = null
+    this.buddySprite = null
+    this.buddyDecor = null
+    this.buddyPos = null
+    this.buddyTarget = null
+    this.buddyTargetInView = false
+    this.heroMoveTween = null
+    this.buddyMoveTween = null
+    this.buddyIdleTween = null
+    this.buddyAnimTween = null
+    this.buddyIdleTimer = null
+    this.buddyGreetTimer = null
+    this.buddyTwirling = false
     this.people.clear()
     this.neonSprites.clear()
     this.leverSprites.clear()
@@ -169,6 +240,7 @@ export class TownScene extends BaseScene {
       if (problem && this.scene.isActive()) toast(this, problem === 'network' ? t('networkError') : errorText(problem))
     }
     this.onShutdown(() => {
+      this.stopMotionTweens()
       app.onInvite = () => {}
       app.onLobby = () => {}
       window.removeEventListener('keydown', onDown)
@@ -288,14 +360,24 @@ export class TownScene extends BaseScene {
 
     // Saves from before traits may already hold grown monsters, which get one explanation.
     const grown = Object.values(player.monsters).some((monster) => monster.level >= TRAIT_LEVEL)
+    const buddy = this.currentBuddy()
+    const buddyHeart = buddy ? heartLevelOf(bondPointsOf(buddy)) : 1
+    let newsShown = false
     if (!seen('traitsIntro') && grown) {
       markSeen('traitsIntro')
+      newsShown = true
       await this.during(() => say(this, t('traitsIntro', { n: TRAIT_LEVEL })))
       if (!this.scene.isActive()) return
     } else if (!seen('gearIntro') && (grown || ELEMENTS.some((element) => player.shards[element] > 0))) {
       // One piece of news per visit, so old saves are not buried in dialogs.
       markSeen('gearIntro')
+      newsShown = true
       await this.during(() => say(this, t('gearIntro')))
+      if (!this.scene.isActive()) return
+    } else if (!seen('buddyIntro') && buddy) {
+      markSeen('buddyIntro')
+      newsShown = true
+      await this.during(() => say(this, t('buddyIntro')))
       if (!this.scene.isActive()) return
     }
 
@@ -320,20 +402,29 @@ export class TownScene extends BaseScene {
     }
 
     const story = REGION_STORIES[this.map.id]
-    if (!story) {
-      await this.checkIncomingInvite()
-      return
+    let storyPlayed = false
+    if (story) {
+      const enterId = `${this.map.id}Enter`
+      if (!seen(enterId)) {
+        markSeen(enterId)
+        storyPlayed = true
+        await this.during(() => playStory(this, story.enter))
+        if (!this.scene.isActive()) return
+      }
+      const earned = marksOf(player)
+      if (earned.includes(story.region) && !this.worldProgress.marksShown.includes(story.region)) {
+        storyPlayed = true
+        await this.celebrateMark(story.region, story.clear, earned)
+        if (!this.scene.isActive()) return
+      }
     }
-    const enterId = `${this.map.id}Enter`
-    if (!seen(enterId)) {
-      markSeen(enterId)
-      await this.during(() => playStory(this, story.enter))
+
+    // Heart level-up earned via PvE wins plays once on returning to town (one news item per visit, never overlapping stories).
+    if (!newsShown && !storyPlayed && buddy && buddyHeart > this.seenHeartOf(buddy.id)) {
+      await this.during(() => this.celebrateHeartUp(buddy, buddyHeart))
       if (!this.scene.isActive()) return
     }
-    const earned = marksOf(player)
-    if (earned.includes(story.region) && !this.worldProgress.marksShown.includes(story.region)) {
-      await this.celebrateMark(story.region, story.clear, earned)
-    }
+
     await this.checkIncomingInvite()
   }
 
@@ -605,7 +696,324 @@ export class TownScene extends BaseScene {
     this.hero = this.add.sprite(0, 0, personTexture(this, 'hero'), `${this.position.facing}:0`).setOrigin(0.5, 1).setScale(SCALE)
     this.placeHero()
     this.actors.add(this.hero)
+    this.buildBuddy()
     this.sortActors()
+  }
+
+  private currentBuddy(): MonsterSave | null {
+    const player = app.player
+    if (!player?.buddy) return null
+    return player.monsters[player.buddy] ?? null
+  }
+
+  private overHudControls(screenX: number, screenY: number): boolean {
+    if (screenY < SAFE.top + 112 || screenY > BOTTOM - 156) return true
+    return screenX < 0 || screenX > WIDTH
+  }
+
+  private stopMotionTweens() {
+    this.heroMoveTween?.stop()
+    this.heroMoveTween = null
+    this.buddyMoveTween?.stop()
+    this.buddyMoveTween = null
+    this.buddyAnimTween?.stop()
+    this.buddyAnimTween = null
+    this.buddyIdleTween?.stop()
+    this.buddyIdleTween = null
+    this.buddyIdleTimer?.remove()
+    this.buddyIdleTimer = null
+    this.buddyGreetTimer?.remove()
+    this.buddyGreetTimer = null
+    this.buddyTwirling = false
+  }
+
+  private buildBuddy() {
+    const buddy = this.currentBuddy()
+    if (!buddy) return
+
+    const [dx, dy] = DELTA[this.position.facing]
+    const [bx, by] = [this.position.x - dx, this.position.y - dy]
+    const startX = this.walkable(bx, by) ? bx : this.position.x
+    const startY = this.walkable(bx, by) ? by : this.position.y
+    this.buddyPos = { x: startX, y: startY, facing: this.position.facing }
+
+    const shadow = this.add.image(0, 0, shadowTexture(this)).setOrigin(0.5, 0.5).setScale(0.75)
+    const sprite = this.add
+      .image(0, 0, monsterTexture(this, buddy.genome, stageOf(buddy.level), this.position.facing === 'up'))
+      .setOrigin(0.5, 46 / SIZE)
+      .setScale(1)
+    const decor = this.add.image(0, 0, buddyRibbonTexture(this)).setOrigin(0.5, BUDDY_DECOR_ORIGIN_Y).setVisible(false)
+    const hit = this.add.rectangle(0, -22, 48, 48, 0x000000, 0).setInteractive({ useHandCursor: true })
+    hit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (!this.free() || this.overHudControls(pointer.worldX, pointer.worldY)) return
+      void this.during(() => this.openBuddyMenu())
+    })
+
+    const group = this.add.container((startX + 0.5) * CELL, (startY + 1) * CELL - 2, [shadow, sprite, decor, hit])
+    // Draws behind the hero whenever sharing the same row or tile.
+    group.setData('sortBias', -0.5)
+    this.buddyGroup = group
+    this.buddySprite = sprite
+    this.buddyDecor = decor
+    this.actors.add(group)
+
+    this.syncBuddyVisual()
+    this.buddyIdleTween = this.tweens.add({
+      targets: sprite,
+      scaleY: { from: 1, to: 0.94 },
+      yoyo: true,
+      repeat: -1,
+      duration: 760,
+      ease: 'Sine.inOut',
+    })
+
+    const target: Target = {
+      id: 'buddy',
+      x: 0,
+      y: 0,
+      w: 48,
+      h: 48,
+      enabled: () => Boolean(this.buddyGroup?.active && this.buddyTargetInView && !this.moving && !this.busy),
+      press: () => {
+        if (this.free()) void this.during(() => this.openBuddyMenu())
+      },
+    }
+    this.buddyTarget = target
+    this.addTarget(target)
+
+    const heart = heartLevelOf(bondPointsOf(buddy))
+    // Heart 2 unlock: greets with a joyful hop when arriving in town or changing maps.
+    if (heart >= 2) {
+      this.buddyGreetTimer = this.time.delayedCall(260, () => {
+        if (!this.scene.isActive() || !this.buddySprite?.active || !this.buddyGroup?.active || this.moving) return
+        this.spawnBuddyEmote('heart')
+        this.buddyAnimTween?.stop()
+        this.buddyAnimTween = this.tweens.add({
+          targets: this.buddySprite,
+          y: -10,
+          yoyo: true,
+          duration: 160,
+          ease: 'Quad.out',
+          onComplete: () => {
+            if (this.buddySprite?.active) this.buddySprite.setY(0)
+          },
+        })
+      })
+    }
+
+    // Heart 4 unlock: occasional happy twirl while standing idle.
+    if (heart >= 4) {
+      this.buddyIdleTimer = this.time.addEvent({
+        delay: 7500,
+        loop: true,
+        callback: () => void this.playIdleTwirl(),
+      })
+    }
+  }
+
+  private syncBuddyVisual() {
+    const buddy = this.currentBuddy()
+    if (!buddy || !this.buddySprite?.active || !this.buddyDecor?.active || !this.buddyPos) return
+    const stage = stageOf(buddy.level)
+    const back = this.buddyPos.facing === 'up'
+    const flip = this.buddyPos.facing === 'right'
+    this.buddySprite.setTexture(monsterTexture(this, buddy.genome, stage, back)).setFlipX(flip)
+
+    const heart = heartLevelOf(bondPointsOf(buddy))
+    if (heart >= 3) {
+      const pos = buddyDecorOffset(buddy.genome, stage, back, 1, flip)
+      this.buddyDecor
+        .setTexture(heart >= 5 ? buddyCrownTexture(this) : buddyRibbonTexture(this))
+        .setPosition(pos.x, pos.y)
+        .setFlipX(flip)
+        .setVisible(true)
+    } else {
+      this.buddyDecor.setVisible(false)
+    }
+  }
+
+  private syncBuddyTarget() {
+    if (!this.buddyTarget || !this.buddyGroup?.active) {
+      this.buddyTargetInView = false
+      return
+    }
+    const sx = this.buddyGroup.x + this.world.x - 24
+    const sy = this.buddyGroup.y + this.world.y - 46
+    this.buddyTarget.x = Math.round(sx)
+    this.buddyTarget.y = Math.round(sy)
+    this.buddyTargetInView =
+      sx >= 0 && sx + 48 <= WIDTH && sy >= SAFE.top + 112 && sy + 48 <= BOTTOM - 156
+  }
+
+  private spawnBuddyEmote(emote: BuddyEmote) {
+    if (!this.scene.isActive() || !this.buddyGroup?.active) return
+    const buddy = this.currentBuddy()
+    const anchorY = buddy && this.buddyPos ? spriteHeadAnchor(buddy.genome, stageOf(buddy.level), this.buddyPos.facing === 'up').dy : -34
+    const icon = this.add
+      .image(this.buddyGroup.x, this.buddyGroup.y + anchorY - 10, buddyEmoteTexture(this, emote))
+      .setOrigin(0.5, 1)
+      .setScale(1.5)
+    icon.setData('front', 3)
+    this.actors.add(icon)
+    this.sortActors()
+    this.tweens.add({
+      targets: icon,
+      y: icon.y - 16,
+      alpha: { from: 1, to: 0 },
+      delay: 420,
+      duration: 420,
+      ease: 'Quad.out',
+      onComplete: () => {
+        if (icon.active) icon.destroy()
+      },
+    })
+  }
+
+  private spawnWalkStar(x: number, y: number) {
+    if (!this.scene.isActive() || !this.actors?.active) return
+    const star = this.add
+      .image(x + Phaser.Math.Between(-8, 8), y - Phaser.Math.Between(6, 18), buddyStarTexture(this))
+      .setOrigin(0.5)
+      .setScale(1)
+    star.setData('front', 1)
+    this.actors.add(star)
+    this.sortActors()
+    this.tweens.add({
+      targets: star,
+      y: star.y - 12,
+      alpha: 0,
+      duration: 520,
+      ease: 'Quad.out',
+      onComplete: () => {
+        if (star.active) star.destroy()
+      },
+    })
+  }
+
+  private async playIdleTwirl() {
+    if (this.buddyTwirling || !this.free() || !this.buddySprite?.active || !this.buddyPos) return
+    const buddy = this.currentBuddy()
+    if (!buddy || heartLevelOf(bondPointsOf(buddy)) < 4) return
+    this.buddyTwirling = true
+    const original = this.buddyPos.facing
+    const spin: Facing[] = ['left', 'up', 'right', 'down', original]
+    try {
+      for (const facing of spin) {
+        if (!this.scene.isActive() || !this.buddySprite?.active || !this.free()) break
+        this.buddyPos.facing = facing
+        this.syncBuddyVisual()
+        await wait(this, 105)
+      }
+    } finally {
+      if (this.buddyPos && this.buddySprite?.active) {
+        this.buddyPos.facing = original
+        this.syncBuddyVisual()
+      }
+      this.buddyTwirling = false
+    }
+  }
+
+  private playPersonalityReaction(personality: PersonalityId, kind: 'pet' | 'snack'): Promise<void> {
+    const sprite = this.buddySprite
+    const decor = this.buddyDecor
+    if (!this.scene.isActive() || !sprite?.active) return Promise.resolve()
+    this.spawnBuddyEmote(kind === 'snack' ? 'food' : PERSONALITY_EMOTE[personality])
+    sound.play(kind === 'snack' ? 'heal' : 'confirm')
+
+    this.buddyAnimTween?.stop()
+    const targets = decor?.active && decor.visible ? [sprite, decor] : [sprite]
+    const resetPos = () => {
+      if (sprite.active) sprite.setPosition(0, 0).setAngle(0).setScale(1, 1)
+      if (this.scene.isActive()) this.syncBuddyVisual()
+    }
+
+    return new Promise((done) => {
+      let settled = false
+      const finish = () => {
+        if (settled) return
+        settled = true
+        this.buddyAnimTween = null
+        resetPos()
+        done()
+      }
+      const config: Phaser.Types.Tweens.TweenBuilderConfig =
+        personality === 'lively'
+          ? { targets, y: '-=12', yoyo: true, repeat: 1, duration: 170, ease: 'Quad.out' }
+          : personality === 'shy'
+            ? { targets, x: '+=4', yoyo: true, repeat: 2, duration: 110, ease: 'Sine.inOut' }
+            : personality === 'foodie'
+              ? { targets: sprite, scaleX: 1.12, scaleY: 0.88, yoyo: true, repeat: 1, duration: 160, ease: 'Sine.inOut' }
+              : personality === 'proud'
+                ? { targets, y: '-=8', yoyo: true, duration: 240, ease: 'Back.out' }
+                : personality === 'sleepy'
+                  ? { targets: sprite, angle: { from: -6, to: 6 }, yoyo: true, repeat: 1, duration: 220, ease: 'Sine.inOut' }
+                  : { targets, y: '-=8', yoyo: true, duration: 190, ease: 'Sine.out' }
+      this.buddyAnimTween = this.tweens.add({ ...config, onComplete: finish, onStop: finish })
+    })
+  }
+
+  private seenHeartOf(monsterId: string): HeartLevel {
+    return this.worldProgress.heartsSeen[monsterId] ?? 1
+  }
+
+  private async celebrateHeartUp(buddy: MonsterSave, level: HeartLevel) {
+    this.worldProgress = updateWorld(app.player?.id, (progress) => {
+      const prev = progress.heartsSeen[buddy.id] ?? 1
+      if (level > prev) progress.heartsSeen[buddy.id] = level
+    })
+    this.syncBuddyVisual()
+    if (this.buddyGroup?.active) {
+      burst(this, this.buddyGroup.x + this.world.x, this.buddyGroup.y + this.world.y - 24, 'heal', 90)
+    }
+    sound.play('level')
+    if (level >= 4 && !this.buddyIdleTimer) {
+      this.buddyIdleTimer = this.time.addEvent({
+        delay: 7500,
+        loop: true,
+        callback: () => void this.playIdleTwirl(),
+      })
+    }
+    const unlockKey = `buddyUnlock_${level}` as TextKey
+    await say(this, t('buddyHeartUp', { name: displayNameOf(buddy), hearts: heartsBar(level), unlock: t(unlockKey) }))
+  }
+
+  private async openBuddyMenu() {
+    const buddy = this.currentBuddy()
+    if (!buddy || !this.scene.isActive()) return
+    const today = dayOf(Date.now())
+    const daily = bondToday(buddy.bond, today)
+    const prevLevel = heartLevelOf(bondPointsOf(buddy))
+    const name = displayNameOf(buddy)
+    const title = `${name}  ${heartsBar(prevLevel)}`
+    const choice = await choose<'pet' | 'snack' | 'memories' | null>(this, title, [
+      { id: 'buddy-pet', text: t('buddyPet'), value: 'pet', fill: 0xffe4ec },
+      { id: 'buddy-snack', text: daily.snack ? t('buddySnackDone') : t('buddySnack'), value: 'snack', fill: daily.snack ? COLORS.panelShade : 0xfff0c8 },
+      { id: 'buddy-memories', text: t('buddyMemories'), value: 'memories', fill: 0xd8ecff },
+      { id: 'cancel', text: t('cancel'), value: null },
+    ])
+    if (!choice || !this.scene.isActive()) return
+    if (choice === 'memories') {
+      this.stopMotionTweens()
+      goTo(this, 'memories', { monsterId: buddy.id, from: 'town' })
+      return
+    }
+
+    const shouldSend = choice === 'pet' ? daily.pets < DAILY_PET_CAP : !daily.snack
+    const request = shouldSend
+      ? app.post(`/api/monsters/${buddy.id}/bond`, { kind: choice }).catch(() => {})
+      : Promise.resolve()
+    const personality = personalityOf(buddy.genome)
+    await Promise.all([request, this.playPersonalityReaction(personality, choice)])
+    if (!this.scene.isActive()) return
+
+    await say(this, buddyReactionLine(personality, choice, getLanguage()))
+    if (!this.scene.isActive()) return
+
+    const updated = this.currentBuddy()
+    const nextLevel = updated ? heartLevelOf(bondPointsOf(updated)) : prevLevel
+    if (updated && nextLevel > this.seenHeartOf(updated.id)) {
+      await this.celebrateHeartUp(updated, nextLevel)
+    }
   }
 
   /** Floor numbers, a tick on floors passed in this run and an arrow over the next guard. */
@@ -631,9 +1039,12 @@ export class TownScene extends BaseScene {
   }
 
   private sortActors() {
+    if (!this.actors?.active) return
     const depth = (object: Phaser.GameObjects.GameObject) => {
       const front = object.getData('front') as number | undefined
-      return front ? 1e6 + front : ((object.getData('sortY') as number | undefined) ?? (object as Phaser.GameObjects.Image).y)
+      if (front) return 1e6 + front
+      const base = (object.getData('sortY') as number | undefined) ?? (object as Phaser.GameObjects.Image).y
+      return base + ((object.getData('sortBias') as number | undefined) ?? 0)
     }
     this.actors.list.sort((a, b) => depth(a) - depth(b))
   }
@@ -653,6 +1064,7 @@ export class TownScene extends BaseScene {
       const hidden = (plate as Phaser.GameObjects.Rectangle).y - 11 + this.world.y < SAFE.top + 108
       for (const object of [plate, text]) (object as Phaser.GameObjects.Rectangle).setVisible(!hidden)
     }
+    this.syncBuddyTarget()
   }
 
   private buildHud() {
@@ -768,6 +1180,7 @@ export class TownScene extends BaseScene {
   private travelTo(map: MapId, x: number, y: number, facing: Facing) {
     this.busy = true
     this.held = []
+    this.stopMotionTweens()
     localStorage.setItem(POSITION_KEY, JSON.stringify({ map, x, y, facing } satisfies Position))
     goTo(this, 'town', { banner: true })
   }
@@ -775,8 +1188,10 @@ export class TownScene extends BaseScene {
   private step(direction: Facing) {
     this.position.facing = direction
     const [dx, dy] = DELTA[direction]
-    const x = this.position.x + dx
-    const y = this.position.y + dy
+    const prevX = this.position.x
+    const prevY = this.position.y
+    const x = prevX + dx
+    const y = prevY + dy
     const door = this.exitAt(x, y)
     if (door?.door) {
       this.hero.setFrame(`${direction}:0`)
@@ -798,16 +1213,58 @@ export class TownScene extends BaseScene {
     this.position.y = y
     this.stride = 1 - this.stride
     this.hero.setFrame(`${direction}:${1 + this.stride}`)
-    this.tweens.add({
+
+    if (this.buddyGroup?.active && this.buddyPos) {
+      if (this.buddyPos.x === prevX && this.buddyPos.y === prevY) {
+        // Shared the same tile after loading next to a wall: stay on the vacated tile so hero and buddy separate cleanly.
+        this.buddyPos.facing = direction
+        this.syncBuddyVisual()
+      } else {
+        const oldPx = this.buddyGroup.x
+        const oldPy = this.buddyGroup.y
+        const bf: Facing =
+          prevX > this.buddyPos.x
+            ? 'right'
+            : prevX < this.buddyPos.x
+              ? 'left'
+              : prevY < this.buddyPos.y
+                ? 'up'
+                : 'down'
+        this.buddyPos = { x: prevX, y: prevY, facing: bf }
+        this.syncBuddyVisual()
+        const buddy = this.currentBuddy()
+        if (buddy && heartLevelOf(bondPointsOf(buddy)) >= 5 && Math.random() < 0.45) {
+          this.spawnWalkStar(oldPx, oldPy)
+        }
+        this.buddyMoveTween?.stop()
+        this.buddyMoveTween = this.tweens.add({
+          targets: this.buddyGroup,
+          x: (prevX + 0.5) * CELL,
+          y: (prevY + 1) * CELL - 2,
+          duration: STEP_MS,
+          onComplete: () => {
+            this.buddyMoveTween = null
+          },
+        })
+      }
+    }
+
+    this.heroMoveTween?.stop()
+    this.heroMoveTween = this.tweens.add({
       targets: this.hero,
       x: (x + 0.5) * CELL,
       y: (y + 1) * CELL - 2,
       duration: STEP_MS,
       onUpdate: () => {
+        if (!this.scene.isActive() || !this.hero?.active) return
         this.follow()
         this.sortActors()
       },
-      onComplete: () => this.arrive(),
+      onComplete: () => {
+        this.heroMoveTween = null
+        if (!this.scene.isActive() || !this.hero?.active) return
+        this.arrive()
+      },
     })
   }
 
@@ -1009,7 +1466,10 @@ export class TownScene extends BaseScene {
     }
 
     const npc = this.npcAt(x, y)
-    if (!npc) return
+    if (!npc) {
+      if (this.currentBuddy()) return this.during(() => this.openBuddyMenu())
+      return
+    }
     const sprite = this.people.get(npc)!
     const back: Record<Facing, Facing> = { up: 'down', down: 'up', left: 'right', right: 'left' }
     sprite.setFrame(`${back[this.position.facing]}:0`)

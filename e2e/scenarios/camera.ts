@@ -51,6 +51,7 @@ await scenario(async ({ url, step, work, server, open }) => {
     await game.tap('starter-water')
     await game.tap('yes')
     await game.waitScene('town')
+    await game.advance('scan')
     const live = () => page.evaluate('window.tracks.filter((t) => t.readyState === "live").length')
 
     await game.tap('scan')

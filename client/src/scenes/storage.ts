@@ -22,7 +22,6 @@ import { errorText, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
 import { BOTTOM, BaseScene, SAFE, WIDTH, type Target } from '../ui/base.ts'
 import { choose, say, toast } from '../ui/dialog.ts'
-import { prompt } from '../ui/input.ts'
 import { openMonsterDetail, type MonsterDetailAction } from '../ui/monster-detail.ts'
 import { ELEMENT_COLORS } from '../ui/monster-info.ts'
 import { releaseBatch, releaseSingle, type BlockedSummary } from '../ui/release-dialog.ts'
@@ -563,11 +562,12 @@ export class StorageScene extends BaseScene {
   private async runBatchRelease() {
     if (this.selected.size === 0) return
     const player = app.player!
-    const blocked: BlockedSummary = { locked: 0, party: 0, preset: 0 }
+    const blocked: BlockedSummary = { locked: 0, party: 0, buddy: 0, preset: 0 }
     for (const monster of this.list) {
       const reason = releaseBlockOf(player, monster.id)
       if (reason === 'monster_locked') blocked.locked += 1
       else if (reason === 'in_party') blocked.party += 1
+      else if (reason === 'is_buddy') blocked.buddy += 1
       else if (reason === 'in_preset') blocked.preset += 1
     }
     this.modalOpen = true
@@ -620,22 +620,6 @@ export class StorageScene extends BaseScene {
               }
             },
           },
-      {
-        id: 'rename',
-        text: t('rename'),
-        run: async (dismiss) => {
-          const nickname = await prompt(this, t('rename'), {
-            placeholder: t('nicknamePlaceholder'),
-            maxLength: 12,
-            value: monster.nickname ?? '',
-            allowEmpty: true,
-          })
-          if (nickname !== null && (await this.runChange(() => app.post(`/api/monsters/${id}/nickname`, { nickname })))) {
-            dismiss()
-            this.restartWith({})
-          }
-        },
-      },
       {
         id: 'release',
         text: t('release'),

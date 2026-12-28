@@ -5,6 +5,7 @@ import {
   EVENT_ID_PATTERN,
   EVENT_TOKEN_PATTERN,
   MAX_BATCH_RELEASE,
+  MAX_ORIGIN_LENGTH,
   MOVES,
   PRESET_COUNT,
   REGIONS,
@@ -104,6 +105,29 @@ export function parseLock(body: unknown): boolean {
   const { locked } = fields(body)
   if (typeof locked !== 'boolean') throw new GameError('bad_request')
   return locked
+}
+
+export function parseBuddy(body: unknown): string | null {
+  const { id } = fields(body)
+  return id === null ? null : text(id, 64)
+}
+
+/** An empty string clears the origin. Otherwise 1..20 visible code points with no control characters. */
+export function parseOrigin(body: unknown): string | null {
+  const { origin } = fields(body)
+  if (origin === '') return null
+  if (typeof origin !== 'string') throw new GameError('bad_request')
+  const trimmed = origin.trim()
+  if ([...trimmed].length < 1 || [...trimmed].length > MAX_ORIGIN_LENGTH || /\p{C}/u.test(trimmed)) {
+    throw new GameError('bad_request')
+  }
+  return trimmed
+}
+
+export function parseBondAction(body: unknown): 'pet' | 'snack' {
+  const { kind } = fields(body)
+  if (kind !== 'pet' && kind !== 'snack') throw new GameError('bad_request')
+  return kind
 }
 
 export function parseBatchRelease(body: unknown): string[] {

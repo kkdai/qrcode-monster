@@ -105,6 +105,7 @@ await scenario(async ({ url, work, step, open }) => {
   await b.game.shot('backup-07-restore-done')
   await b.game.tap('later')
   await b.game.waitScene('town')
+  await b.game.advance('menu')
 
   const savedB = await save(b.game)
   assert.equal(savedB.id, savedA.id)
@@ -162,6 +163,7 @@ await scenario(async ({ url, work, step, open }) => {
   await c.game.waitFor('make-backup')
   await c.game.tap('later')
   await c.game.waitScene('town')
+  await c.game.advance('menu')
 
   const savedC = await save(c.game)
   assert.equal(savedC.id, savedA.id)

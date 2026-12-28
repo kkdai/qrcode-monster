@@ -59,6 +59,7 @@ await scenario(
     await game.waitFor('start-event')
     await game.tap('back')
     await game.waitScene('town')
+    await game.advance('scan')
     step('a scanned stop is stamped without a capture')
 
     const scan = async (index: number) => {
@@ -143,6 +144,7 @@ await scenario(
         await phone.game.shot(`route-event-${lang}`)
         await phone.game.tap('back')
         await phone.game.waitScene('town')
+        await phone.game.advance('menu')
         await phone.game.tap('menu')
         await phone.game.waitScene('menu')
         await phone.page.waitForTimeout(400)
@@ -169,7 +171,7 @@ await scenario(
           ([language, player]) => {
             localStorage.setItem('qrm.lang', language!)
             // The tower's ending and the other one-off explanations would stand in front.
-            localStorage.setItem('qrm.world', JSON.stringify({ [player!]: { storiesSeen: ['ending', 'traitsIntro', 'gearIntro', 'townIntro'] } }))
+            localStorage.setItem('qrm.world', JSON.stringify({ [player!]: { storiesSeen: ['ending', 'traitsIntro', 'gearIntro', 'buddyIntro', 'townIntro'] } }))
           },
           [lang, after.id],
         )

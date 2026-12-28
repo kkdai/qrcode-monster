@@ -1,5 +1,5 @@
 import QRCode from 'qrcode'
-import { MAX_LEVEL, monsterName, speciesOf, stageOf, type Element, type MonsterSave, type PublicPlayer, type Rarity } from '@qrm/shared'
+import { MAX_LEVEL, isPublicNameAllowed, monsterName, speciesOf, stageOf, type Element, type MonsterSave, type PublicPlayer, type Rarity } from '@qrm/shared'
 import { getLanguage, t } from './i18n.ts'
 import { drawMonster, toImageData } from './sprites/monster.ts'
 import { SIZE } from './sprites/raster.ts'
@@ -370,8 +370,16 @@ function drawStageBackdrop(ctx: CanvasRenderingContext2D, x: number, y: number, 
  * Renders a 1080x1350 PNG share card for one monster.
  * All text stays >= 36px for legibility on a 390px phone feed.
  * Only encodes the game homepage URL in its QR code — never the monster's genome or scanned QR.
+ * Private monster origin is included only when explicitly opted in and allowed publicly.
  */
-export function renderShareCard(player: PublicPlayer, monster: MonsterSave, origin = location.origin): HTMLCanvasElement {
+export function renderShareCard(
+  player: PublicPlayer,
+  monster: MonsterSave,
+  originOrOptions: string | { origin?: string; includeOrigin?: boolean } = location.origin,
+): HTMLCanvasElement {
+  const origin = typeof originOrOptions === 'string' ? originOrOptions : (originOrOptions.origin ?? location.origin)
+  const includeOrigin = typeof originOrOptions === 'string' ? false : originOrOptions.includeOrigin === true
+  const originText = includeOrigin && monster.origin && isPublicNameAllowed(monster.origin) ? monster.origin : null
   const canvas = document.createElement('canvas')
   canvas.width = SHARE_WIDTH
   canvas.height = SHARE_HEIGHT
@@ -414,7 +422,7 @@ export function renderShareCard(player: PublicPlayer, monster: MonsterSave, orig
   const stageX = 76
   const stageY = 130
   const stageW = SHARE_WIDTH - 152
-  const stageH = 524
+  const stageH = originText ? 480 : 524
   drawStageBackdrop(ctx, stageX, stageY, stageW, stageH, species.rarity, theme)
 
   const pixels = drawMonster(monster.genome, stageOf(monster.level), false).pixels
@@ -461,9 +469,9 @@ export function renderShareCard(player: PublicPlayer, monster: MonsterSave, orig
 
   // Monster info panel.
   const panelX = 76
-  const panelY = 672
+  const panelY = originText ? 628 : 672
   const panelW = SHARE_WIDTH - 152
-  const panelH = 246
+  const panelH = originText ? 294 : 246
   ctx.fillStyle = '#1b1630'
   ctx.fillRect(panelX - 6, panelY - 6, panelW + 12, panelH + 12)
   ctx.fillStyle = '#fdf6e3'
@@ -479,13 +487,13 @@ export function renderShareCard(player: PublicPlayer, monster: MonsterSave, orig
   ctx.textBaseline = 'top'
   ctx.fillStyle = '#1b1630'
   ctx.font = `bold ${nameSize}px ${family}`
-  ctx.fillText(displayName, SHARE_WIDTH / 2, monster.nickname ? panelY + 18 : panelY + 34)
+  ctx.fillText(displayName, SHARE_WIDTH / 2, monster.nickname ? panelY + 16 : panelY + (originText ? 24 : 34))
 
   if (monster.nickname) {
     const subSize = fitFontSize(ctx, speciesLabel, nameMaxW, 38, 36, family, 'normal')
     ctx.fillStyle = '#5a5078'
     ctx.font = `${subSize}px ${family}`
-    ctx.fillText(speciesLabel, SHARE_WIDTH / 2, panelY + 90)
+    ctx.fillText(speciesLabel, SHARE_WIDTH / 2, panelY + (originText ? 84 : 90))
   }
 
   // Element, rarity (shown once), and level pills centered in one bold row (>= 36px).
@@ -504,9 +512,19 @@ export function renderShareCard(player: PublicPlayer, monster: MonsterSave, orig
     totalW = pills.reduce((sum, pill) => sum + measurePill(ctx, pill.text, family, pillFont), 0) + pillGap * (pills.length - 1)
   }
   let px = Math.round((SHARE_WIDTH - totalW) / 2)
-  const py = monster.nickname ? panelY + 148 : panelY + 126
+  const py = monster.nickname ? panelY + (originText ? 138 : 148) : panelY + (originText ? 112 : 126)
   for (const pill of pills) {
     px += drawPill(ctx, px, py, pill.text, pill.fill, pill.color, pill.border, family, pillFont) + pillGap
+  }
+
+  if (originText) {
+    const line = t('shareOriginLine', { origin: originText })
+    const originSize = fitFontSize(ctx, line, nameMaxW, 36, 26, family, 'normal')
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    ctx.fillStyle = '#5a5078'
+    ctx.font = `${originSize}px ${family}`
+    ctx.fillText(line, SHARE_WIDTH / 2, monster.nickname ? panelY + 218 : panelY + 198)
   }
 
   // Footer stays above the bottom corner medallions (y <= 1248).
