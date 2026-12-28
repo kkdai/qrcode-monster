@@ -40,7 +40,7 @@ await scenario(async ({ url, dataDir, open, step }) => {
   })
   // Suppress one-time town/traits/gear stories for deterministic navigation.
   const seededWorld = JSON.stringify({
-    [initial.id]: { visited: ['town'], storiesSeen: ['town', 'traitsIntro', 'gearIntro'], marksShown: ['market'] },
+    [initial.id]: { visited: ['town'], storiesSeen: ['town', 'traitsIntro', 'gearIntro', 'buddyIntro'], marksShown: ['market'] },
   })
   await page.evaluate(([w]) => localStorage.setItem('qrm.world', w!), [seededWorld])
   await page.reload()

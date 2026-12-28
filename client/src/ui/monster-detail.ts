@@ -16,10 +16,13 @@ import {
   type MonsterSave,
   type PublicPlayer,
 } from '@qrm/shared'
+import { app } from '../app.ts'
 import { monsterImage } from '../art/monsters.ts'
-import { getLanguage, t } from '../i18n.ts'
+import { errorText, getLanguage, t } from '../i18n.ts'
+import { ApiError } from '../net.ts'
 import { EXTRA, HEIGHT, SAFE, WIDTH, type BaseScene } from './base.ts'
-import { choose } from './dialog.ts'
+import { choose, toast } from './dialog.ts'
+import { prompt } from './input.ts'
 import { elementChip, moveName, rarityColor, statLine } from './monster-info.ts'
 import { openMovePicker } from './move-picker.ts'
 import { goTo } from './screen.ts'
@@ -144,6 +147,53 @@ export function openMonsterDetail(scene: BaseScene, options: MonsterDetailOption
 
   // Action buttons anchored near the bottom so they stay thumb-reachable and never collide with traits.
   const actionStartY = top + 390
+  const isBuddy = player.buddy === id
+  const nameMemories: MonsterDetailAction = {
+    id: 'name-memories',
+    text: t('nameMemoriesBtn'),
+    fill: 0xffeef4,
+    run: async () => {
+      const picked = await choose<'rename' | 'memories' | 'buddy' | null>(
+        scene,
+        displayNameOf(monster),
+        [
+          { id: 'rename', text: t('rename'), value: 'rename' },
+          { id: 'memories', text: t('buddyMemories'), value: 'memories' },
+          { id: 'toggle-buddy', text: isBuddy ? t('buddyRest') : t('buddyWalk'), value: 'buddy' },
+          { id: 'cancel', text: t('cancel'), value: null },
+        ],
+        depth + 60,
+      )
+      if (picked === 'rename') {
+        const nickname = await prompt(scene, t('rename'), {
+          placeholder: t('nicknamePlaceholder'),
+          maxLength: 12,
+          value: monster.nickname ?? '',
+          allowEmpty: true,
+        })
+        if (nickname !== null) {
+          try {
+            await app.post(`/api/monsters/${id}/nickname`, { nickname })
+            dismiss()
+            reopen()
+          } catch (error) {
+            toast(scene, errorText(error instanceof ApiError ? error.code : 'network'))
+          }
+        }
+      } else if (picked === 'memories') {
+        dismiss()
+        goTo(scene, 'memories', { monsterId: id, from: scene.scene.key })
+      } else if (picked === 'buddy') {
+        try {
+          await app.post('/api/buddy', { id: isBuddy ? null : id })
+          dismiss()
+          reopen(isBuddy ? t('buddyRestDone') : t('buddyWalkDone', { name: displayNameOf(monster) }))
+        } catch (error) {
+          toast(scene, errorText(error instanceof ApiError ? error.code : 'network'))
+        }
+      }
+    },
+  }
   const worn = monster.gear ? GEARS[monster.gear].name[lang] : null
   const tune: MonsterDetailAction = {
     id: 'tune',
@@ -162,7 +212,7 @@ export function openMonsterDetail(scene: BaseScene, options: MonsterDetailOption
       }
     },
   }
-  ;[...actions, tune].forEach((action, i) => {
+  ;[...actions, nameMemories, tune].forEach((action, i) => {
     const madeBtn = button(scene, {
       id: action.id,
       x: 24 + (i % 2) * 160,

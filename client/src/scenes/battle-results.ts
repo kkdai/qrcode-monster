@@ -1,6 +1,7 @@
 import {
   FIFTH_MOVE_LEVEL,
   MAX_LEVEL,
+  MAX_ORIGIN_LENGTH,
   QUEST_ALL_CAPSULES,
   QUEST_ALL_COINS,
   QUEST_COINS,
@@ -21,9 +22,11 @@ import { app } from '../app.ts'
 import { monsterTexture } from '../art/monsters.ts'
 import { sound } from '../audio.ts'
 import { errorText, getLanguage, t } from '../i18n.ts'
+import { ApiError } from '../net.ts'
 import { updateWorld } from '../progress.ts'
 import { BOTTOM, EXTRA, HEIGHT, SAFE, WIDTH, type BaseScene } from '../ui/base.ts'
-import { choose, say } from '../ui/dialog.ts'
+import { choose, say, toast } from '../ui/dialog.ts'
+import { prompt } from '../ui/input.ts'
 import { burst, qrTexture } from '../ui/fx.ts'
 import { moveName } from '../ui/monster-info.ts'
 import { goTo } from '../ui/screen.ts'
@@ -130,9 +133,51 @@ async function mastery(scene: BaseScene, genome: string, name: string) {
 async function offerShare(scene: BaseScene, player: PublicPlayer, monsters: MonsterSave[], kind: 'caught' | 'evolved') {
   if (!scene.scene.isActive() || monsters.length === 0) return
   const displayName = (monster: MonsterSave) => monster.nickname ?? monsterName(monster.genome, monster.level, getLanguage())
+  if (kind === 'caught' && monsters.length === 1) {
+    let currentPlayer = player
+    let currentMonster = monsters[0]!
+    let originWritten = Boolean(currentMonster.origin)
+    while (scene.scene.isActive()) {
+      const choices = [
+        ...(!originWritten ? [{ id: 'write-origin', text: t('originWriteCaught'), value: 'origin' as const }] : []),
+        { id: 'share', text: t('shareCard'), value: 'share' as const, fill: COLORS.gold },
+        { id: 'skip', text: t('skipContinue'), value: 'skip' as const },
+      ]
+      const picked = await choose<'origin' | 'share' | 'skip'>(
+        scene,
+        t('shareCaughtAsk', { name: displayName(currentMonster) }),
+        choices,
+      )
+      if (!scene.scene.isActive() || picked === 'skip') return
+      if (picked === 'share') {
+        await openShareModal(scene, currentPlayer, currentMonster)
+        return
+      }
+      // Never prefill or hint scanned QR text.
+      const note = await prompt(scene, t('originPromptTitle'), {
+        placeholder: t('originPlaceholder'),
+        maxLength: MAX_ORIGIN_LENGTH,
+        value: '',
+        allowEmpty: false,
+      })
+      if (!scene.scene.isActive()) return
+      if (note !== null) {
+        try {
+          await app.post(`/api/monsters/${currentMonster.id}/origin`, { origin: note })
+          currentPlayer = app.player ?? currentPlayer
+          currentMonster = currentPlayer.monsters[currentMonster.id] ?? { ...currentMonster, origin: note }
+          originWritten = true
+          toast(scene, t('originSaved'))
+        } catch (error) {
+          toast(scene, errorText(error instanceof ApiError ? error.code : 'network'))
+        }
+      }
+    }
+    return
+  }
   const picked =
     monsters.length === 1
-      ? await choose<MonsterSave | null>(scene, t(kind === 'caught' ? 'shareCaughtAsk' : 'shareEvolvedAsk', { name: displayName(monsters[0]!) }), [
+      ? await choose<MonsterSave | null>(scene, t('shareEvolvedAsk', { name: displayName(monsters[0]!) }), [
           { id: 'share', text: t('shareCard'), value: monsters[0]!, fill: COLORS.gold },
           { id: 'skip', text: t('skipContinue'), value: null },
         ])

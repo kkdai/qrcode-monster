@@ -5,7 +5,6 @@ import { errorText, getLanguage, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
 import { BOTTOM, BaseScene, SAFE, WIDTH } from '../ui/base.ts'
 import { choose, say, toast } from '../ui/dialog.ts'
-import { prompt } from '../ui/input.ts'
 import { openMonsterDetail, type MonsterDetailAction } from '../ui/monster-detail.ts'
 import { releaseSingle } from '../ui/release-dialog.ts'
 import { backdrop, fadeIn, goTo, header } from '../ui/screen.ts'
@@ -104,7 +103,6 @@ export class PartyScene extends BaseScene {
     if (slot > 0) actions.push({ id: 'lead', text: t('toLead'), run: () => this.setParty([id, ...player.party.filter((other) => other !== id)], id) })
     if (slot < 0) actions.push({ id: 'join', text: t('toParty'), run: () => this.join(id) })
     else actions.push({ id: 'store', text: t('toStorage'), run: () => (player.party.length > 1 ? this.setParty(player.party.filter((other) => other !== id)) : say(this, t('keepOne'), 120)) })
-    actions.push({ id: 'rename', text: t('rename'), run: () => this.rename(id) })
     actions.push({ id: 'lock', text: monster.locked ? t('unlock') : t('lock'), ...(monster.locked ? { fill: COLORS.gold } : {}), run: () => this.toggleLock(id, !monster.locked) })
     actions.push({ id: 'release', text: t('release'), fill: 0xffd0d0, run: () => this.release(id) })
     openMonsterDetail(this, { player, monster, actions, depth: 50, reopen: (toastMsg) => this.scene.restart({ open: id, ...(toastMsg ? { toastMsg } : {}) }) })
@@ -131,12 +129,6 @@ export class PartyScene extends BaseScene {
       { id: 'cancel', text: t('cancel'), value: null },
     ], 120)
     if (out) await this.setParty(player.party.map((member) => (member === out ? id : member)), id)
-  }
-
-  private async rename(id: string) {
-    const monster = app.player!.monsters[id]!
-    const nickname = await prompt(this, t('rename'), { placeholder: t('nicknamePlaceholder'), maxLength: 12, value: monster.nickname ?? '', allowEmpty: true })
-    if (nickname !== null) await this.change(() => app.post(`/api/monsters/${id}/nickname`, { nickname }), id)
   }
 
   private toggleLock(id: string, locked: boolean) {

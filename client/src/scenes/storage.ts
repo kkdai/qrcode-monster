@@ -22,7 +22,6 @@ import { errorText, t } from '../i18n.ts'
 import { ApiError } from '../net.ts'
 import { BOTTOM, BaseScene, SAFE, WIDTH, type Target } from '../ui/base.ts'
 import { choose, say, toast } from '../ui/dialog.ts'
-import { prompt } from '../ui/input.ts'
 import { openMonsterDetail, type MonsterDetailAction } from '../ui/monster-detail.ts'
 import { ELEMENT_COLORS } from '../ui/monster-info.ts'
 import { releaseBatch, releaseSingle, type BlockedSummary } from '../ui/release-dialog.ts'
@@ -621,22 +620,6 @@ export class StorageScene extends BaseScene {
               }
             },
           },
-      {
-        id: 'rename',
-        text: t('rename'),
-        run: async (dismiss) => {
-          const nickname = await prompt(this, t('rename'), {
-            placeholder: t('nicknamePlaceholder'),
-            maxLength: 12,
-            value: monster.nickname ?? '',
-            allowEmpty: true,
-          })
-          if (nickname !== null && (await this.runChange(() => app.post(`/api/monsters/${id}/nickname`, { nickname })))) {
-            dismiss()
-            this.restartWith({})
-          }
-        },
-      },
       {
         id: 'release',
         text: t('release'),

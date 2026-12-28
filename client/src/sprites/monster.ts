@@ -4,11 +4,21 @@ import { backStripes, behind, details, ears, flame, leaf, onHead, tail, zigzag, 
 import { Pen } from './pen.ts'
 import { TEMPLATES } from './plans.ts'
 import { regaliaBehind, regaliaOver } from './regalia.ts'
-import { SIZE, createPixels, curve, ellipse, polygon, type Pixels } from './raster.ts'
+import { CENTER, GROUND, SIZE, createPixels, curve, ellipse, polygon, type Pixels } from './raster.ts'
 
 export interface Sprite {
   pixels: Pixels
   floats: boolean
+}
+
+export interface SpriteHeadBox {
+  pixels: Pixels
+  /** Head center X in 48×48 sprite pixels. */
+  cx: number
+  /** Design-space head top Y projected into 48×48 sprite pixels. */
+  topY: number
+  /** Design-space head half-width projected into sprite pixels. */
+  rxPx: number
 }
 
 /** Individual traits from genome bytes that do not decide the family's silhouette. */
@@ -52,6 +62,22 @@ function element(pen: Pen, genome: Genome, anchors: Anchors) {
 export function drawMonster(genome: Genome, stage: Stage, back = false): Sprite {
   // Lay out once without painting to learn how much room the parts need, then paint.
   return compose(genome, stage, back, compose(genome, stage, back, 1, true).fit)
+}
+
+/** Draws the sprite and projects its template head anchor into final 48×48 pixel coordinates. */
+export function spriteHeadBox(genome: Genome, stage: Stage, back = false): SpriteHeadBox {
+  const fit = compose(genome, stage, back, 1, true).fit
+  const { pixels } = compose(genome, stage, back, fit)
+  const { form } = speciesOf(genome)
+  const template = TEMPLATES[form.plans[stage - 1]!]
+  const anchors = template.anchors[stage - 1]!
+  const scale = [0.74, 0.9, 0.94][stage - 1]! * fit
+  return {
+    pixels,
+    cx: Math.round(CENTER + (anchors.head[0] - CENTER) * scale),
+    topY: Math.round(GROUND + (anchors.head[1] - anchors.ry - GROUND) * scale),
+    rxPx: Math.max(4, Math.round(anchors.rx * scale)),
+  }
 }
 
 function compose(genome: Genome, stage: Stage, back: boolean, fit: number, measuring = false): Sprite & { fit: number } {

@@ -121,7 +121,7 @@ await scenario(async (context) => {
     stored.shards = { fire: 12, water: 3, electric: 40, wood: 0 }
   })
   const token = await page.evaluate(() => localStorage.getItem('qrm.token'))
-  const world = JSON.stringify({ [released.id]: { storiesSeen: ['traitsIntro', 'gearIntro'] } })
+  const world = JSON.stringify({ [released.id]: { storiesSeen: ['traitsIntro', 'gearIntro', 'buddyIntro'] } })
   for (const view of [VIEWS.mobile, SMALL_VIEW]) {
     for (const lang of ['zh-TW', 'en', 'ja'] as const) {
       const check = await open(view)
