@@ -37,6 +37,13 @@ import {
   type SeasonRewardSnapshot,
 } from './season.ts'
 import { GEAR_IDS, type GearId } from './gear.ts'
+import {
+  normalizeBond,
+  normalizeMemories,
+  normalizeOrigin,
+  type Memory,
+  type MonsterBond,
+} from './bond.ts'
 import { isMonsterGenome, type Genome } from './genome.ts'
 import { isLoadout, type MoveId } from './moves.ts'
 import { QUEST_COUNT, type QuestsSave } from './quests.ts'
@@ -103,6 +110,10 @@ export interface MonsterSave {
   gear?: GearId
   /** Chosen loadout. Absent means the four moves learned by level 14. */
   moves?: MoveId[]
+  /** Private note about where the player met this monster (1..20 code points). Never exposed to others. */
+  origin?: string
+  bond?: MonsterBond
+  memories?: Memory[]
 }
 
 export interface PlayerSave {
@@ -116,6 +127,8 @@ export interface PlayerSave {
   /** Crafted gear not worn by any monster. */
   gear: Partial<Record<GearId, number>>
   party: string[]
+  /** Walking companion monster ID in town, or null when resting. */
+  buddy: string | null
   presets: PartyPreset[]
   monsters: Record<string, MonsterSave>
   scans: Record<Genome, { caught: boolean; lastDay: string; misses?: number }>
@@ -295,8 +308,26 @@ export function upgradeSave(raw: unknown): PlayerSave {
       const usable =
         isMonsterGenome(genome) && typeof level === 'number' && Array.isArray(moves) && isLoadout(genome, level, moves as MoveId[])
       if (!usable) delete record.moves
+      const origin = normalizeOrigin(record.origin)
+      if (origin !== undefined) record.origin = origin
+      else delete record.origin
+      const bond = normalizeBond(record.bond)
+      if (bond !== undefined) record.bond = bond
+      else delete record.bond
+      const memories = normalizeMemories(record.memories)
+      if (memories !== undefined) record.memories = memories
+      else delete record.memories
     }
   }
+
+  const monsterMap =
+    copy.monsters && typeof copy.monsters === 'object' && !Array.isArray(copy.monsters)
+      ? (copy.monsters as Record<string, unknown>)
+      : {}
+  const hasMonster = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && Object.hasOwn(monsterMap, id)
+  const firstParty = Array.isArray(copy.party) && hasMonster(copy.party[0]) ? copy.party[0] : null
+  const buddy: string | null =
+    copy.buddy === null ? null : hasMonster(copy.buddy) ? copy.buddy : firstParty
 
   const normalizePairMap = (rawMap: unknown): Record<string, number> => {
     const out: Record<string, number> = {}
@@ -535,6 +566,7 @@ export function upgradeSave(raw: unknown): PlayerSave {
 
   return {
     ...(copy as PlayerSave),
+    buddy,
     items,
     shards,
     gear,

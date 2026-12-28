@@ -9,12 +9,15 @@ import {
   TOWER_FLOORS,
   TOWN_WILD_EXP,
   TRAINERS,
+  applyMonsterBond,
   applyQuestProgress,
   dayOf,
   gainExp,
+  isGuardianTrainer,
   randomGenome,
   randomInt,
   recordFamily,
+  recordMonsterMemory,
   regionOpen,
   speciesOf,
   stageOf,
@@ -160,11 +163,24 @@ export function settleEncounter(
     const growth = gainExp(monster, earned)
     if (growth.to > growth.from) levelsGained += growth.to - growth.from
     recordFamily(player, monster.genome, stageOf(monster.level))
+    if (growth.evolved) {
+      const fromStage = stageOf(growth.from)
+      const toStage = stageOf(growth.to)
+      for (let stage = fromStage + 1; stage <= toStage; stage++) {
+        if (stage === 2 || stage === 3) {
+          recordMonsterMemory(monster, { kind: 'evolved', stage, at: now })
+        }
+      }
+    }
+    if (growth.from < MAX_LEVEL && growth.to >= MAX_LEVEL) {
+      recordMonsterMemory(monster, { kind: 'maxed', at: now })
+    }
     if (growth.exp > 0) rewards.growth.push({ id: monster.id, ...growth })
   })
 
   const { source } = encounter
   const foes = state.teams[1].members
+  const whiteout = team.members.every((fighter) => fighter.hp <= 0)
   if (result === 'win') {
     const level = Math.max(...foes.map((foe) => foe.level))
     rewards.coins = (20 + 5 * level) * (source.type === 'trainer' ? 3 : 1)
@@ -174,6 +190,19 @@ export function settleEncounter(
       rewards.coins += TRAINERS[source.id].bonus
     }
     player.coins += rewards.coins
+    if (!whiteout) {
+      for (const fighter of team.members) {
+        if (fighter.hp <= 0) continue
+        const monster = player.monsters[fighter.id]
+        if (monster) applyMonsterBond(monster, 'win', now)
+      }
+    }
+    if (rewards.firstClear && source.type === 'trainer' && isGuardianTrainer(source.id)) {
+      for (const fighter of team.members) {
+        const monster = player.monsters[fighter.id]
+        if (monster) recordMonsterMemory(monster, { kind: 'guardian', trainer: source.id, at: now })
+      }
+    }
   }
 
   // Running and dropping the connection cost nothing; the start limiter covers retries.
@@ -226,7 +255,7 @@ export function settleEncounter(
     }
   }
 
-  if (team.members.every((fighter) => fighter.hp <= 0)) {
+  if (whiteout) {
     rewards.whiteout = Math.floor(player.coins / 10)
     player.coins -= rewards.whiteout
     heal(player)

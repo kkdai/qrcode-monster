@@ -48,12 +48,13 @@ export function isHighRarity(genome: Genome): boolean {
   return rarity === 'epic' || rarity === 'legendary'
 }
 
-export type ReleaseBlock = 'monster_locked' | 'in_party' | 'in_preset' | 'last_monster'
+export type ReleaseBlock = 'monster_locked' | 'in_party' | 'is_buddy' | 'in_preset' | 'last_monster'
 
 /** Returns why a monster cannot be released, or null when release is permitted. */
 export function releaseBlockOf(
   player: {
     party: readonly string[]
+    buddy?: string | null
     monsters: Record<string, { locked?: boolean }>
     presets: ReadonlyArray<PartyPreset>
   },
@@ -64,6 +65,7 @@ export function releaseBlockOf(
   if (monster.locked === true) return 'monster_locked'
   if (Object.keys(player.monsters).length <= 1) return 'last_monster'
   if (player.party.includes(id)) return 'in_party'
+  if (player.buddy === id) return 'is_buddy'
   if (player.presets.some((preset) => preset.ids.includes(id))) return 'in_preset'
   return null
 }

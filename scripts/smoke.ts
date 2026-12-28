@@ -121,6 +121,21 @@ try {
   assert.equal((await alice.me()).party.length, 2)
   step('scanned QR codes and captured a monster')
 
+  const caughtId = (await alice.me()).party[1]!
+  const withBuddy = (await alice.api('POST', '/api/buddy', { id: caughtId })).player
+  assert.equal(withBuddy.buddy, caughtId)
+  await alice.api('POST', `/api/monsters/${caughtId}/bond`, { kind: 'pet' })
+  const afterSnack = (await alice.api('POST', `/api/monsters/${caughtId}/bond`, { kind: 'snack' })).player
+  assert.equal(afterSnack.monsters[caughtId]!.bond?.points, 4)
+  assert.equal(afterSnack.monsters[caughtId]!.bond?.pets, 1)
+  assert.equal(afterSnack.monsters[caughtId]!.bond?.snack, true)
+  await alice.api('POST', `/api/monsters/${caughtId}/origin`, { origin: '街角咖啡廳' })
+  const reread = await alice.me()
+  assert.equal(reread.buddy, caughtId)
+  assert.equal(reread.monsters[caughtId]!.origin, '街角咖啡廳')
+  assert.equal(reread.monsters[caughtId]!.bond?.points, 4)
+  step('set buddy, petted, fed snack, and saved origin')
+
   for (let fight = 0; fight < 20 && (await alice.me()).monsters[alice.starterId]!.level < 7; fight++) {
     await battle(alice, { type: 'grass' })
     await alice.api('POST', '/api/heal')

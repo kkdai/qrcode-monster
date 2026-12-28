@@ -563,11 +563,12 @@ export class StorageScene extends BaseScene {
   private async runBatchRelease() {
     if (this.selected.size === 0) return
     const player = app.player!
-    const blocked: BlockedSummary = { locked: 0, party: 0, preset: 0 }
+    const blocked: BlockedSummary = { locked: 0, party: 0, buddy: 0, preset: 0 }
     for (const monster of this.list) {
       const reason = releaseBlockOf(player, monster.id)
       if (reason === 'monster_locked') blocked.locked += 1
       else if (reason === 'in_party') blocked.party += 1
+      else if (reason === 'is_buddy') blocked.buddy += 1
       else if (reason === 'in_preset') blocked.preset += 1
     }
     this.modalOpen = true

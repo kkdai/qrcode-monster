@@ -73,8 +73,8 @@ export const TRAITS: Record<TraitId, { name: Localized; description: Localized }
 
 /**
  * Byte 31 decides the trait because nothing else reads it: 0 to 6 are element, rarity and stats, 7 the
- * family, 8 and 9 the moves, 10 to 15 the looks, and 17, 18, 21, 25, 26, 29 and 30 the generation.
- * So a trait says nothing about what else a monster is.
+ * family, 8 and 9 the moves, 10 to 15 the looks, 17, 18, 21, 25, 26, 29 and 30 the generation, and
+ * 28 the personality. So a trait says nothing about what else a monster is.
  */
 export function traitOf(genome: Genome): TraitId {
   return TRAIT_IDS[genomeByte(genome, 31) % TRAIT_IDS.length]!
