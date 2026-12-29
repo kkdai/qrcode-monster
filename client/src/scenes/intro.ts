@@ -29,7 +29,7 @@ export class IntroScene extends BaseScene {
     await say(this, t('prof1'))
     await say(this, t('prof2'))
     let name: string | null = null
-    while (!name) name = await prompt(this, t('askName'), { placeholder: t('namePlaceholder'), maxLength: 12 })
+    while (!name) name = await prompt(this, t('askName'), { placeholder: t('namePlaceholder'), maxLength: 12, value: t('defaultName') })
     this.tweens.add({ targets: professor, alpha: 0, duration: 200 })
     this.pickStarter(name)
   }

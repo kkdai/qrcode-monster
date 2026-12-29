@@ -5,6 +5,7 @@ import {
   TRAITS,
   damageOf,
   formatCardName,
+  hasCaught,
   moveOf,
   type Action,
   type BattleEvent,
@@ -65,6 +66,8 @@ export class BattleScene extends BaseScene {
   private offered: string | null = null
   private stopLoading: (() => void) | null = null
   private forfeited = false
+  private firstCatch = false
+  private catchPressed = false
 
   constructor() {
     super('battle')
@@ -85,6 +88,8 @@ export class BattleScene extends BaseScene {
     this.roundText = null
     this.offered = null
     this.forfeited = false
+    this.firstCatch = false
+    this.catchPressed = false
     const run = ++this.run
     app.onEmote = (side, emote) => {
       if (this.view && this.pvp) this.pvp.showEmote(side, this.view.side, emote)
@@ -235,7 +240,12 @@ export class BattleScene extends BaseScene {
         if (this.view?.clone) return showCloneResults(this, message.result, message.rewards, this.forfeited)
         if (message.rewards.raid) return showRaidResults(this, message.rewards.raid, message.rewards.quests)
         if (kind === 'pvp') return showMatchResults(this, message.result, message.rewards, message.player)
-        await showResults(this, message.result, message.rewards, message.player, (text) => this.tell(text))
+        const wildCapturable = kind === 'wild' && this.view?.captureBlock === null
+        const source = app.battleSource
+        await showResults(this, message.result, message.rewards, message.player, (text) => this.tell(text), {
+          wild: wildCapturable,
+          source,
+        })
         if (run !== this.run || !this.scene.isActive()) return
         // A lost party always wakes up outside the town clinic.
         if (message.rewards.whiteout !== null) {
@@ -243,6 +253,7 @@ export class BattleScene extends BaseScene {
           if (app.battleRegion === 'tower') app.notice = 'towerReset'
         }
         app.battleRegion = null
+        app.clearBattleSource()
         return goTo(this, 'town')
       }
       case 'rejected':
@@ -252,6 +263,7 @@ export class BattleScene extends BaseScene {
       case 'abort':
         if (this.view) this.hideMenu()
         this.stopLoading?.()
+        app.clearBattleSource()
         app.notice = message.notice
         await app.refresh().catch(() => {})
         return goTo(this, 'town')
@@ -279,8 +291,9 @@ export class BattleScene extends BaseScene {
     // Reopened while a replacement is pending: the fallen one is not standing there.
     if (you.hp <= 0) this.you.sprite.setVisible(false)
     if (view.foe.active.hp <= 0) this.foe.sprite.setVisible(false)
+    this.firstCatch = Boolean(view.kind === 'wild' && view.captureBlock === null && view.sureCapture && app.player && !hasCaught(app.player))
     if (view.rule) await this.narrate(t(`ruleIntro_${view.rule}`), 1100)
-    if (view.kind === 'wild' && view.captureBlock === null) {
+    if (view.kind === 'wild' && view.captureBlock === null && !this.firstCatch) {
       if (view.sureCapture) await this.narrate(t('scanSureOpen'), 900)
       else if ((view.scanMisses ?? 0) > 0) await this.narrate(t('scanMissOpen', { n: view.scanMisses!, max: SCAN_SURE_AFTER }), 850)
     }
@@ -335,13 +348,13 @@ export class BattleScene extends BaseScene {
       this.menu.showWaiting(view)
     } else {
       const pebbleHint = this.takePebbleHint(view)
-      this.menu.show(view, 'root', { pebbleHint })
+      this.menu.show(view, 'root', { pebbleHint, pulseCatch: this.firstCatch && !this.catchPressed })
     }
   }
 
   /** Shows a one-time hint when a wild capturable foe is healthy and a move could knock it out. */
   private takePebbleHint(view: BattleView): boolean {
-    if (view.kind !== 'wild' || view.captureBlock !== null || view.phase !== 'choose') return false
+    if (view.kind !== 'wild' || view.captureBlock !== null || view.sureCapture || view.phase !== 'choose') return false
     if (view.you.items.pebble <= 0 || view.foe.active.hp <= 1) return false
     if (view.foe.active.hp / view.foe.active.maxHp < 0.5) return false
     const playerId = app.player?.id
@@ -378,6 +391,7 @@ export class BattleScene extends BaseScene {
   private choose(action: Action) {
     const view = this.view!
     if (action.type === 'forfeit') this.forfeited = true
+    if (action.type === 'capsule' || action.type === 'capsulePlus') this.catchPressed = true
     this.hideMenu()
     this.message.setText(this.waitingText())
     if (!app.send({ type: 'battle.action', battleId: view.battleId, turn: view.turn, action })) {

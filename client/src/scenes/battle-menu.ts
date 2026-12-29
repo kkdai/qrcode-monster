@@ -1,5 +1,7 @@
 import {
   COOKIE_MAX_USES,
+  catchBonus,
+  catchChance,
   effectiveness,
   monsterName,
   moveOf,
@@ -15,7 +17,7 @@ import { getLanguage, t } from '../i18n.ts'
 import type { BaseScene } from '../ui/base.ts'
 import { DROP } from './battle-actor.ts'
 import { ELEMENT_COLORS, moveName } from '../ui/monster-info.ts'
-import { COLORS, button, label, panel, squeeze, type Button } from '../ui/widgets.ts'
+import { COLORS, button, label, squeeze, type Button } from '../ui/widgets.ts'
 
 export type MenuPage = 'root' | 'moves' | 'bag' | 'swap' | 'forfeit'
 
@@ -63,7 +65,8 @@ export class BattleMenu {
   private readonly prompt: (text: string) => void
   private view: BattleView | null = null
   private parts: Array<{ destroy(): void }> = []
-  private hintParts: Array<{ destroy(): void }> = []
+  private pulseTween: Phaser.Tweens.Tween | null = null
+  private pulseActive = false
 
   constructor(scene: BaseScene, send: (action: Action) => void, prompt: (text: string) => void) {
     this.scene = scene
@@ -72,29 +75,32 @@ export class BattleMenu {
   }
 
   clear() {
+    this.stopPulse()
     for (const part of this.parts.splice(0)) part.destroy()
-    this.clearHint()
   }
 
-  private clearHint() {
-    for (const part of this.hintParts.splice(0)) part.destroy()
+  private stopPulse() {
+    this.pulseTween?.stop()
+    this.pulseTween = null
   }
 
-  show(view: BattleView, page: MenuPage = 'root', options: { pebbleHint?: boolean } = {}) {
+  show(view: BattleView, page: MenuPage = 'root', options: { pebbleHint?: boolean; pulseCatch?: boolean } = {}) {
     this.clear()
     this.view = view
+    if (options.pulseCatch !== undefined) this.pulseActive = options.pulseCatch
     const you = view.you.party[view.you.active]!
     const name = you.nickname ?? monsterName(you.genome, you.level, getLanguage())
     if (view.phase === 'replace') {
       this.prompt(t('chooseNext'))
       return this.swapPage(view, false)
     }
-    this.prompt(t('whatWill', { name }))
+    const rootPrompt = options.pebbleHint ? t('pebbleHint') : this.pulseActive ? t('firstCatchOpen') : t('whatWill', { name })
+    this.prompt(page === 'root' ? rootPrompt : t('whatWill', { name }))
     if (page === 'moves') this.movesPage(view)
     else if (page === 'bag') this.bagPage(view)
     else if (page === 'swap') this.swapPage(view, true)
     else if (page === 'forfeit') this.forfeitPage(() => this.show(view))
-    else this.rootPage(view, Boolean(options.pebbleHint))
+    else this.rootPage(view, this.pulseActive)
   }
 
   /** Nothing left to choose this turn, though a PvP player may still give up. */
@@ -133,28 +139,12 @@ export class BattleMenu {
     this.parts.push(g, label(this.scene, 186, DY + 424, '⚡', { size: 12, color: 0xffe45c }))
   }
 
-  private rootPage(view: BattleView, showPebbleHint: boolean) {
+  private rootPage(view: BattleView, pulseCatch: boolean) {
     this.energy(view)
-    if (showPebbleHint) {
-      const box = panel(this.scene, 8, DY + 450, 344, 56, 0xfff3c8)
-      const text = label(this.scene, 18, DY + 458, t('pebbleHint'), { size: 14, wrap: 244 })
-      if (text.height > 42) squeeze(text, 244, 40)
-      const skip = button(this.scene, {
-        id: 'skip',
-        x: 274,
-        y: DY + 454,
-        w: 72,
-        h: 48,
-        size: 14,
-        fill: COLORS.panel,
-        text: t('storySkip'),
-        sfx: 'cancel',
-        onPress: () => this.clearHint(),
-      })
-      if (skip.label) squeeze(skip.label, 62, 38)
-      this.hintParts.push(box, text, skip)
-    }
     const can = (type: Action['type']) => view.actions.some((action) => action.type === type)
+    if (view.kind === 'wild' && view.captureBlock === null) {
+      this.catchButton(view, can, pulseCatch)
+    }
     const entries = [
       { id: 'fight', text: t('fight'), fill: 0xffd8c8, enabled: can('move'), go: () => this.show(view, 'moves') },
       { id: 'swap', text: t('swap'), fill: 0xcfe8ff, enabled: can('switch'), go: () => this.show(view, 'swap') },
@@ -170,6 +160,86 @@ export class BattleMenu {
     entries.forEach((entry, i) => {
       this.add(button(this.scene, { id: entry.id, x: SLOTS[i]![0], y: SLOTS[i]![1], w: noBag && i === 2 ? 344 : 168, h: 58, size: 18, text: entry.text, fill: entry.fill, enabled: entry.enabled, onPress: entry.go }))
     })
+  }
+
+  private catchButton(view: BattleView, can: (type: Action['type']) => boolean, pulseCatch: boolean) {
+    const bx = 8
+    const by = DY + 450
+    const bw = 344
+    const bh = 56
+    const usePlus = view.you.items.capsule <= 0 && view.you.items.capsulePlus > 0
+    const item: 'capsule' | 'capsulePlus' = usePlus ? 'capsulePlus' : 'capsule'
+    const count = usePlus ? view.you.items.capsulePlus : view.you.items.capsule
+    const enabled = count > 0 && can(item)
+    const dot = getLanguage() === 'en' ? ' · ' : '・'
+    let subText: string
+    if (count <= 0) {
+      subText = `${t('capsule')} ×0`
+    } else {
+      const foe = view.foe.active
+      const chance = catchChance(foe.genome, foe.hp, foe.maxHp, foe.ailment !== null, catchBonus(usePlus, view.cookieTurns > 0))
+      const odds = view.sureCapture
+        ? t('catchOddsSure')
+        : chance >= 0.6
+          ? t('catchOddsEasy')
+          : chance >= 0.3
+            ? t('catchOddsFair')
+            : t('catchOddsHard')
+      subText = `${t(item)} ×${count}${dot}${odds}`
+    }
+    const made = this.add(
+      button(this.scene, {
+        id: 'catch',
+        x: bx,
+        y: by,
+        w: bw,
+        h: bh,
+        fill: COLORS.gold,
+        enabled,
+        onPress: () => {
+          this.pulseActive = false
+          this.stopPulse()
+          this.send({ type: item })
+        },
+      }),
+    )
+    // Two-line layout keeps the main verb prominent while the detail line fits all 3 languages at crisp 12px.
+    const alpha = enabled ? 1 : 0.75
+    const title = label(this.scene, bw / 2, 17, t('catchBtn'), { size: 20, color: COLORS.ink, align: 'center' })
+      .setOrigin(0.5)
+      .setAlpha(alpha)
+    const sub = label(this.scene, bw / 2, 39, subText, { size: 12, color: enabled ? 0x3b2c0a : COLORS.ink, align: 'center' })
+      .setOrigin(0.5)
+      .setFontSize(12)
+      .setAlpha(alpha)
+    made.container.add([title, sub])
+    if (!enabled) {
+      // Passive tap zone matching the bag page: explains where to get more frames without exposing an active target.
+      const zone = this.scene.add.zone(bx + bw / 2, by + bh / 2, bw, bh).setInteractive({ useHandCursor: true })
+      zone.on('pointerup', () => {
+        sound.unlock()
+        sound.play('cancel')
+        this.prompt(t('catchNoFrames'))
+      })
+      this.parts.push(zone)
+    } else if (pulseCatch) {
+      const pulse = { s: 1 }
+      const cx = bx + bw / 2
+      const cy = by + bh / 2
+      this.pulseTween = this.scene.tweens.add({
+        targets: pulse,
+        s: 1.025,
+        yoyo: true,
+        repeat: -1,
+        duration: 520,
+        ease: 'Sine.inOut',
+        onUpdate: () => {
+          if (!made.container.active) return
+          made.container.setScale(pulse.s)
+          made.container.setPosition(Math.round(cx - (bw * pulse.s) / 2), Math.round(cy - (bh * pulse.s) / 2))
+        },
+      })
+    }
   }
 
   private movesPage(view: BattleView) {

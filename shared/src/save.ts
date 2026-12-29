@@ -61,6 +61,8 @@ export const DAILY_PVP_REWARDS = 10
 export const PVP_LEVEL = 25
 /** After this many battles on the same scanned QR with at least one thrown capsule and no capture, the next capsule cannot fail. */
 export const SCAN_SURE_AFTER = 3
+/** Players who have not caught a monster yet skip scan cooldown while their highest party monster is below this level. */
+export const FIRST_CATCH_MAX_LEVEL = 10
 export const ITEM_PRICES = {
   potion: 50,
   potionBig: 150,
@@ -163,6 +165,15 @@ export type PublicPlayer = Omit<PlayerSave, 'tokenHash' | 'backupHash' | 'lastSe
   friends: PublicFriendsState
   raid: PublicRaidState
   season: PublicSeasonState
+}
+
+/** Derived from existing save fields: true once the player has ever caught a monster beyond the starter. */
+export function hasCaught(player: Pick<PlayerSave, 'monsters' | 'families' | 'scans'>): boolean {
+  return (
+    Object.keys(player.monsters).length > 1 ||
+    Object.keys(player.families).length > 1 ||
+    Object.values(player.scans).some((scan) => scan.caught)
+  )
 }
 
 /** Records a family and its highest stage reached so far. */

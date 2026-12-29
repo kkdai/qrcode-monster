@@ -14,7 +14,7 @@ import { encounterTransition } from '../ui/fx.ts'
 import { prompt } from '../ui/input.ts'
 import { runRestoreFlow } from '../ui/restore.ts'
 import { backdrop, fadeIn, goTo, header, loading } from '../ui/screen.ts'
-import { COLORS, button, label, panel } from '../ui/widgets.ts'
+import { COLORS, button, label, panel, squeeze } from '../ui/widgets.ts'
 
 const BUTTONS = BOTTOM - 200
 const SAMPLE_ROW = BOTTOM - 100
@@ -65,6 +65,12 @@ export class ScanScene extends BaseScene {
     this.imagePicker()
     button(this, { id: 'type', x: 184, y: BUTTONS, w: 160, h: 56, text: t('typeText'), onPress: () => void this.typeText() })
     if (this.mode === 'battle') {
+      const sampleHint = label(this, WIDTH / 2, BUTTONS + 56 + 22, t('sampleHint'), {
+        size: 12,
+        color: 0xcfc6ff,
+        align: 'center',
+      }).setOrigin(0.5)
+      if (sampleHint.width > WIDTH - 32) squeeze(sampleHint, WIDTH - 32)
       SAMPLES.forEach((text, index) => {
         button(this, { id: `sample-${index + 1}`, x: 16 + index * 112, y: SAMPLE_ROW, w: 104, h: 52, size: 12, text: t('sample', { n: index + 1 }), onPress: () => void this.submit(text) })
       })

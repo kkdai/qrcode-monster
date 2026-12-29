@@ -12,6 +12,7 @@ import {
   bondToday,
   dayOf,
   formatCardName,
+  hasCaught,
   heartLevelOf,
   marksOf,
   personalityOf,
@@ -374,7 +375,12 @@ export class TownScene extends BaseScene {
       newsShown = true
       await this.during(() => say(this, t('gearIntro')))
       if (!this.scene.isActive()) return
-    } else if (!seen('buddyIntro') && buddy) {
+    } else if (!seen('firstScanIntro') && !hasCaught(player)) {
+      markSeen('firstScanIntro')
+      newsShown = true
+      await this.during(() => say(this, t('firstScanIntro')))
+      if (!this.scene.isActive()) return
+    } else if (!seen('buddyIntro') && buddy && hasCaught(player)) {
       markSeen('buddyIntro')
       newsShown = true
       await this.during(() => say(this, t('buddyIntro')))
@@ -1141,6 +1147,16 @@ export class TownScene extends BaseScene {
     drawPanel(icon, 10, 18, 24, 24, 0xffffff, COLORS.ink)
     icon.fillStyle(COLORS.ink).fillRect(15, 23, 5, 5).fillRect(24, 23, 5, 5).fillRect(15, 32, 5, 5).fillRect(24, 32, 3, 3)
     scan.container.add(icon)
+    if (app.player && !hasCaught(app.player)) {
+      // Sits in the open gap between the d-pad and A button above Scan; stays below dialogs (depth 0) and non-interactive.
+      const arrow = label(this, 154 + 64, BOTTOM - 96, '▼', {
+        size: 28,
+        color: COLORS.gold,
+        align: 'center',
+        stroke: COLORS.ink,
+      }).setOrigin(0.5)
+      this.tweens.add({ targets: arrow, y: BOTTOM - 88, yoyo: true, repeat: -1, duration: 420, ease: 'Sine.inOut' })
+    }
 
     const statuses = app.player ? questStatuses(app.player, dayOf(Date.now())) : []
     const doneQuests = statuses.filter((quest) => quest.done).length

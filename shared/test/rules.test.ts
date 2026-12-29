@@ -3,6 +3,7 @@ import {
   ELEMENTS,
   FAMILIES_PER_ELEMENT,
   FAMILY_NAMES,
+  FIRST_CATCH_MAX_LEVEL,
   GENOME_PREFIX,
   LANGUAGES,
   MAX_ENERGY,
@@ -17,6 +18,7 @@ import {
   TRAINERS,
   abandon,
   applyQuestProgress,
+  catchBonus,
   catchChance,
   createBattle,
   createRng,
@@ -27,6 +29,7 @@ import {
   familyGenome,
   familyKeyOf,
   gainExp,
+  hasCaught,
   itemUnlocked,
   legalActions,
   marksOf,
@@ -670,5 +673,75 @@ describe('regions, guardian rules and new items', () => {
     })
     pvp.teams[0].members[0]!.ailment = { kind: 'burn', turns: 2 }
     expect(legalActions(pvp, 0).filter((a) => a.type !== 'move' && a.type !== 'forfeit')).toEqual([])
+  })
+})
+
+describe('first-catch helpers', () => {
+  const starter = { id: 'starter', genome: STARTERS.fire, level: 5, exp: 0, hp: 30, caughtAt: 1 }
+
+  it('derives hasCaught for a new player, evolved starter, and caught-then-released player', () => {
+    expect(FIRST_CATCH_MAX_LEVEL).toBe(10)
+    const starterFamily = familyKeyOf(STARTERS.fire)
+    const waterFamily = familyKeyOf(STARTERS.water)
+    const families = (entries: Array<[typeof starterFamily, 1 | 2 | 3]>) =>
+      Object.fromEntries(entries) as Record<typeof starterFamily, 1 | 2 | 3>
+
+    // Brand new player: 1 starter, 1 family, no scans.
+    expect(hasCaught({ monsters: { starter }, families: families([[starterFamily, 1]]), scans: {} })).toBe(false)
+
+    // Scanned a QR without catching it: still false.
+    expect(
+      hasCaught({
+        monsters: { starter },
+        families: families([[starterFamily, 1]]),
+        scans: { [STARTERS.water]: { caught: false, lastDay: '2026-12-29' } },
+      }),
+    ).toBe(false)
+
+    // Evolved starter (same family, stage 3): still false.
+    expect(
+      hasCaught({
+        monsters: { starter: { ...starter, level: 25 } },
+        families: families([[starterFamily, 3]]),
+        scans: {},
+      }),
+    ).toBe(false)
+
+    // Caught a second monster (even of the same family): true.
+    expect(
+      hasCaught({
+        monsters: { starter, second: { ...starter, id: 'second' } },
+        families: families([[starterFamily, 1]]),
+        scans: {},
+      }),
+    ).toBe(true)
+
+    // Caught another family (e.g. grass) and released it: families still has >1 entry -> true.
+    expect(
+      hasCaught({
+        monsters: { starter },
+        families: families([
+          [starterFamily, 1],
+          [waterFamily, 1],
+        ]),
+        scans: {},
+      }),
+    ).toBe(true)
+
+    // Caught a same-family QR and released it: scans[].caught is true -> true.
+    expect(
+      hasCaught({
+        monsters: { starter },
+        families: families([[starterFamily, 1]]),
+        scans: { [STARTERS.fire]: { caught: true, lastDay: '2026-12-29' } },
+      }),
+    ).toBe(true)
+  })
+
+  it('computes shared catchBonus multipliers consistently', () => {
+    expect(catchBonus(false, false)).toBe(1)
+    expect(catchBonus(true, false)).toBe(1.5)
+    expect(catchBonus(false, true)).toBe(1.3)
+    expect(catchBonus(true, true)).toBeCloseTo(1.95, 5)
   })
 })

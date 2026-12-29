@@ -40,7 +40,7 @@ await scenario(async ({ url, dataDir, open, step }) => {
   })
   // Suppress one-time town/traits/gear stories for deterministic navigation.
   const seededWorld = JSON.stringify({
-    [initial.id]: { visited: ['town'], storiesSeen: ['town', 'traitsIntro', 'gearIntro', 'buddyIntro'], marksShown: ['market'] },
+    [initial.id]: { visited: ['town'], storiesSeen: ['firstScanIntro', 'town', 'traitsIntro', 'gearIntro', 'buddyIntro'], marksShown: ['market'] },
   })
   await page.evaluate(([w]) => localStorage.setItem('qrm.world', w!), [seededWorld])
   await page.reload()
@@ -108,11 +108,13 @@ await scenario(async ({ url, dataDir, open, step }) => {
   }
   step('verified shop in 3 languages on 390x844 and 360x640')
 
-  // 3. One-time pebble hint (Lv.30 lead vs low-level grass monster) + skip + verify it only shows once.
+  // 3. One-time pebble hint (Lv.30 lead vs low-level grass monster) + verify it only shows once.
   await edit((stored) => {
     const lead = stored.monsters[stored.party[0]]
     lead.level = 30
     lead.hp = statsOf(lead.genome, 30).hp
+    // Past first catch so normal capture odds, pebble hint, and 3-miss pity apply.
+    stored.monsters.caught0 = { ...lead, id: 'caught0', level: 5, hp: statsOf(lead.genome, 5).hp }
     stored.items.pebble = 5
     stored.items.cookie = 3
     stored.items.capsule = 5
@@ -138,18 +140,17 @@ await scenario(async ({ url, dataDir, open, step }) => {
   await game.waitFor('fight')
   await game.sees(/用小石頭慢慢扣血/)
   await settled(game, 'catch-03-pebble-hint')
-  await game.tap('skip')
   await game.tap('run')
   await game.waitScene('town')
   await game.waitFor('scan')
-  step('one-time pebble hint appeared and skipped cleanly')
+  step('one-time pebble hint appeared in top message box')
 
   // 4. Wild QR battle: bag (7 items + back), feed cookie, throw pebble, reconnect preserves cookieTurns!
   const qrText = 'catch-items-cookie-test-qr'
   await scanText(game, qrText)
   await game.waitFor('fight')
   // Confirm one-time hint does NOT appear a second time.
-  assert.ok(!(await game.ids()).includes('skip'), 'pebble hint does not reappear')
+  assert.ok(!(await game.texts()).some((text) => /用小石頭慢慢扣血/.test(text)), 'pebble hint does not reappear')
   await game.tap('bag')
   await game.waitFor('pebble')
   await game.waitFor('cookie')

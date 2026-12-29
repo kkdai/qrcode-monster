@@ -192,7 +192,9 @@ describe('anonymous daily stats', () => {
       returnedNextDay: activeDay === dayOf(Date.UTC(2026, 4, 10, 4, 0, 0) + DAY_MS) ? 2 : 0,
       battles: 2,
       scans: 1,
+      firstScans: 1,
       catches: 1,
+      firstCatches: 1,
       questsAllDone: 1,
       pvpMatches: 1,
       backups: 1,
@@ -361,6 +363,8 @@ describe('anonymous daily stats', () => {
     expect(retentionText(0, 0)).toBe('-')
 
     const table = formatStatsTable(rows)
+    expect(table).toContain('1Scn')
+    expect(table).toContain('1Cat')
     expect(table).toContain('2026-05-13')
     expect(table).toContain('50.0%')
     expect(table).toContain('2026-05-14')

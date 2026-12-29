@@ -9,7 +9,7 @@ import { finishRestoredUi, runRestoreFlow } from '../ui/restore.ts'
 import { backdrop, fadeIn, goTo, loading, muteButton } from '../ui/screen.ts'
 import { errorText } from '../i18n.ts'
 import { ApiError } from '../net.ts'
-import { COLORS, button, label } from '../ui/widgets.ts'
+import { COLORS, button, label, squeeze } from '../ui/widgets.ts'
 
 const NAMES: Record<Language, string> = { 'zh-TW': '中文', en: 'English', ja: '日本語' }
 
@@ -32,7 +32,14 @@ export class TitleScene extends BaseScene {
     label(this, WIDTH / 2, logoY + 104, 'QR CODE', { size: 36, color: 0xffffff, align: 'center', stroke: COLORS.ink })
     const logo = label(this, WIDTH / 2, logoY + 158, 'MONSTER', { size: 48, color: COLORS.gold, align: 'center', stroke: COLORS.ink })
     this.tweens.add({ targets: logo, y: logoY + 164, yoyo: true, repeat: -1, duration: 1200, ease: 'Sine.inOut' })
-    label(this, WIDTH / 2, logoY + 248, t('subtitle'), { size: 14, color: 0xcfc6ff, align: 'center' })
+    if (this.signedIn) {
+      label(this, WIDTH / 2, logoY + 248, t('subtitle'), { size: 14, color: 0xcfc6ff, align: 'center' })
+    } else {
+      const sub1 = label(this, WIDTH / 2, logoY + 234, t('subtitleLine1'), { size: 14, color: 0xffffff, align: 'center' })
+      if (sub1.width > 224) squeeze(sub1, 224)
+      const sub2 = label(this, WIDTH / 2, logoY + 260, t('subtitleLine2'), { size: 12, color: 0xcfc6ff, align: 'center' })
+      if (sub2.width > 328) squeeze(sub2, 328)
+    }
 
     const rng = createRng(Date.now())
     shadowTexture(this)

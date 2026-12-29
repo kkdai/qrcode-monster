@@ -1,5 +1,6 @@
 import {
   DAILY_NEW_SCANS,
+  FIRST_CATCH_MAX_LEVEL,
   MAX_LEVEL,
   MAX_MONSTERS,
   MAX_PARTY,
@@ -13,6 +14,7 @@ import {
   applyQuestProgress,
   dayOf,
   gainExp,
+  hasCaught,
   isGuardianTrainer,
   randomGenome,
   randomInt,
@@ -77,7 +79,10 @@ function wild(genome: Genome, level: number, expScale?: number): TeamInit {
 
 /** Decides the opponent. Reads the save but never changes it: nothing is written until the battle ends. */
 export function planEncounter(player: PlayerSave, source: Exclude<BattleSource, { type: 'card' | 'friend' | 'raid' | 'event' | 'bonus' }>, now: number, rng: Rng): Encounter {
+  const firstCatch = !hasCaught(player)
   if (source.type === 'grass') {
+    const captureBlock = storageBlock(player)
+    const sureCapture = captureBlock === null && firstCatch
     if (source.region !== undefined) {
       if (!regionOpen(player, source.region)) throw new GameError('region_locked')
       const region = REGIONS[source.region]
@@ -85,10 +90,10 @@ export function planEncounter(player: PlayerSave, source: Exclude<BattleSource, 
       const [minLv, maxLv] = region.wild
       const expScale = 'wildExp' in region ? region.wildExp : undefined
       const foe = wild(grassGenome(rng, region.element), randomInt(rng, minLv, maxLv), expScale)
-      return { source, kind: 'wild', foe, captureBlock: storageBlock(player), rule: null }
+      return { source, kind: 'wild', foe, captureBlock, rule: null, ...(sureCapture ? { sureCapture: true } : {}) }
     }
     const foe = wild(grassGenome(rng), randomInt(rng, 2, 6), TOWN_WILD_EXP)
-    return { source, kind: 'wild', foe, captureBlock: storageBlock(player), rule: null }
+    return { source, kind: 'wild', foe, captureBlock, rule: null, ...(sureCapture ? { sureCapture: true } : {}) }
   }
   if (source.type === 'trainer') {
     const trainer = TRAINERS[source.id]
@@ -108,16 +113,18 @@ export function planEncounter(player: PlayerSave, source: Exclude<BattleSource, 
     }
   }
 
+  const highest = Math.max(...partyOf(player).map((monster) => monster.level))
   const known = Object.hasOwn(player.scans, source.genome) ? player.scans[source.genome] : undefined
-  if (known?.lastDay === dayOf(now)) throw new GameError('scan_cooldown')
+  if (known?.lastDay === dayOf(now) && !(firstCatch && highest < FIRST_CATCH_MAX_LEVEL)) {
+    throw new GameError('scan_cooldown')
+  }
   const scansToday = player.daily.day === dayOf(now) ? player.daily.scans : 0
   if (!known && scansToday >= DAILY_NEW_SCANS) throw new GameError('scan_limit')
 
-  const highest = Math.max(...partyOf(player).map((monster) => monster.level))
   const level = Math.min(MAX_LEVEL, Math.max(2, highest + randomInt(rng, -2, 1)))
   const captureBlock = known?.caught ? 'already_caught' : storageBlock(player)
   const misses = known?.misses ?? 0
-  const sureCapture = captureBlock === null && misses >= SCAN_SURE_AFTER
+  const sureCapture = captureBlock === null && (firstCatch || misses >= SCAN_SURE_AFTER)
   const scanMisses = captureBlock === null && misses > 0 ? misses : undefined
   return {
     source,

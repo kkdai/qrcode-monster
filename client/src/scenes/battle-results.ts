@@ -1,5 +1,6 @@
 import {
   FIFTH_MOVE_LEVEL,
+  FIRST_CATCH_MAX_LEVEL,
   MAX_LEVEL,
   MAX_ORIGIN_LENGTH,
   QUEST_ALL_CAPSULES,
@@ -8,11 +9,13 @@ import {
   QUEST_DEFS,
   TRAITS,
   TRAIT_LEVEL,
+  hasCaught,
   monsterName,
   seasonTierDef,
   stageOf,
   traitOf,
   type BattleResult,
+  type BattleSource,
   type Growth,
   type MonsterSave,
   type PublicPlayer,
@@ -199,10 +202,22 @@ export async function showResults(
   rewards: Rewards,
   player: PublicPlayer,
   tell: (text: string) => Promise<void>,
+  context: { wild?: boolean; source?: BattleSource['type'] | null } = {},
 ) {
   if (result === 'win') sound.play('level')
   if (result === 'win' || result === 'lose' || result === 'draw') await tell(t(result))
   if (!scene.scene.isActive()) return
+  if (context.wild && !hasCaught(player)) {
+    const highest = Math.max(0, ...player.party.map((id) => player.monsters[id]?.level ?? 0))
+    const canRescan = context.source === 'scan' && highest < FIRST_CATCH_MAX_LEVEL
+    if (result === 'win') {
+      await tell(t(canRescan ? 'firstCatchWinRescan' : 'firstCatchWinNoRescan'))
+      if (!scene.scene.isActive()) return
+    } else if (result === 'lose' && canRescan) {
+      await tell(t('firstCatchLoseRescan'))
+      if (!scene.scene.isActive()) return
+    }
+  }
   if (rewards.caught) {
     const caught = player.monsters[rewards.caught]!
     const name = monsterName(caught.genome, caught.level, getLanguage())

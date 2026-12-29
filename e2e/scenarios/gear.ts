@@ -59,6 +59,7 @@ await scenario(async (context) => {
   await game.waitFor('party-0')
   await game.tap('back')
   await game.waitScene('town')
+  await game.advance('scan')
 
   await scanText(game, 'gear-trigger')
   await game.until('bubble wrap fires', async () => {
@@ -121,7 +122,7 @@ await scenario(async (context) => {
     stored.shards = { fire: 12, water: 3, electric: 40, wood: 0 }
   })
   const token = await page.evaluate(() => localStorage.getItem('qrm.token'))
-  const world = JSON.stringify({ [released.id]: { storiesSeen: ['traitsIntro', 'gearIntro', 'buddyIntro'] } })
+  const world = JSON.stringify({ [released.id]: { storiesSeen: ['firstScanIntro', 'traitsIntro', 'gearIntro', 'buddyIntro'] } })
   for (const view of [VIEWS.mobile, SMALL_VIEW]) {
     for (const lang of ['zh-TW', 'en', 'ja'] as const) {
       const check = await open(view)

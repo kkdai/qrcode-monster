@@ -167,6 +167,9 @@ describe('catch items and scan pity (server)', () => {
 
   it('tracks same-QR misses only when a capsule was thrown (max 1/battle, ignoring disconnects and grass), triggers sureCapture at 3 with a lent capsule, and resets on capture', async () => {
     const me = await playing('fire', (save) => {
+      // Already past the first catch so normal capture odds and 3-miss pity apply.
+      const starter = save.monsters[save.party[0]!]!
+      save.monsters.caught0 = { ...starter, id: 'caught0' }
       save.items.capsule = 10
       save.scans[LEGENDARY_GENOME] = { caught: false, lastDay: '2000-01-01' }
     })
@@ -260,6 +263,7 @@ describe('catch items and scan pity (server)', () => {
       const lead = save.monsters[save.party[0]!]!
       lead.level = 30
       lead.hp = statsOf(lead.genome, 30).hp
+      save.monsters.caught0 = { ...lead, id: 'caught0' }
       save.items.capsule = 5
       save.scans[LEGENDARY_GENOME] = { caught: false, lastDay: '2000-01-01', misses: 2 }
     })
