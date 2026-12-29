@@ -30,7 +30,7 @@ async function setWorldSeen(page: { evaluate: Game['page']['evaluate'] }, id: st
         'qrm.world',
         JSON.stringify({
           [playerId!]: {
-            storiesSeen: ['traitsIntro', 'gearIntro', 'buddyIntro', 'townIntro', 'ending'],
+            storiesSeen: ['firstScanIntro', 'traitsIntro', 'gearIntro', 'buddyIntro', 'townIntro', 'ending'],
             marksShown: [],
             visited: ['town'],
           },

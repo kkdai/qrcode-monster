@@ -57,7 +57,8 @@ await scenario(async ({ url, step, work, server, open }) => {
     await game.tap('scan')
     await game.waitScene('battle')
     assert.equal(await live(), 0, 'camera stops when a scan succeeds')
-    await fight(game, 'run')
+    // Capture the first monster so normal same-QR daily cooldown applies on the next scan.
+    await fight(game, 'capture')
     step('scanned with the camera')
 
     // The same code is now on cooldown: one message, then the screen stays usable.

@@ -19,6 +19,11 @@ export const COOKIE_MAX_USES = 2
 export const COOKIE_MULTIPLIER = 1.3
 export const CAPSULE_PLUS_MULTIPLIER = 1.5
 
+/** Shared catch-rate bonus multiplier from seal frame grade and cookie distraction. */
+export function catchBonus(plus: boolean, eating: boolean): number {
+  return (plus ? CAPSULE_PLUS_MULTIPLIER : 1) * (eating ? COOKIE_MULTIPLIER : 1)
+}
+
 export type BattleKind = 'wild' | 'trainer' | 'pvp' | 'raid'
 export type Side = 0 | 1
 
@@ -480,7 +485,7 @@ function useCommand(turn: Turn, side: Side, action: Action) {
     state.threwCapsule = true
     const wild = activeOf(state.teams[other(side)])
     const eating = (state.cookieTurns ?? 0) > 0
-    const bonus = (action.type === 'capsulePlus' ? CAPSULE_PLUS_MULTIPLIER : 1) * (eating ? COOKIE_MULTIPLIER : 1)
+    const bonus = catchBonus(action.type === 'capsulePlus', eating)
     const chance = catchChance(wild.genome, wild.hp, statsOf(wild.genome, wild.level).hp, wild.ailment !== null, bonus)
     // The roll is drawn either way so the rest of the battle's randomness does not shift.
     const success = rng() < chance || state.sureCapture === true

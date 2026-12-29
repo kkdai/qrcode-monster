@@ -24,7 +24,7 @@ async function snap(game: Game, name: string) {
 await scenario(async ({ dataDir, open, step }) => {
   const { game, page, errors } = await open(VIEWS.mobile)
 
-  // 1. Fresh player: buddyIntro appears once on first town entry, not after reload.
+  // 1. Fresh player: firstScanIntro appears once on first town entry (buddyIntro waits until first catch).
   await game.waitScene('title')
   await game.tap('start')
   await game.advance('ok')
@@ -33,9 +33,9 @@ await scenario(async ({ dataDir, open, step }) => {
   await game.tap('starter-fire')
   await game.tap('yes')
   await game.waitScene('town')
-  await game.sees(/跟在身後/)
+  await game.sees(/按下面的『掃描』/)
   await game.advance('scan')
-  step('buddyIntro appeared once for new player')
+  step('firstScanIntro appeared once for new player before buddyIntro')
 
   const initial = await save(game)
   const starterId = initial.party[0]!
@@ -213,12 +213,20 @@ await scenario(async ({ dataDir, open, step }) => {
       } else await page.waitForTimeout(120)
     }
     await game.waitScene('town')
+    if (attempt === 0) await game.sees(/跟在身後/)
     await game.advance('scan')
     const afterCap = await save(game)
     if (afterCap.party.length > 1) capturedId = afterCap.party[1]!
   }
   assert.ok(capturedId, 'captured monster for origin + share flow')
   assert.equal((await save(game)).monsters[capturedId].origin, '巷口早餐店')
+
+  // Reload to confirm buddyIntro does NOT repeat once shown after first catch.
+  await page.reload()
+  await game.tap('start')
+  await game.waitScene('town')
+  await game.waitFor('scan')
+  step('buddyIntro appeared once after first catch and did not repeat on reload')
 
   // Re-open share modal from Party detail -> toggle MUST default OFF again; also test blocked origin text.
   await game.tap('party')
@@ -298,7 +306,7 @@ await scenario(async ({ dataDir, open, step }) => {
     ([pid, mid]) => {
       localStorage.setItem(
         'qrm.world',
-        JSON.stringify({ [pid!]: { storiesSeen: ['buddyIntro', 'traitsIntro', 'gearIntro'], heartsSeen: { [mid!]: 5 } } }),
+        JSON.stringify({ [pid!]: { storiesSeen: ['firstScanIntro', 'buddyIntro', 'traitsIntro', 'gearIntro'], heartsSeen: { [mid!]: 5 } } }),
       )
     },
     [initial.id, starterId],

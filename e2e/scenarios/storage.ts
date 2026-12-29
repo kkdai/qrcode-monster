@@ -96,7 +96,7 @@ await scenario(async ({ dataDir, open, step }) => {
   ]
   await writeFile(file, JSON.stringify(stored))
   // A seeded high-level save has already seen the one-time traits intro dialog (same as e2e/actions.ts).
-  const seededWorld = JSON.stringify({ [initial.id]: { storiesSeen: ['traitsIntro', 'gearIntro', 'buddyIntro'] } })
+  const seededWorld = JSON.stringify({ [initial.id]: { storiesSeen: ['firstScanIntro', 'traitsIntro', 'gearIntro', 'buddyIntro'] } })
   await page.evaluate((w) => (globalThis as unknown as { localStorage: { setItem(k: string, v: string): void } }).localStorage.setItem('qrm.world', w), seededWorld)
   await page.reload()
   await game.tap('start')

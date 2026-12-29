@@ -49,6 +49,7 @@ const LANGUAGE_KEY = 'qrm.lang'
 const PENDING_RESTORE_KEY = 'qrm.pendingRestore'
 const CARD_KEY = 'qrm.incomingCard'
 const EVENT_KEY = 'qrm.event'
+const BATTLE_SOURCE_KEY = 'qrm.battleSource'
 
 /** An event link or scan that has not been played yet. `pass` outlives a rotating token. */
 export type IncomingEvent = { kind: 'valid'; token: string; pass?: string } | { kind: 'broken' }
@@ -124,6 +125,8 @@ class App {
   battleMode: 'pve' | 'pvp' | 'clone' | 'raid' | null = null
   /** Region of the active battle, used to theme the battle arena background. */
   battleRegion: RegionId | null = null
+  /** Source type of the active battle, kept across mid-battle reloads for result hints. */
+  battleSource: BattleSource['type'] | null = (sessionStorage.getItem(BATTLE_SOURCE_KEY) as BattleSource['type'] | null) ?? null
   private pendingStart: { done: () => void; fail: (code: ErrorCode | 'network') => void } | null = null
   /** Shown by the town the next time it opens. */
   notice: Notice | null = null
@@ -525,10 +528,17 @@ class App {
     )
   }
 
+  clearBattleSource() {
+    this.battleSource = null
+    sessionStorage.removeItem(BATTLE_SOURCE_KEY)
+  }
+
   /** Resolves once the server has opened the battle; its first state is then queued. */
   startBattle(source: BattleSource): Promise<void> {
     if (this.inBattle) return Promise.reject(new ApiError('busy'))
     this.battleRegion = source.type === 'grass' ? (source.region ?? null) : source.type === 'trainer' ? TRAINERS[source.id].region : null
+    this.battleSource = source.type
+    sessionStorage.setItem(BATTLE_SOURCE_KEY, source.type)
     this.battleMode = source.type === 'card' || source.type === 'friend' ? 'clone' : source.type === 'raid' ? 'raid' : 'pve'
     this.battle.clear()
     return new Promise((done, fail) => {
@@ -541,6 +551,7 @@ class App {
           this.pendingStart = null
           this.inBattle = false
           this.battleMode = null
+          this.clearBattleSource()
           fail(new ApiError(code))
         },
       }

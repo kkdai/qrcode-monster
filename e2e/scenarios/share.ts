@@ -111,6 +111,7 @@ await scenario(async ({ url, dataDir, step, open }) => {
   await page.reload()
   await game.tap('start')
   await game.waitScene('town')
+  await game.advance('scan')
 
   // 1. Capture a wild monster, open the share card right after capture, download & verify PNG.
   const prompted = await captureUntilSharePrompt(game, 'share-secret-qr-1')

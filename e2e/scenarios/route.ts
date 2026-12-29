@@ -171,7 +171,7 @@ await scenario(
           ([language, player]) => {
             localStorage.setItem('qrm.lang', language!)
             // The tower's ending and the other one-off explanations would stand in front.
-            localStorage.setItem('qrm.world', JSON.stringify({ [player!]: { storiesSeen: ['ending', 'traitsIntro', 'gearIntro', 'buddyIntro', 'townIntro'] } }))
+            localStorage.setItem('qrm.world', JSON.stringify({ [player!]: { storiesSeen: ['firstScanIntro', 'ending', 'traitsIntro', 'gearIntro', 'buddyIntro', 'townIntro'] } }))
           },
           [lang, after.id],
         )

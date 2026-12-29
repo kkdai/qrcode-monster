@@ -43,7 +43,9 @@ export function formatStatsTable(rows: readonly DailyRow[]): string {
     { header: 'Ret%', width: 6, value: (r) => retentionText(r.stats.returnedNextDay, r.prevNewPlayers) },
     { header: 'Bat', width: 6, value: (r) => String(r.stats.battles) },
     { header: 'Scn', width: 5, value: (r) => String(r.stats.scans) },
+    { header: '1Scn', width: 5, value: (r) => String(r.stats.firstScans) },
     { header: 'Cat', width: 5, value: (r) => String(r.stats.catches) },
+    { header: '1Cat', width: 5, value: (r) => String(r.stats.firstCatches) },
     { header: 'QAll', width: 5, value: (r) => String(r.stats.questsAllDone) },
     { header: 'PvP', width: 5, value: (r) => String(r.stats.pvpMatches) },
     { header: 'Bkp', width: 4, value: (r) => String(r.stats.backups) },
@@ -64,7 +66,9 @@ export function formatStatsTable(rows: readonly DailyRow[]): string {
     totals.returnedNextDay += row.stats.returnedNextDay
     totals.battles += row.stats.battles
     totals.scans += row.stats.scans
+    totals.firstScans += row.stats.firstScans
     totals.catches += row.stats.catches
+    totals.firstCatches += row.stats.firstCatches
     totals.questsAllDone += row.stats.questsAllDone
     totals.pvpMatches += row.stats.pvpMatches
     totals.backups += row.stats.backups
@@ -78,7 +82,9 @@ export function formatStatsTable(rows: readonly DailyRow[]): string {
     retentionText(totals.returnedNextDay, totalPrevNew),
     String(totals.battles),
     String(totals.scans),
+    String(totals.firstScans),
     String(totals.catches),
+    String(totals.firstCatches),
     String(totals.questsAllDone),
     String(totals.pvpMatches),
     String(totals.backups),

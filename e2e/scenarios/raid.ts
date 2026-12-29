@@ -42,7 +42,7 @@ await scenario(async ({ dataDir, server, step, open }) => {
         'qrm.world',
         JSON.stringify({
           [id!]: {
-            storiesSeen: ['traitsIntro', 'gearIntro', 'buddyIntro', 'townIntro', 'ending'],
+            storiesSeen: ['firstScanIntro', 'traitsIntro', 'gearIntro', 'buddyIntro', 'townIntro', 'ending'],
             marksShown: [],
             visited: ['town'],
           },

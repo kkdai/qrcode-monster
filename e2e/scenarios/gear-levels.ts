@@ -17,7 +17,7 @@ await scenario(async (context) => {
     await edit((stored) => {
       Object.assign(stored.monsters[starter], { level, exp: expToNext(level) - 1, hp: statsOf(STARTERS.water, level).hp })
     })
-    await page.evaluate(([player]) => localStorage.setItem('qrm.world', JSON.stringify({ [player!]: { storiesSeen: ['traitsIntro', 'gearIntro', 'buddyIntro'] } })), [(await save(game)).id])
+    await page.evaluate(([player]) => localStorage.setItem('qrm.world', JSON.stringify({ [player!]: { storiesSeen: ['firstScanIntro', 'traitsIntro', 'gearIntro', 'buddyIntro'] } })), [(await save(game)).id])
     await restart()
     // Beating a trainer the first time unlocks a town story.
     await game.advance('scan')

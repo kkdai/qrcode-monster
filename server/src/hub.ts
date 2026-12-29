@@ -9,6 +9,7 @@ import {
   createBattle,
   createRng,
   dayOf,
+  hasCaught,
   isPublicNameAllowed,
   pruneEvents,
   randomGenome,
@@ -739,17 +740,27 @@ export class Hub {
   private async settlePve(playerId: string, encounter: Encounter, state: BattleState, eventId?: string) {
     const now = this.config.now()
     const caughtId = randomUUID()
-    const { rewards, player, activity } = await this.store.update(playerId, (draft) => ({
-      rewards: settleEncounter(draft, encounter, state, now, caughtId),
-      activity: markSeen(draft, now),
-      player: publicPlayer(draft),
-    }))
+    const { rewards, player, activity, firstScan, firstCatch } = await this.store.update(playerId, (draft) => {
+      // Derived from the pre-settlement draft so transaction retries never double-count.
+      const hadNoScans = Object.keys(draft.scans).length === 0
+      const hadNoCatch = !hasCaught(draft)
+      const rewards = settleEncounter(draft, encounter, state, now, caughtId)
+      return {
+        rewards,
+        activity: markSeen(draft, now),
+        player: publicPlayer(draft),
+        firstScan: encounter.source.type === 'scan' && hadNoScans,
+        firstCatch: hadNoCatch && rewards.caught !== null,
+      }
+    })
     this.stats.recordActivity(activity, now)
     this.stats.record(
       {
         battles: 1,
         ...(encounter.source.type === 'scan' ? { scans: 1 } : {}),
+        ...(firstScan ? { firstScans: 1 } : {}),
         ...(rewards.caught !== null ? { catches: 1 } : {}),
+        ...(firstCatch ? { firstCatches: 1 } : {}),
         ...(rewards.quests?.allDone ? { questsAllDone: 1 } : {}),
       },
       now,

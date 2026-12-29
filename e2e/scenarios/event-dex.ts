@@ -46,6 +46,7 @@ await scenario(async ({ open, step, dataDir }) => {
     await game.tap(`lang-${lang}`)
     await game.tap('start')
     await game.waitScene('town')
+    await game.advance('dex')
     await game.tap('dex')
     await game.waitScene('dex')
     await game.tap('tab-event')

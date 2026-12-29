@@ -131,7 +131,7 @@ export async function adventurer({ dataDir, open }: Scenario) {
       })
       // A seeded save has had the one-off explanations, or they would stand in front of everything.
       const world = { storiesSeen: [] as string[], ...from.world }
-      world.storiesSeen = [...world.storiesSeen, 'traitsIntro', 'gearIntro', 'buddyIntro']
+      world.storiesSeen = [...world.storiesSeen, 'firstScanIntro', 'traitsIntro', 'gearIntro', 'buddyIntro']
       await page.evaluate(([player, seeded]) => localStorage.setItem('qrm.world', JSON.stringify({ [player!]: JSON.parse(seeded!) })), [id, JSON.stringify(world)])
       await restart(from.position)
       await game.waitFor('scan')
