@@ -52,8 +52,8 @@ POC 完成的條件：一位新玩家打開網址後，不需要說明就能依�
 shared/src/   genome, species, stats, moves, battle, rng, protocol, i18n 名稱資料
 server/src/   index, app, config, auth, http, ws, validate, limit, hub（連線與配對）, rooms（BattleRoom）,
               encounters, game（存檔規則）, store/{file,firestore}
-scripts/      smoke, sim
-client/src/   main, net, scenes/, sprites/, ui/, audio, i18n
+scripts/      smoke, sim, render-music
+client/src/   main, net, scenes/, sprites/, ui/, music/, audio, i18n
 ```
 
 伺服器不需編譯，由 Node 24 直接執行 TypeScript（型別剝除）。存檔預設寫入 `data/`；設定 `FIRESTORE_DATABASE` 時改用該 Firestore database。`NODE_ENV=production` 時提供 `client/dist`。
@@ -342,10 +342,10 @@ Lv.20 覺醒，由 `genome` 第 31 byte（其他推導都沒用到）`% 12` 決�
 ### 遊戲感最低標準
 
 - 遇敵有閃爍轉場，雙方滑入，怪獸待機會呼吸起伏。
-- 每個屬性有自己的粒子效果。命中有閃白、震動、頓幀，傷害數字彈出，血條平滑減少。
+- 每個屬性有自己的粒子效果。攻擊命中依傷害占目標最大 HP 比例、弱點（`effectiveness > 1`）、會心（`crit`）與擊倒分為 `light`／`normal`／`heavy`／`finish` 四級（弱點與會心各自獨立旗標，灼燒／爐火／小石頭限 `light`，補血與狀態不晃）：戰場與怪獸採衰減式方向震動（背景具安全過掃不露邊、訊息框與選單保持靜止可按）、目標受擊後退彈回並閃白、目標 HP 卡片小抖；`heavy`／`finish` 加上 60–90ms 停頓、屬性色衝擊波／速度線、音樂短暫壓低（約 -4 dB、200ms 恢復）；未靜音且未啟用減少動態時支援觸覺震動（`normal` 15ms／`heavy` 35ms／`finish` 60ms）；`prefers-reduced-motion: reduce` 時停用畫面震動與停頓、保留閃白與傷害數字；動畫結束或被打斷後精靈與戰場位置精準復原，PvP／分身／巨獸戰共用同一套流程。
 - 捕捉：定位框飛出、收縮、晃動 1 到 3 次，成功時化為 QR 圖樣。
 - 升級顯示能力前後對照，進化有完整演出。
-- 音效與兩首 8-bit 風原創循環音樂（小鎮、戰鬥）由 WebAudio 合成，可靜音，設定會保存。
+- 音效與原創循環音樂全部由 WebAudio 即時合成（零音檔），`music/` 採純資料樂譜與 `BaseAudioContext` 播放核心（支援 `OfflineAudioContext` 試聽渲染）：music／sfx 分離匯流排進 master 與 DynamicsCompressor 限幅器，支援可調占空比脈衝波（12.5／25／50% 快取 PeriodicWave）、三角波、鋸齒波、雜訊鼓（kick／snare／hihat／shaker／rim／tom）、ADSR、濾波、顫音、左右定位與共用短延遲（feedback ≤ 0.3）；支援 intro＋段落循環、swing、16 分音符、延長音、力度與和弦。小鎮（C 大調 92 BPM 輕微 swing、A-A2-B-A3）與戰鬥（A 小調 164 BPM、2 小節進場＋A-A2-B-C 含半拍喘息與 snare roll）為完整多聲部原創曲，其餘 5 區沿用原音符資料經新引擎播放；換曲 300ms 淡出淡入、同曲不重播、背景分頁自動 suspend／resume 不補播爆音、可靜音並保存設定。
 - 對話逐字顯示，可點擊跳過。所有等待都有可見回饋，斷線有提示並自動重連。
 
 ### 怪獸外觀產生器

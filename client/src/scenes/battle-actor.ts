@@ -32,7 +32,9 @@ export const LAYOUTS: Record<'you' | 'foe', Layout> = {
 /** One side's sprite and status card. */
 export class Actor {
   info!: ActorInfo
+  readonly side: 'you' | 'foe'
   readonly sprite: Phaser.GameObjects.Image
+  readonly card: Phaser.GameObjects.Container
   private readonly scene: BaseScene
   private readonly layout: Layout
   private readonly name: Phaser.GameObjects.Text
@@ -40,16 +42,17 @@ export class Actor {
   private readonly numbers: Phaser.GameObjects.Text
   private readonly status: Phaser.GameObjects.Text
   private readonly gauge: ReturnType<typeof bar>
-  private readonly card: Phaser.GameObjects.Container
   private breathing: Phaser.Tweens.Tween | null = null
 
-  constructor(scene: BaseScene, side: 'you' | 'foe', raid = false) {
+  constructor(scene: BaseScene, side: 'you' | 'foe', raid = false, stage?: Phaser.GameObjects.Container) {
     this.scene = scene
+    this.side = side
     this.layout = LAYOUTS[side]
     const { sprite, hud } = this.layout
     shadowTexture(scene)
-    scene.add.image(sprite.x, sprite.y + 2, 'shadow').setScale(sprite.scale * 1.1)
+    const shadow = scene.add.image(sprite.x, sprite.y + 2, 'shadow').setScale(sprite.scale * 1.1)
     this.sprite = scene.add.image(sprite.from, sprite.y, '__DEFAULT').setOrigin(0.5, 46 / 48).setVisible(false)
+    if (stage) stage.add([shadow, this.sprite])
     const showNumbers = hud.numbers || raid
     const width = raid ? 188 : 174
     const height = showNumbers ? 78 : 62
@@ -72,31 +75,63 @@ export class Actor {
     return this.info.nickname ?? monsterName(this.info.genome, this.info.level, getLanguage())
   }
 
+  get homeScale() {
+    return this.info?.raid ? this.layout.sprite.scale * 1.25 : this.layout.sprite.scale
+  }
+
+  get homeX() {
+    return this.layout.sprite.x
+  }
+
+  get homeY() {
+    return this.layout.sprite.y
+  }
+
   get centre(): [number, number] {
-    const scale = this.info?.raid ? this.layout.sprite.scale * 1.25 : this.layout.sprite.scale
-    return [this.sprite.x, this.layout.sprite.y - scale * 22]
+    return [this.layout.sprite.x, this.layout.sprite.y - this.homeScale * 22]
   }
 
   /** Replaces the creature shown, sliding it in. */
   async enter(info: ActorInfo) {
     this.info = { ...info }
     const { sprite } = this.layout
-    const scale = info.raid ? sprite.scale * 1.25 : sprite.scale
-    this.breathing?.remove()
+    const scale = this.homeScale
+    this.stopMotion()
     this.sprite
+      .clearTint()
       .setTexture(info.raid ? raidBossTexture(this.scene, info.genome) : monsterTexture(this.scene, info.genome, stageOf(info.level), sprite.back))
       .setPosition(sprite.from, sprite.y)
       .setScale(scale)
       .setAlpha(1)
       .setVisible(true)
-    this.card.setVisible(true)
+    this.card.setPosition(0, 0).setVisible(true)
     this.draw(0)
     await new Promise<void>((done) => this.scene.tweens.add({ targets: this.sprite, x: sprite.x, duration: 380, ease: 'Back.out', onComplete: () => done() }))
     this.breathe()
   }
 
-  private breathe() {
-    const scale = this.info.raid ? this.layout.sprite.scale * 1.25 : this.layout.sprite.scale
+  stopMotion() {
+    this.breathing?.remove()
+    this.breathing = null
+    this.scene.tweens.killTweensOf(this.sprite)
+    this.scene.tweens.killTweensOf(this.card)
+  }
+
+  /** Snaps sprite and card back to exact home transform after an impact or interruption. */
+  resetPose(resumeBreathing = true) {
+    this.stopMotion()
+    this.card.setPosition(0, 0)
+    if (!this.info) return
+    this.sprite.clearTint()
+    if (this.sprite.visible) {
+      this.sprite.setPosition(this.homeX, this.homeY).setScale(this.homeScale).setAlpha(1)
+      if (resumeBreathing && this.info.hp > 0) this.breathe()
+    }
+  }
+
+  breathe() {
+    this.breathing?.remove()
+    const scale = this.homeScale
     this.breathing = this.scene.tweens.add({ targets: this.sprite, scaleY: scale * 0.965, scaleX: scale * 1.02, yoyo: true, repeat: -1, duration: 820, ease: 'Sine.inOut' })
   }
 
@@ -133,14 +168,34 @@ export class Actor {
     await new Promise<void>((done) =>
       this.scene.tweens.add({ targets: this.sprite, x: x + 36 * toward, y: y - 16 * toward, yoyo: true, duration: 130, ease: 'Quad.in', onComplete: () => done() }),
     )
+    this.sprite.setPosition(x, y)
   }
 
   async faint() {
-    this.breathing?.remove()
+    this.stopMotion()
+    this.card.setPosition(0, 0)
+    this.sprite.clearTint().setPosition(this.homeX, this.homeY).setScale(this.homeScale)
     await new Promise<void>((done) =>
-      this.scene.tweens.add({ targets: this.sprite, y: this.sprite.y + 60, alpha: 0, duration: 420, ease: 'Quad.in', onComplete: () => done() }),
+      this.scene.tweens.add({ targets: this.sprite, y: this.homeY + 60, alpha: 0, duration: 420, ease: 'Quad.in', onComplete: () => done() }),
     )
     this.sprite.setVisible(false)
     await wait(this.scene, 120)
+  }
+
+  debugPose() {
+    return {
+      x: this.sprite.x,
+      y: this.sprite.y,
+      homeX: this.homeX,
+      homeY: this.homeY,
+      scaleX: this.sprite.scaleX,
+      scaleY: this.sprite.scaleY,
+      homeScale: this.info ? this.homeScale : this.layout.sprite.scale,
+      cardX: this.card.x,
+      cardY: this.card.y,
+      visible: this.sprite.visible,
+      hp: this.info?.hp ?? 0,
+      maxHp: this.info ? this.maxHp : 0,
+    }
   }
 }
