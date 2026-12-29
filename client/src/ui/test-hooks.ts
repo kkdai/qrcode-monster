@@ -1,5 +1,7 @@
 import Phaser from 'phaser'
 import { app } from '../app.ts'
+import { sound } from '../audio.ts'
+import { BattleScene } from '../scenes/battle.ts'
 import { BaseScene, HEIGHT, WIDTH } from './base.ts'
 
 /**
@@ -13,6 +15,11 @@ export function installTestHooks(game: Phaser.Game) {
     qrm: {
       scene: () => active().map((scene) => scene.scene.key).join(','),
       linkState: () => app.linkState,
+      audio: () => sound.debugState(),
+      battle: () => {
+        const scene = active().find((s): s is BattleScene => s instanceof BattleScene)
+        return scene?.debugBattle() ?? null
+      },
       texts: () => {
         const shown = (object: Phaser.GameObjects.GameObject): string[] => {
           if ('visible' in object && !object.visible) return []

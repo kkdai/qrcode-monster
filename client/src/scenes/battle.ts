@@ -26,7 +26,8 @@ import { BaseScene, SAFE } from '../ui/base.ts'
 import { showCloneResults } from '../ui/card-results.ts'
 import { showRaidResults } from '../ui/raid-results.ts'
 import { say, toast } from '../ui/dialog.ts'
-import { burst, impact, popNumber, qrTexture } from '../ui/fx.ts'
+import { burst, impact, popNumber, qrTexture, type ImpactRecord } from '../ui/fx.ts'
+import { resolveImpact, type ImpactDecision } from '../ui/impact.ts'
 import { moveName } from '../ui/monster-info.ts'
 import { fadeIn, goTo, loading } from '../ui/screen.ts'
 import { COLORS, drawPanel, label, squeeze, wait } from '../ui/widgets.ts'
@@ -44,6 +45,7 @@ const ownInfo = (fighter: BattleView['you']['party'][number]) => ({
 
 /** Plays back what the server reports. It never computes an outcome itself. */
 export class BattleScene extends BaseScene {
+  private stage: Phaser.GameObjects.Container | null = null
   private you!: Actor
   private foe!: Actor
   private menu!: BattleMenu
@@ -61,6 +63,8 @@ export class BattleScene extends BaseScene {
   private moveElement: Element | 'none' = 'none'
   /** Bumped when the scene starts or stops, so a pump left from an earlier battle gives up. */
   private run = 0
+  private impactEpoch = 0
+  private lastImpact: ImpactRecord | null = null
   private pvp: PvpHud | null = null
   /** Which choice the menu is showing, so an unrelated update leaves it where the player put it. */
   private offered: string | null = null
@@ -76,8 +80,11 @@ export class BattleScene extends BaseScene {
   create() {
     fadeIn(this)
     sound.music('battle')
+    this.stage = null
     this.view = null
     this.pvp = null
+    this.lastImpact = null
+    this.impactEpoch++
     this.ruleBox = null
     this.ruleText = null
     this.pityBox = null
@@ -96,10 +103,67 @@ export class BattleScene extends BaseScene {
     }
     this.onShutdown(() => {
       this.run++
+      this.resetBattleVisuals()
       app.onEmote = () => {}
     })
     this.stopLoading = loading(this)
     void this.pump(run)
+  }
+
+  /** Diagnostics exposed only via `?e2e` test hooks. */
+  debugBattle() {
+    if (!this.view || !this.stage) return null
+    return {
+      cameraX: this.cameras.main.scrollX,
+      cameraY: this.cameras.main.scrollY,
+      stageX: this.stage.x,
+      stageY: this.stage.y,
+      foe: this.foe.debugPose(),
+      you: this.you.debugPose(),
+      lastImpact: this.lastImpact,
+    }
+  }
+
+  private resetBattleVisuals() {
+    this.impactEpoch++
+    if (this.stage?.active) {
+      this.tweens.killTweensOf(this.stage)
+      this.stage.setPosition(0, 0)
+    }
+    if (this.view) {
+      this.you?.resetPose()
+      this.foe?.resetPose()
+    }
+  }
+
+  private async hitFeedback(actor: Actor, decision: ImpactDecision, element: Element | 'none', aliveAfter: boolean) {
+    const epoch = this.impactEpoch
+    const dirX = actor === this.foe ? 0.86 : -0.86
+    const dirY = actor === this.foe ? -0.51 : 0.51
+    actor.stopMotion()
+    await impact(this, actor.sprite, {
+      profile: decision.profile,
+      weak: decision.weak,
+      crit: decision.crit,
+      stage: this.stage ?? undefined,
+      card: actor.card,
+      element,
+      dirX,
+      dirY,
+      homeX: actor.homeX,
+      homeY: actor.homeY,
+      homeScale: actor.homeScale,
+      centre: actor.centre,
+      isCancelled: () => epoch !== this.impactEpoch || app.battle.some((next) => next.type === 'battle.turn'),
+      onRecord: (record) => {
+        this.lastImpact = record
+      },
+    })
+    if (this.stage?.active) {
+      // Let any tiny finish-tier shake tail complete cleanly; resetBattleVisuals() snaps it on turn end/cancel.
+      if (decision.profile.shakeMs <= 265) this.stage.setPosition(0, 0)
+    }
+    actor.resetPose(aliveAfter)
   }
 
   update() {
@@ -109,9 +173,10 @@ export class BattleScene extends BaseScene {
   private build(view: BattleView) {
     // After a reload the region is only known from the guardian's rule.
     const ruled = (Object.keys(REGIONS) as RegionId[]).find((region) => REGIONS[region].rule === view.rule)
-    arena(this, view.kind, app.battleRegion ?? ruled ?? null)
-    this.foe = new Actor(this, 'foe', view.kind === 'raid')
-    this.you = new Actor(this, 'you')
+    this.stage = this.add.container(0, 0)
+    arena(this, view.kind, app.battleRegion ?? ruled ?? null, this.stage)
+    this.foe = new Actor(this, 'foe', view.kind === 'raid', this.stage)
+    this.you = new Actor(this, 'you', false, this.stage)
     this.dots = this.add.graphics()
     const box = this.add.graphics()
     drawPanel(box, 8, SAFE.top + 10, 344, 54, COLORS.panel, COLORS.ink)
@@ -230,6 +295,7 @@ export class BattleScene extends BaseScene {
           if (app.battle.some((next) => next.type === 'battle.turn')) break
           await this.play(event)
         }
+        this.resetBattleVisuals()
         await this.apply(message.view)
         return this.offer()
       case 'battle.end': {
@@ -310,7 +376,8 @@ export class BattleScene extends BaseScene {
     this.view = view
     // Turns missed while disconnected arrive only as a new view, possibly with another monster out.
     const settle = async (actor: Actor, info: ActorInfo) => {
-      const changed = actor.info.genome !== info.genome || actor.info.level !== info.level || (!actor.sprite.visible && info.hp > 0)
+      const hiddenActive = view.phase !== 'over' && !actor.sprite.visible && info.hp > 0
+      const changed = actor.info.genome !== info.genome || actor.info.level !== info.level || hiddenActive
       if (changed && info.hp > 0) await actor.enter(info)
       else actor.sync(info)
     }
@@ -433,11 +500,19 @@ export class BattleScene extends BaseScene {
         else burst(this, ...actor.centre, this.moveElement)
         return wait(this, 260)
       case 'damage': {
-        const strong = event.effectiveness > 1 || event.crit
-        burst(this, ...actor.centre, this.moveElement)
-        sound.play(strong ? 'super' : 'hit')
-        await impact(this, actor.sprite, strong)
-        popNumber(this, ...actor.centre, String(event.amount), strong ? 0xffd23c : 0xffffff)
+        const decision = resolveImpact({
+          damageRatio: event.amount / Math.max(1, actor.maxHp),
+          effectiveness: event.effectiveness,
+          crit: event.crit,
+          ko: event.hp <= 0,
+        })
+        const { profile } = decision
+        burst(this, ...actor.centre, this.moveElement, 20, this.stage ?? undefined)
+        sound.play(profile.sfx)
+        if (profile.duckMusic && profile.sfx !== 'super') sound.duck(-4, 200)
+        await this.hitFeedback(actor, decision, this.moveElement, event.hp > 0)
+        const numberColor = decision.weak || decision.crit || decision.ko ? 0xffd23c : 0xffffff
+        popNumber(this, ...actor.centre, String(event.amount), numberColor)
         actor.setHp(event.hp)
         const notes = [event.crit ? t('crit') : '', event.effectiveness > 1 ? t('effStrong') : event.effectiveness < 1 ? t('effWeak') : '', event.shielded ? t('shielded') : ''].filter(Boolean)
         if (event.shielded) actor.setStatus('shield', false)
@@ -473,8 +548,16 @@ export class BattleScene extends BaseScene {
         return this.narrate(t('cookieFinished', { name }), 550)
       case 'rule':
         if (event.rule === 'hearth') {
-          burst(this, ...actor.centre, 'fire')
-          sound.play('hit')
+          const decision = resolveImpact({
+            damageRatio: (event.amount ?? 0) / Math.max(1, actor.maxHp),
+            effectiveness: 1,
+            crit: false,
+            ko: false,
+            minor: true,
+          })
+          burst(this, ...actor.centre, 'fire', 20, this.stage ?? undefined)
+          sound.play(decision.profile.sfx)
+          await this.hitFeedback(actor, decision, 'fire', (event.hp ?? actor.info.hp) > 0)
           popNumber(this, ...actor.centre, String(event.amount ?? 0), 0xff8a4a)
           if (event.hp !== undefined) actor.setHp(event.hp)
           return this.narrate(t('ruleHit_hearth', { name }))
@@ -510,12 +593,21 @@ export class BattleScene extends BaseScene {
         }
         return this.narrate(t(`gearHit_${event.gear}`, { name }), 700)
       }
-      case 'burnDamage':
-        burst(this, ...actor.centre, 'fire')
-        sound.play('hit')
+      case 'burnDamage': {
+        const decision = resolveImpact({
+          damageRatio: event.amount / Math.max(1, actor.maxHp),
+          effectiveness: 1,
+          crit: false,
+          ko: false,
+          minor: true,
+        })
+        burst(this, ...actor.centre, 'fire', 20, this.stage ?? undefined)
+        sound.play(decision.profile.sfx)
+        await this.hitFeedback(actor, decision, 'fire', event.hp > 0)
         popNumber(this, ...actor.centre, String(event.amount), 0xff8a4a)
         actor.setHp(event.hp)
         return this.narrate(t('burnHurt', { name }))
+      }
       case 'status':
         actor.setStatus(event.kind, true)
         burst(this, ...actor.centre, event.kind === 'burn' ? 'fire' : event.kind === 'paralyze' ? 'electric' : event.kind === 'regen' ? 'heal' : 'water')
@@ -566,8 +658,15 @@ export class BattleScene extends BaseScene {
       }),
     )
     stone.destroy()
-    burst(this, tx, ty, 'none')
-    await impact(this, actor.sprite, false)
+    const decision = resolveImpact({
+      damageRatio: amount / Math.max(1, actor.maxHp),
+      effectiveness: 1,
+      crit: false,
+      ko: false,
+      minor: true,
+    })
+    burst(this, tx, ty, 'none', 20, this.stage ?? undefined)
+    await this.hitFeedback(actor, decision, 'none', hp > 0)
     popNumber(this, tx, ty, String(amount), 0xe6e4f4)
     actor.setHp(hp)
     await wait(this, 360)
@@ -653,6 +752,8 @@ export class BattleScene extends BaseScene {
     }
     await wait(this, 300)
     if (success) {
+      this.foe.stopMotion()
+      this.foe.sprite.clearTint().setVisible(false)
       sound.play('catch')
       const code = this.add.image(x, y, qrTexture(this)).setScale(1).setDepth(26)
       burst(this, x, y, 'none', 27)

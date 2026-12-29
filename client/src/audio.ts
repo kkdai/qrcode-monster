@@ -1,159 +1,211 @@
 /** Every sound is synthesised with WebAudio: no audio files. */
+import {
+  SONGS,
+  MusicSession,
+  advanceScheduler,
+  compileSong,
+  createAudioBusGraph,
+  createSchedulerState,
+  triggerSfx,
+  type AudioBusGraph,
+  type CompiledSong,
+  type SchedulerState,
+  type Sfx,
+  type SongId,
+} from './music/index.ts'
+
+export type { Sfx }
+
 const MUTE_KEY = 'qrm.muted'
+const CROSSFADE_SEC = 0.3
+const LOOKAHEAD_SEC = 0.2
+const SCHEDULER_INTERVAL_MS = 50
 
-type Wave = OscillatorType
-type Song = { tempo: number; lead: string; bass: string }
-
-// One character pair per step: note name and octave, or ".." for a rest.
-const SONGS: Record<'town' | 'battle' | 'market' | 'harbor' | 'arcade' | 'mountain' | 'tower', Song> = {
-  town: {
-    tempo: 104,
-    lead: 'e5..g5..a5g5e5..d5..c5..d5e5g4......f5..a5..c6a5g5..e5..d5..c5d5e5......e5..g5..a5g5e5..d5..c5..a4c5d5......c5..e5..g5e5d5..b4..d5..c5......',
-    bass: 'c3..g3..c3..g3..a2..e3..c3..g3..f2..c3..f2..c3..g2..d3..c3..g3..c3..g3..c3..g3..a2..e3..d3..a3..f2..c3..a2..e3..g2..d3..c3..g3..',
-  },
-  market: {
-    tempo: 124,
-    lead: 'd5..e5g5a5..g5e5d5..a4..d5e5g5..a5..g5e5d5..e5..g5..a5..d6..a5..g5..a5g5e5..d5..e5..g5e5d5..a4..c5..d5e5g5..e5..d5......',
-    bass: 'd3..a3..d3..a3..g2..d3..a2..e3..d3..a3..b2..g3..a2..e3..d3..a3..g2..d3..e2..b2..a2..e3..d3..a3..c3..g3..a2..e3..d3..a3..',
-  },
-  harbor: {
-    tempo: 92,
-    lead: 'g4..c5..e5..g5..f5..e5..d5......a4..d5..f5..a5..g5..f5..e5......g4..c5..e5..a5..g5..e5..d5..c5..d5..e5..d5..b4..c5..........',
-    bass: 'c3....g3..c3....g3..f2....c3..g2....d3..a2....e3..d3....a3..g2....d3..c3....g3..f2....c3..c3....g3..g2....d3..c3....g3....',
-  },
-  arcade: {
-    tempo: 138,
-    lead: 'e5e5..b5..a5g5..e5..g5a5..b5..d6b5..a5..e5e5..b5..a5g5..a5..b5d6e6..d6b5a5g5......c5c5..g5..f5e5..c5..e5f5..g5..b5g5..f5..',
-    bass: 'e3e3b2..e3e3b2..g2g2d3..a2a2e3..e3e3b2..e3e3b2..g2g2d3..b2b2f3..c3c3g3..c3c3g3..d3d3a3..d3d3a3..e3e3b2..e3e3b2..b2b2f3..',
-  },
-  mountain: {
-    tempo: 84,
-    lead: 'a4....c5..d5..e5........g5..e5..d5..c5..d5....e5..a4............c5....d5..e5..g5..a5....g5..e5..d5....c5..d5..e5....a4......',
-    bass: 'a2......e3......a2......e3......f2......c3......g2......d3......a2......e3......f2......c3......g2......d3......a2......e3..',
-  },
-  tower: {
-    tempo: 112,
-    lead: 'a4..a4c5e5....d5..c5..b4..a4..b4..c5e5..f5..e5......d5..d5..f5a5....g5..f5..e5..d5..e5..c5b4..g4..a4......',
-    bass: 'a2..a2..a2..a2..f2..f2..g2..g2..a2..a2..a2..a2..d3..d3..e3..e3..d3..d3..d3..d3..c3..c3..b2..b2..e3..e3..a2..a2..',
-  },
-  battle: {
-    tempo: 152,
-    lead: 'a4a4c5a4e5..d5c5a4a4c5a4g5..e5..f4f4a4f4c5..a4f4g4g4b4g4d5e5d5b4a4a4c5a4e5..g5e5a5..g5e5d5..c5d5f5e5d5c5b4..g4..a4..e5..a5......',
-    bass: 'a2a3a2a3a2a3a2a3a2a3a2a3a2a3a2a3f2f3f2f3f2f3f2f3g2g3g2g3g2g3g2g3a2a3a2a3a2a3a2a3a2a3a2a3a2a3a2a3d2d3d2d3g2g3g2g3a2a3a2a3a2e3a3e3',
-  },
+const compiledCache = new Map<SongId, CompiledSong>()
+function getCompiledSong(id: SongId): CompiledSong {
+  let compiled = compiledCache.get(id)
+  if (!compiled) {
+    compiled = compileSong(SONGS[id])
+    compiledCache.set(id, compiled)
+  }
+  return compiled
 }
 
-const SEMITONES: Record<string, number> = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }
-const frequency = (note: string) => 440 * 2 ** ((SEMITONES[note[0]!]! - 9) / 12 + (Number(note[1]) - 4))
-
-export type Sfx = 'blip' | 'confirm' | 'cancel' | 'hit' | 'super' | 'faint' | 'heal' | 'throw' | 'pebble' | 'cookie' | 'shake' | 'catch' | 'level' | 'evolve' | 'encounter' | 'step' | 'buy'
-
-const EFFECTS: Record<Sfx, Array<[from: number, to: number, start: number, length: number, wave: Wave | 'noise']>> = {
-  blip: [[880, 880, 0, 0.04, 'square']],
-  confirm: [[660, 660, 0, 0.06, 'square'], [990, 990, 0.06, 0.09, 'square']],
-  cancel: [[520, 330, 0, 0.1, 'square']],
-  hit: [[0, 0, 0, 0.12, 'noise'], [220, 60, 0, 0.12, 'square']],
-  super: [[0, 0, 0, 0.2, 'noise'], [440, 55, 0, 0.22, 'sawtooth'], [880, 220, 0.04, 0.12, 'square']],
-  faint: [[440, 70, 0, 0.5, 'triangle']],
-  heal: [[523, 523, 0, 0.1, 'triangle'], [659, 659, 0.1, 0.1, 'triangle'], [784, 784, 0.2, 0.1, 'triangle'], [1047, 1047, 0.3, 0.25, 'triangle']],
-  throw: [[300, 1200, 0, 0.25, 'square']],
-  pebble: [[520, 860, 0, 0.08, 'triangle'], [1100, 340, 0.14, 0.06, 'square'], [0, 0, 0.14, 0.05, 'noise']],
-  cookie: [[500, 760, 0, 0.08, 'triangle'], [0, 0, 0.14, 0.05, 'noise'], [460, 620, 0.14, 0.06, 'square'], [0, 0, 0.25, 0.05, 'noise'], [580, 780, 0.25, 0.07, 'square']],
-  shake: [[180, 140, 0, 0.09, 'square'], [140, 180, 0.11, 0.09, 'square']],
-  catch: [[784, 784, 0, 0.09, 'square'], [988, 988, 0.09, 0.09, 'square'], [1175, 1175, 0.18, 0.09, 'square'], [1568, 1568, 0.27, 0.35, 'square']],
-  level: [[523, 523, 0, 0.08, 'square'], [659, 659, 0.08, 0.08, 'square'], [784, 784, 0.16, 0.08, 'square'], [1047, 1047, 0.24, 0.3, 'square']],
-  evolve: [[262, 1047, 0, 0.9, 'triangle'], [330, 1319, 0.15, 0.9, 'triangle'], [392, 1568, 0.3, 1, 'square']],
-  encounter: [[200, 800, 0, 0.15, 'sawtooth'], [800, 200, 0.15, 0.15, 'sawtooth'], [200, 900, 0.3, 0.2, 'sawtooth']],
-  step: [[0, 0, 0, 0.04, 'noise']],
-  buy: [[1319, 1319, 0, 0.06, 'square'], [1760, 1760, 0.06, 0.16, 'square']],
+function readMuted(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(MUTE_KEY) === '1'
+  } catch {
+    return false
+  }
 }
 
 class Sound {
-  muted = localStorage.getItem(MUTE_KEY) === '1'
+  muted = readMuted()
   private context: AudioContext | null = null
-  private out!: GainNode
-  private noise!: AudioBuffer
-  private song: keyof typeof SONGS | null = null
+  private graph: AudioBusGraph | null = null
+  private song: SongId | null = null
+  private activeSession: MusicSession | null = null
+  private fadingSessions = new Set<MusicSession>()
+  private schedulerState: SchedulerState = createSchedulerState()
   private timer: number | undefined
-  private step = 0
-  private due = 0
+  private visibilityBound = false
+  private hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
 
   /** Browsers only allow audio after a user gesture. */
   unlock() {
+    this.bindVisibility()
     if (this.context) {
-      void this.context.resume()
+      if (!this.hidden) void this.context.resume()
       return
     }
     this.context = new AudioContext()
-    this.out = this.context.createGain()
-    this.out.gain.value = this.muted ? 0 : 1
-    this.out.connect(this.context.destination)
-    this.noise = this.context.createBuffer(1, this.context.sampleRate / 4, this.context.sampleRate)
-    const samples = this.noise.getChannelData(0)
-    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
-    this.schedule()
+    this.graph = createAudioBusGraph(this.context, this.muted)
+    if (this.song && !this.hidden) {
+      this.startSong(this.song, false)
+    }
+  }
+
+  private bindVisibility() {
+    if (this.visibilityBound || typeof document === 'undefined') return
+    this.visibilityBound = true
+    document.addEventListener('visibilitychange', () => {
+      this.hidden = document.visibilityState === 'hidden'
+      if (!this.context) return
+      if (this.hidden) {
+        this.stopScheduler()
+        void this.context.suspend()
+      } else {
+        void this.context.resume()
+        if (this.activeSession) {
+          // Reset audio cursor forward so suspended time never emits catch-up bursts.
+          this.schedulerState = {
+            ...this.schedulerState,
+            nextStepTime: this.context.currentTime + 0.06,
+            started: true,
+          }
+          this.startScheduler()
+        } else if (this.song) {
+          this.startSong(this.song, false)
+        }
+      }
+    })
   }
 
   toggleMute() {
     this.muted = !this.muted
-    localStorage.setItem(MUTE_KEY, this.muted ? '1' : '0')
-    if (this.context) this.out.gain.value = this.muted ? 0 : 1
+    try {
+      localStorage.setItem(MUTE_KEY, this.muted ? '1' : '0')
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+    if (this.graph && this.context) {
+      const now = this.context.currentTime
+      this.graph.master.gain.cancelScheduledValues(now)
+      this.graph.master.gain.setValueAtTime(this.muted ? 0 : 1, now)
+    }
   }
 
-  private tone(from: number, to: number, at: number, length: number, wave: Wave | 'noise', volume: number) {
-    const context = this.context!
-    const gain = context.createGain()
-    gain.gain.setValueAtTime(volume, at)
-    gain.gain.exponentialRampToValueAtTime(0.001, at + length)
-    gain.connect(this.out)
-    let source: AudioScheduledSourceNode
-    if (wave === 'noise') {
-      const buffer = context.createBufferSource()
-      buffer.buffer = this.noise
-      source = buffer
-    } else {
-      const oscillator = context.createOscillator()
-      oscillator.type = wave
-      oscillator.frequency.setValueAtTime(from, at)
-      oscillator.frequency.exponentialRampToValueAtTime(to, at + length)
-      source = oscillator
-    }
-    source.connect(gain)
-    source.start(at)
-    source.stop(at + length)
+  /** Briefly ducks the music bus on heavy hits so SFX stay punchy. */
+  duck(db = -4, recoverMs = 200) {
+    if (!this.context || !this.graph || this.muted) return
+    const now = this.context.currentTime
+    const targetGain = 10 ** (db / 20)
+    const gain = this.graph.musicBus.gain
+    gain.cancelScheduledValues(now)
+    gain.setValueAtTime(Math.max(0.05, gain.value), now)
+    gain.linearRampToValueAtTime(targetGain, now + 0.015)
+    gain.linearRampToValueAtTime(1, now + Math.max(0.05, recoverMs / 1000))
   }
 
   play(effect: Sfx) {
-    if (!this.context || this.muted) return
-    for (const [from, to, start, length, wave] of EFFECTS[effect]) {
-      this.tone(from, to, this.context.currentTime + start, length, wave, effect === 'step' ? 0.02 : 0.09)
+    if (!this.context || !this.graph || this.muted) return
+    if (effect === 'super') this.duck(-4, 200)
+    triggerSfx(this.context, this.graph.sfxBus, effect, this.context.currentTime)
+  }
+
+  music(song: SongId | null) {
+    if (song === this.song) return
+    this.song = song
+    if (!this.context || !this.graph) return
+    if (song === null) {
+      this.fadeOutActive(CROSSFADE_SEC)
+      return
+    }
+    if (this.hidden) {
+      this.fadeOutActive(0.05)
+      return
+    }
+    this.startSong(song, this.activeSession !== null)
+  }
+
+  private fadeOutActive(fadeSec: number) {
+    this.stopScheduler()
+    // Dispose any older already-fading sessions quickly so rapid scene changes never stack songs.
+    for (const stale of this.fadingSessions) {
+      stale.dispose()
+    }
+    this.fadingSessions.clear()
+
+    if (this.activeSession) {
+      const prev = this.activeSession
+      this.activeSession = null
+      this.fadingSessions.add(prev)
+      prev.fadeOut(fadeSec, () => this.fadingSessions.delete(prev))
     }
   }
 
-  music(song: keyof typeof SONGS | null) {
-    if (song === this.song) return
-    this.song = song
-    this.step = 0
-    this.schedule()
+  private startSong(songId: SongId, crossfade: boolean) {
+    this.fadeOutActive(crossfade ? CROSSFADE_SEC : 0.05)
+    const ctx = this.context!
+    const compiled = getCompiledSong(songId)
+    const session = new MusicSession(ctx, this.graph!.musicBus, compiled, {
+      fadeInSec: crossfade ? CROSSFADE_SEC : 0.06,
+      startTime: ctx.currentTime,
+    })
+    this.activeSession = session
+    this.schedulerState = createSchedulerState()
+    this.tickScheduler()
+    this.startScheduler()
   }
 
-  /** Queues notes slightly ahead of the audio clock, which stays accurate when timers drift. */
-  private schedule() {
-    window.clearInterval(this.timer)
-    if (!this.context || !this.song) return
-    const { tempo, lead, bass } = SONGS[this.song]
-    const length = 60 / tempo / 2
-    this.due = this.context.currentTime + 0.05
-    this.timer = window.setInterval(() => {
-      while (this.due < this.context!.currentTime + 0.2) {
-        for (const [line, wave, volume] of [[lead, 'square', 0.035], [bass, 'triangle', 0.09]] as const) {
-          const note = line.slice((this.step % (line.length / 2)) * 2).slice(0, 2)
-          if (note !== '..' && !this.muted) this.tone(frequency(note), frequency(note), this.due, length * 0.9, wave, volume)
-        }
-        this.step += 1
-        this.due += length
+  private stopScheduler() {
+    if (this.timer !== undefined) {
+      window.clearInterval(this.timer)
+      this.timer = undefined
+    }
+  }
+
+  private startScheduler() {
+    this.stopScheduler()
+    if (!this.context || !this.activeSession || this.hidden) return
+    this.timer = window.setInterval(() => this.tickScheduler(), SCHEDULER_INTERVAL_MS)
+  }
+
+  private tickScheduler() {
+    if (!this.context || !this.activeSession || this.hidden) return
+    if (this.context.state === 'suspended') return
+    const result = advanceScheduler(this.schedulerState, this.activeSession.song, this.context.currentTime, {
+      lookaheadSec: LOOKAHEAD_SEC,
+      startOffsetSec: 0.04,
+      maxLagSec: 0.5,
+    })
+    this.schedulerState = result.state
+    if (!this.muted) {
+      for (const step of result.steps) {
+        this.activeSession.triggerStep(step)
       }
-    }, 50)
+    }
+  }
+
+  /** Diagnostics exposed only via `?e2e` test hooks. */
+  debugState() {
+    return {
+      song: this.song,
+      muted: this.muted,
+      contextState: this.context?.state ?? 'uninitialized',
+      activeSessions: this.activeSession ? 1 : 0,
+      fadingSessions: this.fadingSessions.size,
+    }
   }
 }
 
