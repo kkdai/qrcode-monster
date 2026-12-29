@@ -42,7 +42,10 @@ export class Actor {
   private readonly numbers: Phaser.GameObjects.Text
   private readonly status: Phaser.GameObjects.Text
   private readonly gauge: ReturnType<typeof bar>
+  private readonly gaugeRect: { x: number; y: number; w: number; h: number }
+  readonly cardBounds: { x: number; y: number; w: number; h: number }
   private breathing: Phaser.Tweens.Tween | null = null
+  private crackOverlay: Phaser.GameObjects.Graphics | null = null
 
   constructor(scene: BaseScene, side: 'you' | 'foe', raid = false, stage?: Phaser.GameObjects.Container) {
     this.scene = scene
@@ -56,10 +59,12 @@ export class Actor {
     const showNumbers = hud.numbers || raid
     const width = raid ? 188 : 174
     const height = showNumbers ? 78 : 62
+    this.cardBounds = { x: hud.x, y: hud.y, w: width, h: height }
+    this.gaugeRect = { x: hud.x + 12, y: hud.y + 32, w: width - 24, h: 8 }
     const g = panel(scene, hud.x, hud.y, width, height)
     this.name = label(scene, hud.x + 10, hud.y + 7, '', { size: 14 })
     this.level = label(scene, hud.x + width - 10, hud.y + 8, '', { size: 12, align: 'right' })
-    this.gauge = bar(scene, hud.x + 12, hud.y + 32, width - 24, 8, 1)
+    this.gauge = bar(scene, this.gaugeRect.x, this.gaugeRect.y, this.gaugeRect.w, this.gaugeRect.h, 1)
     this.numbers = label(scene, hud.x + width - 10, hud.y + 46, '', { size: 12, align: 'right' }).setVisible(showNumbers)
     this.status = label(scene, hud.x + 10, hud.y + 46, '', { size: 12, color: COLORS.red })
     this.card = scene.add.container(0, 0, [g, this.name, this.level, this.gauge.g, this.numbers, this.status])
@@ -113,8 +118,49 @@ export class Actor {
   stopMotion() {
     this.breathing?.remove()
     this.breathing = null
+    this.clearCrack()
     this.scene.tweens.killTweensOf(this.sprite)
     this.scene.tweens.killTweensOf(this.card)
+  }
+
+  private clearCrack() {
+    if (this.crackOverlay) {
+      this.scene.tweens.killTweensOf(this.crackOverlay)
+      if (this.crackOverlay.active) this.crackOverlay.destroy()
+      this.crackOverlay = null
+    }
+  }
+
+  /** Flashes jagged pixel fracture lines across the HP gauge before draining (weak style C). */
+  crackBar(durationMs: number) {
+    this.clearCrack()
+    if (durationMs <= 0) return
+    const { x, y, w, h } = this.gaugeRect
+    const g = this.scene.add.graphics()
+    g.lineStyle(2, 0x1b1630, 0.95)
+    for (const frac of [0.28, 0.56, 0.78]) {
+      const cx = x + Math.round(w * frac)
+      g.lineBetween(cx - 3, y - 3, cx + 2, y + h * 0.45)
+      g.lineBetween(cx + 2, y + h * 0.45, cx - 2, y + h + 3)
+    }
+    g.lineStyle(2, 0xfff4a8, 1)
+    for (const frac of [0.28, 0.56, 0.78]) {
+      const cx = x + Math.round(w * frac)
+      g.lineBetween(cx - 2, y - 2, cx + 3, y + h * 0.45)
+      g.lineBetween(cx + 3, y + h * 0.45, cx - 1, y + h + 2)
+    }
+    this.card.add(g)
+    this.crackOverlay = g
+    this.scene.tweens.add({
+      targets: g,
+      alpha: { from: 1, to: 0 },
+      delay: Math.round(durationMs * 0.55),
+      duration: Math.max(40, Math.round(durationMs * 0.45)),
+      onComplete: () => {
+        if (this.crackOverlay === g) this.crackOverlay = null
+        if (g.active) g.destroy()
+      },
+    })
   }
 
   /** Snaps sprite and card back to exact home transform after an impact or interruption. */

@@ -119,7 +119,9 @@ class Sound {
 
   play(effect: Sfx) {
     if (!this.context || !this.graph || this.muted) return
-    if (effect === 'super') this.duck(-4, 200)
+    if (effect === 'super' || effect === 'weakFire' || effect === 'weakWater' || effect === 'weakElectric' || effect === 'weakWood') {
+      this.duck(-4, 200)
+    }
     triggerSfx(this.context, this.graph.sfxBus, effect, this.context.currentTime)
   }
 
