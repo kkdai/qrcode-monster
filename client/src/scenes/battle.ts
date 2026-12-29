@@ -22,12 +22,22 @@ import { CLINIC_DOOR } from '../art/map.ts'
 import { sound } from '../audio.ts'
 import { errorText, getLanguage, t, trainerName } from '../i18n.ts'
 import { loadWorld, updateWorld } from '../progress.ts'
-import { BaseScene, SAFE } from '../ui/base.ts'
+import { BaseScene, HEIGHT, SAFE, WIDTH } from '../ui/base.ts'
 import { showCloneResults } from '../ui/card-results.ts'
 import { showRaidResults } from '../ui/raid-results.ts'
 import { say, toast } from '../ui/dialog.ts'
-import { burst, impact, popNumber, qrTexture, type ImpactRecord } from '../ui/fx.ts'
-import { resolveImpact, type ImpactDecision } from '../ui/impact.ts'
+import {
+  burst,
+  impact,
+  popNumber,
+  qrTexture,
+  spawnWeakCallout,
+  type CalloutHandle,
+  type ImpactRecord,
+  type RectBounds,
+} from '../ui/fx.ts'
+import { prefersReducedMotion, resolveImpact, type ImpactDecision } from '../ui/impact.ts'
+import { calloutAnchor, computeWeakPlan, currentWeakStyle, type WeakPlan, type WeakStyle } from '../ui/weakness.ts'
 import { moveName } from '../ui/monster-info.ts'
 import { fadeIn, goTo, loading } from '../ui/screen.ts'
 import { COLORS, drawPanel, label, squeeze, wait } from '../ui/widgets.ts'
@@ -46,6 +56,7 @@ const ownInfo = (fighter: BattleView['you']['party'][number]) => ({
 /** Plays back what the server reports. It never computes an outcome itself. */
 export class BattleScene extends BaseScene {
   private stage: Phaser.GameObjects.Container | null = null
+  private dimOverlay: Phaser.GameObjects.Rectangle | null = null
   private you!: Actor
   private foe!: Actor
   private menu!: BattleMenu
@@ -65,6 +76,11 @@ export class BattleScene extends BaseScene {
   private run = 0
   private impactEpoch = 0
   private lastImpact: ImpactRecord | null = null
+  private weakStyle: WeakStyle = 'd'
+  private weakHitsInBattle = 0
+  private activeCallout: CalloutHandle | null = null
+  private lastCalloutBounds: RectBounds | null = null
+  private lastNumberBounds: RectBounds | null = null
   private pvp: PvpHud | null = null
   /** Which choice the menu is showing, so an unrelated update leaves it where the player put it. */
   private offered: string | null = null
@@ -81,9 +97,15 @@ export class BattleScene extends BaseScene {
     fadeIn(this)
     sound.music('battle')
     this.stage = null
+    this.dimOverlay = null
     this.view = null
     this.pvp = null
     this.lastImpact = null
+    this.weakStyle = currentWeakStyle()
+    this.weakHitsInBattle = 0
+    this.activeCallout = null
+    this.lastCalloutBounds = null
+    this.lastNumberBounds = null
     this.impactEpoch++
     this.ruleBox = null
     this.ruleText = null
@@ -118,6 +140,19 @@ export class BattleScene extends BaseScene {
       cameraY: this.cameras.main.scrollY,
       stageX: this.stage.x,
       stageY: this.stage.y,
+      stageScaleX: this.stage.scaleX,
+      stageScaleY: this.stage.scaleY,
+      dimAlpha: this.dimOverlay?.alpha ?? 0,
+      weakStyle: this.weakStyle,
+      weakHitsInBattle: this.weakHitsInBattle,
+      callout: this.activeCallout?.bounds ?? null,
+      lastCallout: this.lastCalloutBounds,
+      lastNumber: this.lastNumberBounds,
+      hudBoxes: {
+        message: { x: 8, y: SAFE.top + 10, w: 344, h: 54 },
+        foeCard: this.foe.cardBounds,
+        youCard: this.you.cardBounds,
+      },
       foe: this.foe.debugPose(),
       you: this.you.debugPose(),
       lastImpact: this.lastImpact,
@@ -126,9 +161,15 @@ export class BattleScene extends BaseScene {
 
   private resetBattleVisuals() {
     this.impactEpoch++
+    this.activeCallout?.destroy()
+    this.activeCallout = null
+    if (this.dimOverlay?.active) {
+      this.tweens.killTweensOf(this.dimOverlay)
+      this.dimOverlay.setAlpha(0)
+    }
     if (this.stage?.active) {
       this.tweens.killTweensOf(this.stage)
-      this.stage.setPosition(0, 0)
+      this.stage.setScale(1).setPosition(0, 0)
     }
     if (this.view) {
       this.you?.resetPose()
@@ -136,7 +177,14 @@ export class BattleScene extends BaseScene {
     }
   }
 
-  private async hitFeedback(actor: Actor, decision: ImpactDecision, element: Element | 'none', aliveAfter: boolean) {
+  private async hitFeedback(
+    actor: Actor,
+    decision: ImpactDecision,
+    element: Element | 'none',
+    aliveAfter: boolean,
+    weakPlan?: WeakPlan,
+    weakHitIndex = 0,
+  ) {
     const epoch = this.impactEpoch
     const dirX = actor === this.foe ? 0.86 : -0.86
     const dirY = actor === this.foe ? -0.51 : 0.51
@@ -145,7 +193,10 @@ export class BattleScene extends BaseScene {
       profile: decision.profile,
       weak: decision.weak,
       crit: decision.crit,
+      weakPlan,
+      weakHitIndex,
       stage: this.stage ?? undefined,
+      dimOverlay: this.dimOverlay ?? undefined,
       card: actor.card,
       element,
       dirX,
@@ -154,14 +205,15 @@ export class BattleScene extends BaseScene {
       homeY: actor.homeY,
       homeScale: actor.homeScale,
       centre: actor.centre,
+      onCrackBar: (ms) => actor.crackBar(ms),
       isCancelled: () => epoch !== this.impactEpoch || app.battle.some((next) => next.type === 'battle.turn'),
       onRecord: (record) => {
         this.lastImpact = record
       },
     })
     if (this.stage?.active) {
-      // Let any tiny finish-tier shake tail complete cleanly; resetBattleVisuals() snaps it on turn end/cancel.
-      if (decision.profile.shakeMs <= 265) this.stage.setPosition(0, 0)
+      const stageMs = Math.max(decision.profile.shakeMs, weakPlan?.active ? weakPlan.zoomMs : 0)
+      if (stageMs <= 265) this.stage.setScale(1).setPosition(0, 0)
     }
     actor.resetPose(aliveAfter)
   }
@@ -175,6 +227,9 @@ export class BattleScene extends BaseScene {
     const ruled = (Object.keys(REGIONS) as RegionId[]).find((region) => REGIONS[region].rule === view.rule)
     this.stage = this.add.container(0, 0)
     arena(this, view.kind, app.battleRegion ?? ruled ?? null, this.stage)
+    // Overscanned dim sits between arena and actors so sprites, effects, and UI stay crisp.
+    this.dimOverlay = this.add.rectangle(-32, -32, WIDTH + 64, HEIGHT + 64, 0x0c0820, 1).setOrigin(0).setAlpha(0)
+    this.stage.add(this.dimOverlay)
     this.foe = new Actor(this, 'foe', view.kind === 'raid', this.stage)
     this.you = new Actor(this, 'you', false, this.stage)
     this.dots = this.add.graphics()
@@ -507,14 +562,46 @@ export class BattleScene extends BaseScene {
           ko: event.hp <= 0,
         })
         const { profile } = decision
+        const weakHitIndex = decision.weak ? ++this.weakHitsInBattle : this.weakHitsInBattle
+        const weakPlan = computeWeakPlan({
+          style: this.weakStyle,
+          weak: decision.weak,
+          crit: decision.crit,
+          ko: decision.ko,
+          element: this.moveElement,
+          defenderSide: actor.side,
+          weakHitIndex,
+          reducedMotion: prefersReducedMotion(),
+        })
         burst(this, ...actor.centre, this.moveElement, 20, this.stage ?? undefined)
-        sound.play(profile.sfx)
-        if (profile.duckMusic && profile.sfx !== 'super') sound.duck(-4, 200)
-        await this.hitFeedback(actor, decision, this.moveElement, event.hp > 0)
-        const numberColor = decision.weak || decision.crit || decision.ko ? 0xffd23c : 0xffffff
-        popNumber(this, ...actor.centre, String(event.amount), numberColor)
+        const sfxToPlay = weakPlan.elementalSfx ?? profile.sfx
+        sound.play(sfxToPlay)
+        if (profile.duckMusic && sfxToPlay === 'hit') sound.duck(-4, 200)
+        if (weakPlan.callout && weakPlan.calloutKey) {
+          this.activeCallout?.destroy()
+          const anchor = calloutAnchor(actor.side, DROP.foe, DROP.you)
+          const color = decision.crit ? 0xffae42 : 0xfff2a6
+          const handle = spawnWeakCallout(this, t(weakPlan.calloutKey), anchor, weakPlan.calloutSize, color, weakPlan.calloutMs, () => {
+            if (this.activeCallout === handle) this.activeCallout = null
+          })
+          this.activeCallout = handle
+          this.lastCalloutBounds = handle.bounds
+        }
+        await this.hitFeedback(actor, decision, this.moveElement, event.hp > 0, weakPlan, weakHitIndex)
+        this.lastNumberBounds = popNumber(
+          this,
+          ...actor.centre,
+          String(event.amount),
+          weakPlan.numberColor,
+          weakPlan.numberScale,
+        )
         actor.setHp(event.hp)
-        const notes = [event.crit ? t('crit') : '', event.effectiveness > 1 ? t('effStrong') : event.effectiveness < 1 ? t('effWeak') : '', event.shielded ? t('shielded') : ''].filter(Boolean)
+        const showEffStrong = event.effectiveness > 1 && !weakPlan.replacesEffStrongText
+        const notes = [
+          event.crit ? t('crit') : '',
+          showEffStrong ? t('effStrong') : event.effectiveness < 1 ? t('effWeak') : '',
+          event.shielded ? t('shielded') : '',
+        ].filter(Boolean)
         if (event.shielded) actor.setStatus('shield', false)
         if (notes.length) return this.narrate(notes.join(' '), 700)
         return wait(this, 420)

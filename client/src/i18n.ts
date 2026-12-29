@@ -337,6 +337,8 @@ const TEXT = {
   waiting: ['結算中…', 'Resolving…', '判定中…'],
   used: ['{name}使出了{move}！', '{name} used {move}!', '{name}の{move}！'],
   effStrong: ['效果絕佳！', 'It hit hard!', '効果はばつぐんだ！'],
+  weakSpot: ['弱點！', 'Weak spot!', '弱点！'],
+  weakCrit: ['弱點會心！', 'Weak spot crit!', '弱点急所！'],
   effWeak: ['效果不太好…', 'Not very effective…', '効果はいまひとつ…'],
   crit: ['會心一擊！', 'Critical hit!', '急所に当たった！'],
   shielded: ['護盾擋下了一半！', 'The shield absorbed half!', 'シールドが半減した！'],

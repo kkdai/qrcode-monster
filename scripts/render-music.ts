@@ -8,7 +8,7 @@ import { build } from 'vite'
 const SAMPLE_RATE = 44100
 const MAX_DURATION_SEC = 100
 const ALL_SONG_IDS = ['town', 'battle', 'market', 'harbor', 'arcade', 'mountain', 'tower'] as const
-const AUDIT_SFX = ['blip', 'confirm', 'hitLight', 'hit', 'super'] as const
+const AUDIT_SFX = ['blip', 'confirm', 'hitLight', 'hit', 'super', 'weakFire', 'weakWater', 'weakElectric', 'weakWood'] as const
 type SongId = (typeof ALL_SONG_IDS)[number]
 type AuditSfx = (typeof AUDIT_SFX)[number]
 
@@ -329,8 +329,8 @@ async function main() {
             standalone.push({ name, peakLinear: m.peakLinear, peakDbfs: m.peakDbfs, clipped: m.clipped })
           }
 
-          // Mix all 5 SFX over battle music through the real engine bus (with -4 dB ducking on super).
-          const mixDur = 10
+          // Mix all audited SFX over battle music through the real engine bus (with -4 dB ducking on super/weak*).
+          const mixDur = 14
           const mixCtx = new g.OfflineAudioContext(2, Math.ceil(mixDur * sampleRate), sampleRate)
           const mixGraph = QrmMusic.createAudioBusGraph(mixCtx, false)
           const compiledBattle = QrmMusic.compileSong(QrmMusic.SONGS.battle)
@@ -343,10 +343,9 @@ async function main() {
           for (const step of steps) {
             if (step.time < mixDur - 0.02) session.triggerStep(step)
           }
-          const triggerTimes = [3.2, 4.5, 5.8, 7.1, 8.4]
           sfxList.forEach((name: AuditSfx, i: number) => {
-            const at = triggerTimes[i]!
-            if (name === 'super') {
+            const at = 3.2 + i * 1.15
+            if (name === 'super' || name.startsWith('weak')) {
               const targetGain = 10 ** (-4 / 20)
               mixGraph.musicBus.gain.setValueAtTime(1, at)
               mixGraph.musicBus.gain.linearRampToValueAtTime(targetGain, at + 0.015)
