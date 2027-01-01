@@ -238,8 +238,12 @@ gcloud run deploy qrcode-monster --region asia-east1 \
 - 沒有連線時服務會縮到 0。有人開著遊戲就會維持連線並計費，最多一個執行個體。
 - 流量和 Firestore 用量沒有上限。預算警示 `qrcode-monster` 設為每月 NT$300（約 10 美元），達到 50%、90%、100% 時寄信給帳單管理員。它只會通知，**不會停止服務**。
 - 警示只計算有 `app=qrcode-monster` 標籤的費用，也就是 Cloud Run 運算和流量（`scripts/deploy.sh` 會加標籤）。Firestore 等其他費用不在內。
-- repo 是私有的，但前端程式一定會下載到玩家的瀏覽器，不能當成秘密。防作弊靠伺服器：戰鬥、獎勵、捕捉和每日上限都由伺服器裁定。
+- 原始碼是公開的，防作弊不靠隱藏程式，而是靠伺服器：戰鬥、獎勵、捕捉和每日上限都由伺服器裁定。
 - 玩家可以自製 QR 來尋找傳說怪，目前只用每日上限減緩。
 - 訪客進度仍綁在目前的瀏覽器，可先在小鎮左上名字面板開啟選單製作「備份卡」，之後在新裝置的標題畫面還原。一張卡只能用一次、重做新卡會讓舊卡失效、還原後舊裝置會登出；拿到卡的人就能取得進度，請勿公開分享。沒做卡就清除網站資料，進度救不回來。
 - `npm run stats` 提供的匿名每日統計只記總數，不含玩家 ID、名字、IP 或 QR 內容，也不對外開放 API。
   直接執行會讀本機資料；要看線上的，先用有權限的帳號執行 `gcloud auth application-default login`，再執行 `GOOGLE_CLOUD_PROJECT=<專案 ID> FIRESTORE_DATABASE=qrcode-monster npm run stats`。
+
+## 授權
+
+程式碼以 [MIT License](LICENSE) 開源。`client/public/fonts/` 的縫合像素字體（Fusion Pixel）另依 [SIL Open Font License 1.1](client/public/fonts/OFL.txt) 授權。
